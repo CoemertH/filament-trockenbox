@@ -9,7 +9,7 @@
     $("box").hidden = false; $("copies").value = copies; core.show($("label"), made);
   } catch { $("hint").textContent = "Hier fehlt das Etikett. Öffne die Filamentbibliothek und tippe dort auf „Auf Nelko P21 drucken“."; return; }
   if (!navigator.bluetooth) { $("hint").textContent = "Dieser Browser kann kein Bluetooth. Öffne die Seite am iPhone in Bluefy, am Mac in Chrome."; return; }
-  $("hint").textContent = "Schalte den Drucker ein und beende die Nelko-App. Danach kannst du zur Filamentbibliothek zurückwechseln.";
+  $("hint").textContent = "Schalte den Drucker ein und beende die Nelko-App. Warte nach dem Drucken, bis „gedruckt“ erscheint. Leuchtet der Drucker danach weiter blau, wische Bluefy in der App-Übersicht weg.";
   print.disabled = false;
   print.onclick = async () => {
     print.disabled = true;

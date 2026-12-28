@@ -5,7 +5,7 @@ window.FilamentLabel = (() => {
   const W = 320, H = 96, TEXT_X = 112, TEXT_W = W - TEXT_X - 8;
   const bluetooth = navigator.bluetooth, bluefy = !!bluetooth && /iPhone|iPad|iPod/.test(navigator.userAgent);
   const uuid = (s) => "0000" + s + "-0000-1000-8000-00805f9b34fb";
-  let link = null;
+  let link = null, known = null;
 
   let library;
   const loadQr = () => library ||= new Promise((done, fail) => {
@@ -81,6 +81,12 @@ window.FilamentLabel = (() => {
   const PROBLEM = { 1: "Der Deckel ist offen.", 3: "Das Papier sitzt nicht richtig.", 4: "Es liegt keine Etikettenrolle im Drucker.", 0x24: "Die Etiketten sind leer.", 0x30: "Der Akku ist fast leer.", 0x80: "Der Drucker ist zu heiß. Warte ein paar Minuten.", 0x90: "Der Akku ist leer." };
   const fault = (message) => Object.assign(Error(message), { plain: true });
 
+  const limit = (promise, ms) => Promise.race([promise, wait(ms).then(() => { throw Error("Zeit abgelaufen"); })]);
+  // Ein schon erlaubter Drucker lässt sich ohne Liste wieder verbinden, auch wenn er noch „blau“ und darum in der Liste unsichtbar ist.
+  const remember = async () => {
+    try { known = (await limit(bluetooth.getDevices(), 3000)).find((d) => /^P21/.test(d.name ?? "")) ?? null; } catch { known = null; }
+  };
+  if (bluetooth?.getDevices) remember();
   async function pick() {
     const options = { filters: [{ namePrefix: "P21" }], optionalServices: [uuid("ff00")] };
     try { return await bluetooth.requestDevice(options); }
@@ -91,12 +97,17 @@ window.FilamentLabel = (() => {
   }
   async function connect(say) {
     if (link?.device.gatt.connected) return link;
-    const device = link?.device ?? await pick();
+    let device = link?.device, server;
+    if (!device && known) {
+      say("Verbinde mit dem Etikettendrucker …");
+      try { server = await limit(known.gatt.connect(), 7000); device = known; }
+      catch { try { known.gatt.disconnect(); } catch { /* war nicht verbunden */ } known = null; throw fault("Der gemerkte Drucker meldet sich nicht. Ist er an? Drücke noch einmal, dann kannst du ihn aus der Liste wählen."); }
+    }
+    device ??= await pick();
     say("Verbinde mit dem Etikettendrucker …");
-    let server;
     for (let i = 0; !server; i++) { try { server = await device.gatt.connect(); } catch (e) { if (i > 1) throw e; await wait(800); } }
     const service = await server.getPrimaryService(uuid("ff00")), send = await service.getCharacteristic(uuid("ff02")), answer = await service.getCharacteristic(uuid("ff01"));
-    const now = { device, send, inbox: [], credits: null };
+    const now = { device, send, answer, inbox: [], credits: null };
     const bytes = (e) => new Uint8Array(e.target.value.buffer, e.target.value.byteOffset, e.target.value.byteLength);
     answer.addEventListener("characteristicvaluechanged", (e) => now.inbox.push(...bytes(e)));
     await answer.startNotifications();
@@ -144,6 +155,13 @@ window.FilamentLabel = (() => {
   // Der Drucker hält nur eine Verbindung und ist sonst für andere Geräte unsichtbar. Darum nach jedem Druck trennen.
   const release = () => { try { link?.device.gatt.disconnect(); } catch { /* schon getrennt */ } };
   window.addEventListener("pagehide", release);
+  async function letGo() {
+    const l = link;
+    if (!l?.device.gatt.connected) return;
+    try { await limit(l.answer.stopNotifications(), 1000); } catch { /* Trennen reicht auch */ }
+    release();
+    for (let i = 0; i < 20 && l.device.gatt.connected; i++) await wait(100);
+  }
   // Erst trennen, wenn der Drucker fertig ist, sonst bricht das Etikett ab.
   async function finish(l) {
     await wait(2500);
@@ -152,7 +170,7 @@ window.FilamentLabel = (() => {
   const number = (v) => Math.min(20, Math.max(1, Math.round(Number(v)) || 1));
   async function print(made, copies, say) {
     try {
-      say(link ? "Etikett wird vorbereitet …" : "Wähle in der Liste den Drucker „P21“ aus.");
+      say(link || known ? "Etikett wird vorbereitet …" : "Wähle in der Liste den Drucker „P21“ aus.");
       const l = await connect(say);
       await untilReady(l, 8);
       const roll = await ask(l, "\x1b!o\r\n", 16);
@@ -165,12 +183,12 @@ window.FilamentLabel = (() => {
       say((copies === 1 ? "1 Etikett" : copies + " Etiketten") + " gedruckt: " + made.label.title + " · " + made.label.color + ".");
       return true;
     } catch (e) {
-      const cancelled = e.name === "NotFoundError";
+      const cancelled = e.name === "NotFoundError" || /^\D*2\D*$/.test(String(e.message ?? e)); // Bluefy meldet beim Abbrechen nur „2“
       if (!e.plain && !cancelled) { release(); link = null; }
       say(e.plain ? e.message : cancelled ? "Kein Drucker ausgewählt. Fehlt „P21“ in der Liste, schalte den Drucker aus und wieder ein und beende die Nelko-App."
         : "Die Verbindung hat nicht geklappt. Schalte den Drucker aus und wieder ein und beende die Nelko-App auf dem iPhone. Dann drücke noch einmal." + (bluefy ? " Prüfe auch, ob Bluefy in den iPhone-Einstellungen Bluetooth benutzen darf. (" + (e.message || e.name || e) + ")" : ""));
       return false;
-    } finally { release(); }
+    } finally { await letGo(); }
   }
 
   /* ---------- Etikett an die Druckseite übergeben ---------- */

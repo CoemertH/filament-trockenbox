@@ -30,7 +30,8 @@
     if (!ready || busy) return;
     const copies = $("label-copies").value = core.number($("label-copies").value);
     if (!bluetooth) {
-      const page = new URL("etikett.html", location.href); page.search = "?e=" + core.pack(ready.label, copies); page.hash = "";
+      const page = new URL("etikett.html", location.href); page.search = "?t=" + Date.now().toString(36) + "&e=" + core.pack(ready.label, copies); // „t“ umgeht alte Zwischenspeicher
+      page.hash = "";
       status.textContent = "Bluefy öffnet sich mit deinem Etikett. Passiert nichts, lade Bluefy zuerst aus dem App Store.";
       location.href = "bluefy://open?url=" + encodeURIComponent(page.href);
       return;
