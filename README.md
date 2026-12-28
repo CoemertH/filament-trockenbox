@@ -1,5 +1,15 @@
-# Filamentbibliothek – Webausgabe
+# Filamentbibliothek
 
-Dieses Repository enthält ausschließlich die erzeugten Browserdateien. Der vollständige Entwicklungsquellcode und die Tests werden separat privat verwaltet.
+Web-App für Filamente, Rollen, Lagerorte, Trocknung und Druckwerte. Läuft auf iPhone und Mac, auch offline.
 
-Die ausgelieferten Browserdateien bleiben technisch einsehbar. Verkleinerung und Bündelung ersetzen keine Zugriffskontrolle. Die Lizenzbedingungen der enthaltenen Drittanbieter-Bibliotheken stehen in den zugehörigen Lizenzdateien.
+Grundlage ist die veröffentlichte Version 36. `filament-runtime.js` stammt daraus und ist minimiert. Neu in Version 37:
+
+| Datei | Aufgabe |
+|---|---|
+| `ios.css` | Aussehen, hell und dunkel |
+| `filament-shell.js`, `sw.js` | Tableiste, Offline-Betrieb |
+| `filament-sync.js`, `filament-merge.js` | Automatischer Geräteabgleich |
+| `filament-config.js` | Zugang zum eigenen Firebase-Projekt |
+| `firestore.rules` | Zugriffsregeln, in der Firebase-Konsole einfügen |
+
+Bei Änderungen die Versionsnummer in `index.html` und `sw.js` erhöhen. QR-Adressen und Karten-IDs nicht ändern, sie stehen auf gedruckten Etiketten.
