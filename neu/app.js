@@ -214,7 +214,7 @@
       field("Plätze für Rollen am Drucker", counter(slots), "Zum Beispiel 4 bei einem AMS. Du siehst dann im Bestand, welche Rollen im Drucker sind."), h("button", { class: "button" }, "Drucker anlegen"));
   }
   // Lagerorte und Drucker als Regal mit nummerierten Plätzen.
-  function shelves() {
+  function shelves(gone = []) {
     const rolls = D.allRolls(), blocks = [], known = [...shelfPlaces(), ...D.places().filter((p) => p.drucker)];
     const lost = rolls.filter((x) => x.roll.locationId && !known.some((p) => p.id === x.roll.locationId));
     for (const x of lost) x.roll.locationId = "";
@@ -239,6 +239,8 @@
     known.forEach((p) => block(p.id, p.name, !!p.drucker));
     block("", "Ohne Lagerort");
     const root = h("div", { class: "shelves" }, blocks);
+    // Leere Filamente bleiben mit ihrer Farbe sichtbar und lassen sich am Mac wieder auf einen Platz ziehen.
+    if (gone.length) root.append(group("Leer", gone.map((c) => { const e = cardRow(c, new Map()); e.dataset.key = "leer:" + c.id; e.draggable = false; return e; })));
     dragging(root);
     return root;
   }
@@ -263,10 +265,19 @@
   }
   // Verschiebt mehrere Rollen. Ergebnis: true, wenn gespeichert wurde.
   async function moveRolls(old, id, to) {
-    const answer = await room(new Map([[to, newcomers(old, to)]]));
+    // Rollen mit reserviertem Platz gehen auf Wunsch dorthin zurück statt an den gewählten Ort.
+    const kept = isPrinter(to) ? [] : old.filter((x) => { const at = keptSlot(x); return at && at.id !== to; });
+    let back = false;
+    if (kept.length) {
+      const a = await ask("Reservierter Platz", (kept.length === 1 ? "Eine Rolle hat" : kept.length + " Rollen haben") + " noch einen reservierten Platz: " + kept.map((x) => slotName(x.roll.heim, Number(x.roll.heimfach))).join(", ") + ".", [["heim", "Dorthin zurücklegen", ""], ["neu", "Umlagern nach „" + D.placeName(to) + "“"], ["", "Abbrechen", "plain"]]);
+      if (!a) return false;
+      back = a === "heim";
+    }
+    const goal = (x) => (back && kept.includes(x) ? x.roll.heim : to), answer = await room(new Map([[to, newcomers(old.filter((x) => goal(x) === to), to)]]));
     if (answer.startsWith("umlagern:")) { go("umlagern/" + enc(answer.slice(9))); return false; }
     if (answer !== "ok") return false;
-    if (!write(D.rollWrites(new Map(old.map((x) => [x.key, relocate(x, to)]))))) return false;
+    if (!write(D.rollWrites(new Map(old.map((x) => [x.key, relocate(x, goal(x))]))))) return false;
+    if (back) { toast(rollCount(old.length) + " verschoben, " + kept.length + " auf den reservierten Platz.", undoMoves(old, old.map((x) => x.key))); remind([id, to, ...kept.map((x) => x.roll.heim)]); return true; }
     const nr = D.slotMap(), got = old.map((x) => nr.get(x.key)).filter(Boolean).map((n) => D.slotCode(to, n) || n);
     toast(rollCount(old.length) + " in „" + D.placeName(to) + "“ gelegt" + (got.length ? ", Platz " + got.join(", ") : "") + ".", undoMoves(old, old.map((x) => x.key)));
     remind([id, to]); return true;
@@ -294,21 +305,93 @@
     return { archived: true, locationId: at?.id ?? "", altfach: at?.nr, leerSeit: Date.now(), heim: undefined, heimfach: undefined, projekt: undefined };
   }
   const lastEmpty = (c) => c.all.filter((r) => r.archived).sort((a, b) => (b.leerSeit ?? 0) - (a.leerSeit ?? 0))[0];
-  async function bringBack(c) {
-    const r = lastEmpty(c), key = c.id + "|" + r.id; let to = shelfPlaces().some((p) => p.id === r.locationId) ? r.locationId : defaultPlace();
-    const answer = await room(new Map([[to, 1]]), true);
-    if (answer.startsWith("umlagern:")) return go("umlagern/" + enc(answer.slice(9)));
-    if (answer.startsWith("nach:")) to = answer.slice(5); else if (answer !== "ok") return;
-    const { at, back } = D.slots(to), same = to === r.locationId && r.altfach && !at.has(r.altfach) && !back.has(r.altfach);
-    if (!write([...D.rollWrites(new Map([[key, { archived: undefined, altfach: undefined, leerSeit: undefined, locationId: to, ...(same ? { fach: r.altfach } : {}) }]])), D.buyWrite(c.id, false)])) return;
-    go(rollHref(c, r)); toast("Rolle ist zurück: " + spot({ locationId: to }, key) + ". Prüfe die Restmenge."); remind([to]);
+  const slotName = (id, nr) => D.slotCode(id, nr) || "Platz " + nr;
+  const isFree = (id, nr, key) => { const { size, at, back } = D.slots(id); return nr >= 1 && nr <= size && !at.has(nr) && (!back.has(nr) || back.get(nr).key === key); };
+  const nextFree = (id, key) => Array.from({ length: D.slotCount(id) || 0 }, (_, i) => i + 1).find((n) => isFree(id, n, key)) ?? 0;
+  // Lagerort und Platz wählen. s.to und s.nr sind null, solange nichts gewählt ist. nr 0 heißt: nächster freier Platz.
+  function placePicker(s, { x, printers = false, swap, must, paint }) {
+    const box = h("div", { class: "fields" });
+    const draw = () => {
+      const place = select([...(s.to === null ? [["?", "Bitte wählen"]] : []), ...placeOptions(undefined, printers), [NEWPLACE, "Neuer Lagerort …"]], s.to ?? "?", async (v) => {
+        if (v === "?") return;
+        if (v === NEWPLACE) { v = await askPlace(); if (!v) return draw(); }
+        s.to = v; s.nr = must ? null : 0; draw();
+      });
+      const { size, at, back } = D.slots(s.to ?? ""), own = x && home(x.roll), auto = own?.id === s.to ? own.nr : nextFree(s.to ?? "", x?.key), list = [];
+      for (let n = 1; n <= size; n++) {
+        const other = at.get(n), code = slotName(s.to, n);
+        if (other && other.key === x?.key) list.push([String(n), code + " (jetzt)"]);
+        else if (other) swap && list.push([String(n), code + " (tauschen mit " + other.card.name + " " + other.card.color + ")"]);
+        else if (back.has(n) && back.get(n).key !== x?.key) swap && list.push([String(n), code + " (reserviert)"]);
+        else list.push([String(n), code + " (frei)"]);
+      }
+      if (s.nr && !list.some(([n]) => n === String(s.nr))) s.nr = must ? null : 0;
+      if (s.nr === null && size && !auto) s.nr = 0;
+      s.ready = s.to !== null && (s.nr !== null || !size || s.count > 1);
+      const number = size > 0 && !(s.count > 1) && select([...(s.nr === null ? [["", "Bitte wählen"]] : []), ["0", auto ? (own?.id === s.to ? "Reserviert: " : "Nächster freier: ") + slotName(s.to, auto) : "Kein Platz frei"], ...list], String(s.nr ?? ""), (v) => { s.nr = v === "" ? null : Number(v); draw(); });
+      box.replaceChildren(field("Lagerort", place), ...(number ? [field("Platz", number)] : [])); paint?.();
+    };
+    s.draw = draw; draw();
+    return box;
+  }
+  // Fenster von unten mit Feldern. save liefert false, wenn es offen bleiben soll.
+  function sheet(title, parts, save) {
+    const d = h("dialog", { class: "sheet", "aria-label": title }), close = () => { d.close(); d.remove(); }, ok = h("button", { class: "button" }, "Speichern");
+    d.append(h("form", { onsubmit: async (e) => { e.preventDefault(); if (await save(close) !== false && d.open) close(); } }, h("h2", {}, title), ...[parts].flat().filter(Boolean), ok, button("Abbrechen", close, "soft")));
+    d.addEventListener("cancel", () => d.remove());
+    document.body.append(d); d.showModal();
+    return ok;
+  }
+  function changePlace(c, r) {
+    const key = c.id + "|" + r.id, s = { to: r.locationId ?? "", nr: D.slotMap().get(key) ?? 0 };
+    sheet("Lagerort ändern", h("div", { class: "card" }, placePicker(s, { x: { key, roll: r }, printers: true, swap: true })), (close) => { close(); drop(key, s.to, s.nr); });
+  }
+  const LEFT = [["voll", "Voll"], ["angebrochen", "Angebr."], ["fast", "Fast leer"]];
+  // Holt die zuletzt geleerte Rolle zurück. Gibt es keine, entsteht eine neue.
+  async function restore(c, to, nr, rest) {
+    const r = lastEmpty(c), lost = nr ? await claim(to, nr) : null;
+    if (lost === false) return false;
+    if (!nr) { const a = await room(new Map([[to, 1]])); if (a.startsWith("umlagern:")) { go("umlagern/" + enc(a.slice(9))); return true; } if (a !== "ok") return false; nr = nextFree(to) || undefined; }
+    const bought = D.buy(c.id), fresh = r ? null : { ...D.newRolls(to, 1)[0], rest, ...(nr ? { fach: nr } : {}) }, key = c.id + "|" + (r ?? fresh).id, todo = new Map();
+    if (r) todo.set(key, { archived: undefined, altfach: undefined, leerSeit: undefined, rest, locationId: to, fach: nr });
+    if (lost) todo.set(lost.key, { heimfach: undefined });
+    if (!write([...D.rollWrites(todo), ...(fresh ? [[D.STOCK + c.id, [...D.stock(c.id), fresh]]] : []), D.buyWrite(c.id, false)])) return false;
+    const undo = r && !lost && (() => { if (write([...D.rollWrites(new Map([[key, Object.fromEntries(["archived", "altfach", "leerSeit", "rest", "locationId", "fach"].map((k) => [k, r[k]]))]])), D.buyWrite(c.id, bought)])) render(); });
+    toast(c.name + " " + c.color + " ist zurück: " + spot({ locationId: to }, key) + ".", undo || undefined);
+    render(); remind([to]);
+    return true;
+  }
+  function bringBack(c) {
+    const r = lastEmpty(c), old = shelfPlaces().some((p) => p.id === r.locationId) && r.altfach ? { to: r.locationId, nr: r.altfach } : null, free = old && isFree(old.to, old.nr);
+    const s = { to: shelfPlaces().length === 1 ? shelfPlaces()[0].id : shelfPlaces().length ? null : "", nr: null }; let rest = "", way = free ? "" : "neu", ok;
+    const paint = () => { if (ok) ok.disabled = !rest || !way || (way === "neu" && !s.ready); };
+    const fresh = h("div", { class: "card", hidden: way !== "neu" }, placePicker(s, { must: true, paint }));
+    ok = sheet("Rolle zurückholen", [h("h3", {}, "Wie viel ist noch drauf?"), segment(LEFT, "", (v) => { rest = v; paint(); }, "Restmenge"),
+      h("h3", {}, "Wohin damit?"), free ? segment([["alt", "Alter Platz " + slotName(old.to, old.nr)], ["neu", "Anderer Platz"]], "", (v) => { way = v; fresh.hidden = v !== "neu"; paint(); }, "Alter oder anderer Platz") : old && note("Der alte Platz " + slotName(old.to, old.nr) + " ist nicht mehr frei."), fresh],
+    () => restore(c, way === "alt" ? old.to : s.to, way === "alt" ? old.nr : s.nr, rest));
+    paint();
+  }
+  // Am Mac: ein leeres Filament auf einen Platz ziehen.
+  async function dropEmpty(c, to, nr) {
+    if (nr && D.slots(to).at.has(nr)) return toast(slotName(to, nr) + " ist belegt. Ziehe die Rolle auf einen freien Platz.");
+    const rest = await ask("Wie viel ist auf der Rolle?", "„" + D.label(c) + "“ kommt zurück in den Bestand" + (nr ? ", Platz " + slotName(to, nr).replace(/^Platz /, "") : "") + ".", [["voll", "Voll"], ["angebrochen", "Angebrochen"], ["fast", "Fast leer"], ["", "Abbrechen", "plain"]]);
+    if (rest) restore(c, to, nr, rest);
   }
   const KEEP = ["locationId", "fach", "heim", "heimfach", "projekt"];
   const undoMoves = (rolls, keys) => () => { if (write(D.rollWrites(new Map(rolls.filter((r) => keys.includes(r.key)).map((r) => [r.key, Object.fromEntries(KEEP.map((k) => [k, r.roll[k]]))]))))) render(); };
+  // Fester Platz einer Rolle, die gerade im Drucker oder im Projekt ist. Leer, wenn dort schon etwas anderes liegt.
+  const keptSlot = (x) => { const at = home(x.roll), there = at && D.slots(at.id).at.get(at.nr); return at && !there ? at : null; };
   // Legt eine Rolle auf einen Platz. Ist er belegt, tauschen die beiden Rollen.
   async function drop(key, id, nr) {
     const rolls = D.allRolls(), x = rolls.find((r) => r.key === key), from = x?.roll.locationId ?? "", was = D.slotMap(rolls).get(key);
     if (!x || (from === id && (!nr || nr === was))) return;
+    const own = keptSlot(x);
+    if (own && !isPrinter(id) && !(id === own.id && (!nr || nr === own.nr))) {
+      const code = slotName(own.id, own.nr), goal = nr ? slotName(id, nr) : "„" + D.placeName(id) + "“", there = nr ? D.slots(id, rolls).at.get(nr) : null;
+      const a = await ask(code + " ist für diese Rolle reserviert", "Der feste Platz von „" + D.label(x.card) + "“ ist " + code + " in „" + D.placeName(own.id) + "“. " + (there ? "Auf " + goal + " liegt „" + D.label(there.card) + "“. Tauschst du die beiden, tauschen sie auch die festen Plätze und beide Etiketten stimmen nicht mehr." : "Legst du sie woanders hin, wird " + code + " frei und das Etikett stimmt nicht mehr."), [["heim", "Zurück auf " + code, ""], ["neu", (nr ? "Neuer fester Platz: " : "Umlagern nach ") + goal], ["", "Abbrechen", "plain"]]);
+      if (!a) return;
+      if (a === "heim") { id = own.id; nr = own.nr; }
+    }
     const other = nr ? D.slots(id, rolls).at.get(nr) : null, lost = nr ? await claim(id, nr, key) : null;
     if (lost === false) return;
     if (!nr && newcomers([x], id)) { const a = await room(new Map([[id, 1]])); if (a.startsWith("umlagern:")) return go("umlagern/" + enc(a.slice(9))); if (a !== "ok") return; }
@@ -359,7 +442,7 @@
       const key = held.el.dataset.key, was = !!held.ghost, to = was && goal(document.elementFromPoint(e.clientX, e.clientY));
       end();
       if (was) { skipClick = true; setTimeout(() => { skipClick = false; }, 60); }
-      if (to) drop(key, to.id, to.nr);
+      if (to) key.startsWith("leer:") ? to.id && dropEmpty(D.card(key.slice(5)), to.id, to.nr) : drop(key, to.id, to.nr);
     }
     root.addEventListener("pointerdown", (e) => {
       const el = e.target.closest("[data-key]");
@@ -374,9 +457,8 @@
     head("Bestand", "", "anlegen", "Filament anlegen");
     const gone = D.cards().filter((c) => !c.rolls.length), any = D.allRolls().length > 0, some = D.places().length > 0;
     return [stockTabs("l"), placeHints(), any && some && !phone && note("Ziehe eine Rolle mit der Maus auf einen anderen Platz. Für mehrere Rollen klicke auf „Verschieben“."),
-      (some || any) && shelves(),
-      // Leere Filamente bleiben mit ihrer Farbe sichtbar.
-      gone.length > 0 && group("Leer", gone.map((c) => cardRow(c, new Map()))), group("", row({ name: "Lagerorte verwalten", href: "einstellungen/lagerorte" }))];
+      (some || any || gone.length > 0) && shelves(gone),
+      group("", row({ name: "Lagerorte verwalten", href: "einstellungen/lagerorte" }))];
   }
   function pageMove(id) {
     if (id === "ohne") id = "";
@@ -398,25 +480,28 @@
   /* ---------- Filament ---------- */
   const rollHref = (c, r) => "filament/" + enc(c.id) + "/rolle/" + enc(r.id);
   const STATE = { bereit: "Kalibriert", kalibrieren: "Steht aus", profil: "Profil fehlt" };
-  function pageCard(c) {
+  // Eine Rolle: alles auf einer Seite. Mehrere Rollen: erst die Liste, dann die gewählte Rolle.
+  function pageCard(c, r = c.rolls.length === 1 ? c.rolls[0] : null) {
     head("", stockView, "", "", "Bestand");
-    const [state, tone] = badge(c), printer = D.printers()[0], used = D.profiles(c.id).filter((x) => D.hasValues(x.values));
-    const specs = ["druck", "druckbett", "trocknung"].filter((k) => c.specs[k]).length;
-    return [h("div", { class: "list" }, h("div", { class: "row hero" }, spool(c.hex, cardLevel(c)), h("span", { class: "row-main" }, h("h1", {}, c.name), h("small", {}, [c.vendor, c.color].filter(Boolean).join(" · "))), h("span", { class: "row-side" }, h("em", { class: tone }, state)))),
-      !c.rolls.length && note("Dieses Filament ist leer. Druckwerte und Angaben bleiben gespeichert."),
-      !c.rolls.length && lastEmpty(c) && button("Leere Rolle zurückholen", () => bringBack(c)),
-      !c.rolls.length && button("Neue Rolle anlegen", () => go("anlegen/" + enc(c.id)), lastEmpty(c) ? "soft" : ""),
-      button("Etikett drucken", () => go("etikett/" + enc(c.id)), c.rolls.length ? "" : "soft"),
-      group("Rollen", c.rolls.map((r) => [row({ name: D.rollName(c, r), sub: "Restmenge und Trocknung", value: D.LEVELS[D.level(r)] ?? "Menge offen", href: rollHref(c, r) }), h("div", { class: "row-fields" }, placeFields(c, r))]),
-        !c.rolls.length && row({ name: "Keine Rolle im Bestand", state: D.buy(c.id) ? "Nachkaufen" : "", tone: "warn" }),
-        c.rolls.length > 0 && row({ name: "Weitere Rolle anlegen", link: true, onclick: () => go("anlegen/" + enc(c.id)) }),
-        c.rolls.length > 0 && lastEmpty(c) && row({ name: "Leere Rolle zurückholen", link: true, onclick: () => bringBack(c) }),
-        !c.rolls.length && row({ name: D.buy(c.id) ? "Nicht mehr nachkaufen" : "Zum Nachkaufen markieren", link: true, onclick: () => { if (write([D.buyWrite(c.id, !D.buy(c.id))])) render(); } })),
+    const [state, tone] = badge(c), printer = D.printers()[0], used = D.profiles(c.id).filter((x) => D.hasValues(x.values)), v = used[0]?.values, many = c.rolls.length > 1, empty = !c.rolls.length;
+    const specs = ["druck", "druckbett", "trocknung"].filter((k) => c.specs[k]).length, place = (x) => spot(x, c.id + "|" + x.id), others = many ? c.rolls.filter((x) => x !== r) : [];
+    return [h("div", { class: "list" }, h("div", { class: "row hero" }, spool(c.hex, r ? D.level(r) : cardLevel(c)), h("span", { class: "row-main" }, h("h1", {}, c.name), h("small", {}, [c.vendor, c.color].filter(Boolean).join(" · "))), h("span", { class: "row-side" }, h("em", { class: tone }, state)))),
+      empty && note("Dieses Filament ist leer. Druckwerte und Angaben bleiben gespeichert."),
+      empty && lastEmpty(c) && button("Leere Rolle zurückholen", () => bringBack(c)),
+      empty && button("Neue Rolle anlegen", () => go("anlegen/" + enc(c.id)), lastEmpty(c) ? "soft" : ""),
+      r && rollParts(c, r),
+      others.length > 0 && group(r ? "Weitere Rollen" : "Rollen", others.map((x) => row({ hex: c.hex, level: D.level(x), name: place(x), value: D.LEVELS[D.level(x)] ?? "Menge offen", href: rollHref(c, x) }))),
+      button("Etikett drucken", () => go("etikett/" + enc(c.id)), empty ? "soft" : ""),
+      group("Zum Drucken",
+        v ? VALUE_ROWS.filter(([k]) => v[k] && ["duese", "platte", "bett", "kWert"].includes(k)).map(([k, l, u]) => row({ name: l, value: (k === "kWert" ? D.kValue(v[k]) : v[k]) + (u ? " " + u : "") })) : [["druck", "Düse"], ["druckbett", "Druckbett"]].filter(([k]) => c.specs[k]).map(([k, l]) => row({ name: l, sub: "Laut Hersteller: " + c.specs[k] })),
+        row({ name: v ? "Alle Druckwerte" : "Druckwerte", value: v ? used[0].printer.name.replace(/^Bambu Lab /, "") + " · " + (used[0].nozzle.diameter || "0,4") + " mm" : c.factory ? "Bambu-Standardprofil" : printer ? "Profil fehlt" : "Kein Drucker", href: "filament/" + enc(c.id) + "/druckwerte" }),
+        !c.factory && v && row({ name: "Kalibrierung", value: STATE[D.state(c)], href: "filament/" + enc(c.id) + "/druckwerte" })),
       group("Filament",
-        row({ name: "Druckwerte", value: used.length ? used[0].printer.name.replace(/^Bambu Lab /, "") + " · " + (used[0].nozzle.diameter || "0,4") + " mm" : c.factory ? "Bambu-Standardprofil" : printer ? "Profil fehlt" : "Kein Drucker", href: "filament/" + enc(c.id) + "/druckwerte" }),
-        !c.factory && row({ name: "Kalibrierung", value: STATE[D.state(c)], href: "filament/" + enc(c.id) + "/druckwerte" }),
         row({ name: "Herstellerangaben", value: specs === 3 ? "" : specs ? "Teilweise" : "Ergänzen", href: "filament/" + enc(c.id) + "/hersteller" }),
-        row({ name: "Filament bearbeiten", href: "filament/" + enc(c.id) + "/bearbeiten" }))];
+        row({ name: "Filament bearbeiten", href: "filament/" + enc(c.id) + "/bearbeiten" }),
+        !empty && row({ name: "Weitere Rolle anlegen", link: true, onclick: () => go("anlegen/" + enc(c.id)) }),
+        !empty && lastEmpty(c) && row({ name: "Leere Rolle zurückholen", link: true, onclick: () => bringBack(c) }),
+        empty && row({ name: D.buy(c.id) ? "Nicht mehr nachkaufen" : "Zum Nachkaufen markieren", link: true, onclick: () => { if (write([D.buyWrite(c.id, !D.buy(c.id))])) render(); } }))];
   }
   const VALUE_ROWS = [["duese", "Düse", "°C"], ["platte", "Druckplatte", ""], ["bett", "Druckbett", "°C"], ["flussverhaeltnis", "Flussverhältnis", ""], ["kWert", "K-Wert", ""], ["fluss", "Volumenstrom", "mm³/s"]];
   let chosen = "";
@@ -503,15 +588,17 @@
     };
     return h("div", { class: "stepper counter" }, inp, key(-1, "−", "Weniger"), key(1, "+", "Mehr"));
   }
-  const blank = () => ({ vendor: "", name: "", material: "", color: "", farbton: "", count: 1, place: defaultPlace() });
+  const blank = () => ({ vendor: "", name: "", material: "", color: "", farbton: "", count: 1, place: defaultPlace(), nr: 0 });
   let draft = null, draftFor = "";
   function pageCreate(cid) {
     const c = cid && D.card(cid);
-    if (!draft || draftFor !== (cid ?? "")) { draft = blank(); draftFor = cid ?? ""; }
-    if (draft.place && !shelfPlaces().some((p) => p.id === draft.place)) draft.place = defaultPlace();
+    if (!draft || draftFor !== (cid ?? "")) { draft = blank(); draftFor = cid ?? ""; if (c) { draft.nr = null; if (shelfPlaces().length > 1) draft.place = null; } }
+    if (draft.place && !shelfPlaces().some((p) => p.id === draft.place)) draft.place = c ? null : defaultPlace();
     head(c ? "Neue Rolle" : "Neues Filament", c ? "filament/" + enc(cid) : "bestand", "", "", "Abbrechen");
     if (!shelfPlaces().length && !draft.anywhere) return [note("Lege zuerst fest, wo die Rolle liegen soll. Danach geht es mit dem Filament weiter."), placeForm(null, (id) => { draft.place = id; render(); }), button("Ohne Lagerort weitermachen", () => { draft.anywhere = true; render(); }, "plain")];
-    const place = select([...placeOptions(undefined, false), [NEWPLACE, "Neuer Lagerort …"]], draft.place, async (v) => { if (v === NEWPLACE) { draft.place = await askPlace() || draft.place; render(); } else draft.place = v; });
+    // Bei einer weiteren Rolle wird der Platz bewusst gewählt, nichts ist voreingestellt.
+    const ok = h("button", { class: "button" }, "Speichern"), s = { to: draft.place, nr: draft.nr, count: draft.count };
+    const pick = placePicker(s, { must: !!c, paint: () => { draft.place = s.to; draft.nr = s.nr; ok.disabled = !s.ready; } });
     async function run(e) {
       e.preventDefault();
       const d = draft, title = c ? "" : D.fullTitle(d.vendor.trim(), d.name.trim()), color = d.color.trim();
@@ -525,10 +612,11 @@
         }
       }
       const answer = await room(new Map([[d.place, d.count]]), true);
-      if (answer.startsWith("nach:")) { d.place = answer.slice(5); }
+      if (answer.startsWith("nach:")) { d.place = answer.slice(5); d.nr = 0; }
       else if (answer.startsWith("umlagern:")) return go("umlagern/" + enc(answer.slice(9)));
-      else if (answer !== "ok") return place.focus();
+      else if (answer !== "ok") return;
       const list = [], rolls = D.newRolls(d.place, d.count);
+      if (d.count === 1 && d.nr && isFree(d.place, d.nr)) rolls[0].fach = d.nr;
       let id = card?.id;
       if (!card) {
         const rec = { id: crypto.randomUUID(), material: title, farbe: color, materialart: D.material(title, d.material), hersteller: d.vendor.trim(), farbton: d.farbton };
@@ -538,11 +626,11 @@
       if (D.buy(id)) list.push(D.buyWrite(id, false));
       if (!write(list)) return;
       draft = null;
-      toast((card ? rollCount(d.count) + " angelegt" : "Rolle angelegt") + (d.place ? ". Lege " + (d.count === 1 ? "sie" : "die Rollen") + " in „" + D.placeName(d.place) + "“" + (rolls.some((r) => r.fach) ? " auf Platz " + rolls.map((r) => r.fach).filter(Boolean).join(", ") : "") + "." : "."));
+      toast((card ? rollCount(d.count) + " angelegt" : "Rolle angelegt") + (d.place ? ". Lege " + (d.count === 1 ? "sie" : "die Rollen") + " in „" + D.placeName(d.place) + "“" + (rolls.some((r) => r.fach) ? " auf " + rolls.map((r) => r.fach).filter(Boolean).map((n, i) => (D.slotCode(d.place, n) || (i ? "" : "Platz ") + n)).join(", ") : "") + "." : "."));
       go("filament/" + enc(id)); remind([d.place]);
     }
     return h("form", { onsubmit: run }, c ? h("div", { class: "list" }, row({ hex: c.hex, name: c.name, sub: [c.vendor, c.color].filter(Boolean).join(" · ") })) : basics(draft),
-      h("div", { class: "card" }, h("div", { class: "field" }, h("span", {}, "Rollen"), stepper(draft.count, 1, 20, (n) => { draft.count = n; })), field("Lagerort", place)), h("button", { class: "button" }, "Speichern"));
+      h("div", { class: "card" }, h("div", { class: "field" }, h("span", {}, "Rollen"), stepper(draft.count, 1, 20, (n) => { draft.count = n; s.count = n; s.draw(); })), pick), ok);
   }
   function pageEdit(c) {
     head("Filament bearbeiten", "filament/" + enc(c.id), "", "", "Abbrechen");
@@ -561,35 +649,8 @@
   }
 
   /* ---------- Rolle ---------- */
-  // Lagerort und Platznummer einer Rolle. Steht auf der Filamentkarte und auf der Rollenseite.
-  function placeFields(c, r) {
-    const key = c.id + "|" + r.id, change = (x) => write(D.rollWrites(new Map([[key, x]])));
-    const place = select([...placeOptions().map(([v, t]) => [v, v && v === r.locationId ? D.placeName(v) : t]), [NEWPLACE, "Neuer Lagerort …"]], r.locationId ?? "", async (to) => {
-      if (to === NEWPLACE) { to = await askPlace(); if (!to) { place.value = r.locationId ?? ""; return; } }
-      const from = r.locationId ?? "", x = { roll: r, key }, answer = await room(new Map([[to, newcomers([x], to)]]), true);
-      const target = answer.startsWith("nach:") ? answer.slice(5) : to;
-      if (answer.startsWith("umlagern:")) return go("umlagern/" + enc(answer.slice(9)));
-      if (answer === "zurück") { place.value = from; return; }
-      if (change(relocate(x, target))) { toast("Neuer Ort: " + spot({ locationId: target }, key)); render(); remind([from, target]); }
-    });
-    // Ein belegter Platz tauscht einfach mit dieser Rolle.
-    const grid = D.slots(r.locationId ?? ""), mine = [...grid.at].find(([, x]) => x.key === key)?.[0];
-    const number = grid.size > 0 && select([...(mine ? [] : [["", "Ohne Nummer"]]), ...Array.from({ length: grid.size }, (_, i) => [String(i + 1), (D.slotCode(r.locationId, i + 1) || "Platz " + (i + 1)) + (i + 1 === mine ? "" : grid.at.has(i + 1) ? " (tauschen mit " + [grid.at.get(i + 1).card.name, grid.at.get(i + 1).card.color].join(" ") + ")" : grid.back.has(i + 1) ? " (reserviert)" : " (frei)")])], String(mine ?? ""), async (v) => {
-      const n = Number(v), other = grid.at.get(n), todo = new Map([[key, { fach: n }]]);
-      if (!n) return;
-      const lost = await claim(r.locationId, n, key);
-      if (lost === false) { number.value = String(mine ?? ""); return; }
-      if (lost) todo.set(lost.key, { heimfach: undefined });
-      if (other) todo.set(other.key, { fach: mine });
-      if (write(D.rollWrites(todo))) { toast(other ? "Plätze getauscht." : "Liegt jetzt auf " + (D.slotCode(r.locationId, n) || "Platz " + n) + "."); render(); }
-    });
-    const at = home(r), code = at && (D.slotCode(at.id, at.nr) || "Platz " + at.nr);
-    return h("div", { class: "fields" }, h("div", { class: number ? "pair pair-wide" : "" }, field("Lagerort", place), number && field("Platz", number)),
-      at && note(code + (D.placeCode(at.id) ? " im Lagerort „" : " in „") + D.placeName(at.id) + "“ bleibt für diese Rolle reserviert."),
-      at && !r.projekt && button("Zurück auf " + code + " legen", () => drop(key, at.id, D.slots(at.id).at.has(at.nr) ? 0 : at.nr), "soft"));
-  }
-  function pageRoll(c, r) {
-    head(D.rollName(c, r), "filament/" + enc(c.id), "", "", c.name);
+  // Restmenge, Lagerort und Trocknung einer Rolle, für die Filamentkarte.
+  function rollParts(c, r) {
     const key = c.id + "|" + r.id, change = (x) => write(D.rollWrites(new Map([[key, x]]))), rec = window.Hersteller.drying(c.specs.trocknung), last = D.lastDry(r);
     const project = r.projekt && D.projects().find((p) => p.id === r.projekt);
     async function empty() {
@@ -600,12 +661,15 @@
       const undo = () => { if (write([...D.rollWrites(new Map([[key, { archived: undefined, altfach: undefined, leerSeit: undefined, ...Object.fromEntries(KEEP.map((k) => [k, r[k]])) }]])), ...(a === "kauf" ? [D.buyWrite(c.id, false)] : [])])) render(); };
       go("filament/" + enc(c.id)); toast("Rolle ist leer, der Platz ist frei.", undo); remind([r.locationId]);
     }
-    return [h("div", { class: "list" }, row({ hex: c.hex, level: D.level(r), name: c.name, sub: [c.vendor, c.color].filter(Boolean).join(" · ") })),
-      h("section", {}, h("h2", {}, "Restmenge"), segment([["voll", "Voll"], ["angebrochen", "Angebr."], ["fast", "Fast leer"], ["leer", "Leer"]], D.level(r), (v) => { if (v === "leer") return empty(); if (change({ rest: v })) { document.querySelector("#view .spool")?.replaceWith(spool(c.hex, v)); toast("Restmenge gespeichert."); remind([r.locationId]); } }, "Restmenge")),
-      h("div", { class: "card" }, placeFields(c, r)),
-      project && group("", row({ name: "Projekt", value: project.name, href: "projekt/" + project.id })),
-      group("Trocknung", row({ name: "Zuletzt getrocknet", value: last ? de(last) : "Noch nicht" }), row({ name: "Empfehlung", value: [rec.temperature && rec.temperature + " °C", rec.hours && rec.hours + " Std."].filter(Boolean).join(" · ") || "Keine Angabe" })),
-      button("Trocknung erfassen", () => dry(c, r, rec), "soft")];
+    const nr = D.slotMap().get(key), at = home(r), code = at && slotName(at.id, at.nr), away = at && !(at.id === r.locationId && at.nr === nr), tip = [rec.temperature && rec.temperature + " °C", rec.hours && rec.hours + " Std."].filter(Boolean).join(" · ");
+    return [h("section", {}, h("h2", {}, "Restmenge"), segment([...LEFT, ["leer", "Leer"]], D.level(r), (v) => { if (v === "leer") return empty(); if (change({ rest: v })) { document.querySelector("#view .spool")?.replaceWith(spool(c.hex, v)); toast("Restmenge gespeichert."); remind([r.locationId]); } }, "Restmenge")),
+      group("Lagerort", row({ name: (isPrinter(r.locationId) ? "Im Drucker: " : "") + D.placeName(r.locationId), value: nr ? slotName(r.locationId, nr) : "" }),
+        away && row({ name: "Fester Platz", sub: "Bleibt für diese Rolle reserviert", value: code }),
+        away && !r.projekt && row({ name: "Zurück auf " + code + " legen", link: true, onclick: () => drop(key, at.id, at.nr) }),
+        project && row({ name: "Projekt", value: project.name, href: "projekt/" + project.id }),
+        row({ name: "Lagerort ändern", link: true, onclick: () => changePlace(c, r) })),
+      group("Trocknung", row({ name: "Zuletzt getrocknet", value: last ? de(last) : "Noch nicht" }), tip && row({ name: "Empfehlung", sub: "Aus den Herstellerangaben", value: tip }),
+        row({ name: "Trocknung erfassen", link: true, onclick: () => dry(c, r, rec) }))];
   }
   function dry(c, r, rec) {
     const last = (Array.isArray(r.drying) ? r.drying : []).at(-1) ?? D.allRolls().flatMap((x) => x.roll.drying ?? []).at(-1);
@@ -1008,7 +1072,7 @@
       case "anlegen": return r[1] && !D.card(r[1]) ? missing() : pageCreate(r[1]);
       case "filament": {
         const c = D.card(r[1]) ?? D.card(D.fromCode(r[1])); if (!c) return missing();
-        if (r[2] === "rolle") { const x = c.rolls.find((q) => q.id === r[3]); return x ? pageRoll(c, x) : pageCard(c); }
+        if (r[2] === "rolle") { const x = c.rolls.find((q) => q.id === r[3]); return pageCard(c, x); }
         return { druckwerte: () => pageValues(c, r[3] === "aendern"), hersteller: () => pageMaker(c), bearbeiten: () => pageEdit(c) }[r[2]]?.() ?? pageCard(c);
       }
       case "projekte": return pageProjects();
