@@ -278,7 +278,7 @@
     if (answer !== "ok") return false;
     const before = labelCodes();
     if (!write(D.rollWrites(new Map(old.map((x) => [x.key, relocate(x, goal(x))]))))) return false;
-    const moved = markLabels(before), after = (text, ids) => { const say = () => toast(text + (draft && moved.length ? " Neue Etiketten: unter „Scan & Druck“." : ""), undoMoves(old, old.map((x) => x.key))); say(); if (draft) { remind(ids); return true; } setTimeout(async () => { if (!await offerLabels(moved, say)) remind(ids); }); return true; }; // erst nach dem Seitenwechsel, der schließt offene Fenster
+    const moved = markLabels(before), after = (text, ids) => { const say = () => toast(text + (draft && moved.some((x) => x.code && !x.fits) ? " Neue Etiketten: unter „Scan & Druck“." : ""), undoMoves(old, old.map((x) => x.key))); say(); if (draft) { remind(ids); return true; } setTimeout(async () => { if (!await offerLabels(moved, say)) remind(ids); }); return true; }; // erst nach dem Seitenwechsel, der schließt offene Fenster
     if (back) return after(rollCount(old.length) + " verschoben, " + kept.length + " auf den reservierten Platz.", [id, to, ...kept.map((x) => x.roll.heim)]);
     const nr = D.slotMap(), got = old.map((x) => nr.get(x.key)).filter(Boolean).map((n) => D.slotCode(to, n) || n);
     return after(rollCount(old.length) + " in „" + D.placeName(to) + "“ gelegt" + (got.length ? ", Platz " + got.join(", ") : "") + ".", [id, to]);
@@ -309,17 +309,18 @@
      Der Drucker zählt nicht, dort bleibt der feste Platz und damit das Etikett gültig. */
   const fixedSpot = (x, map) => home(x.roll) ?? (map.get(x.key) && !isPrinter(x.roll.locationId) ? { id: x.roll.locationId, nr: map.get(x.key) } : null);
   const labelCode = (x, map = D.slotMap()) => { const at = fixedSpot(x, map); return at ? D.slotCode(at.id, at.nr) : ""; };
-  const labelCodes = () => { const map = D.slotMap(); return new Map(D.allRolls().map((x) => [x.key, labelCode(x, map)])); };
+  const spotKey = (at) => (at ? at.id + "|" + at.nr : "");
+  const labelCodes = () => { const map = D.slotMap(); return new Map(D.allRolls().map((x) => [x.key, { code: labelCode(x, map), spot: spotKey(fixedSpot(x, map)) }])); };
   const labelsDue = () => { const map = D.slotMap(); return D.allRolls().map((x) => ({ ...x, code: labelCode(x, map) })).filter((x) => x.code && x.roll.altesEtikett !== undefined && x.roll.altesEtikett !== x.code); };
-  // before: Codes vor dem Umzug. Liefert die Rollen, die jetzt ein neues Etikett brauchen.
+  // before: feste Plätze vor dem Umzug. Liefert alle umgezogenen Rollen. fits: Auf der Dose steht der neue Platz schon.
   function markLabels(before) {
     const map = D.slotMap(), todo = new Map(), moved = [];
     for (const x of D.allRolls()) {
-      const code = labelCode(x, map), old = before.get(x.key);
-      if (old === undefined || old === code) continue;
-      const printed = x.roll.altesEtikett ?? old;
-      todo.set(x.key, { altesEtikett: printed === code ? undefined : printed });
-      if (code && printed !== code) moved.push({ ...x, code, printed });
+      const at = fixedSpot(x, map), code = labelCode(x, map), old = before.get(x.key);
+      if (!old || old.spot === spotKey(at)) continue;
+      const printed = x.roll.altesEtikett ?? old.code, fits = !!code && printed === code;
+      if (old.code !== code) todo.set(x.key, { altesEtikett: fits ? undefined : printed });
+      if (at && (code || old.spot)) moved.push({ ...x, code, printed, fits, place: at.id });
     }
     if (todo.size) write(D.rollWrites(todo));
     return moved;
@@ -327,7 +328,16 @@
   const labelHref = (x) => "etikett/" + enc(x.card.id) + "/" + enc(x.code);
   // Führt nach dem Umlagern zum neuen Etikett. Ergebnis: true, wenn die Etikettseite offen ist.
   async function offerLabels(moved, later) {
-    if (!moved.length) return false;
+    const all = moved, name = (x) => "„" + D.label(x.card) + "“";
+    moved = all.filter((x) => x.code && !x.fits);
+    if (!moved.length) {
+      const back = all.find((x) => x.fits), bare = all.find((x) => !x.code);
+      if (!back && !bare) return false;
+      const a = back ? await ask("Etikett passt wieder", name(back) + " liegt jetzt auf " + back.code + ". Für diesen Platz gibt es schon ein Etikett, seitdem wurde kein neues gedruckt.", [["neu", "Etikett " + back.code + " trotzdem drucken", ""], ["", "Fertig"]])
+        : await ask("Umgelagert", name(bare) + " liegt jetzt auf " + spot({ locationId: bare.place }, bare.key) + ". Damit der Platz auf das Etikett kommt, braucht „" + D.placeName(bare.place) + "“ ein Kürzel, zum Beispiel S.", [["kurz", "Kürzel vergeben", ""], ["", "Später"]]);
+      if (a) { go(back ? labelHref(back) : "einstellungen/lagerorte"); return true; }
+      later?.(); return false;
+    }
     const line = (x) => "„" + D.label(x.card) + "“: " + (x.printed ? "bisher " + x.printed + ", jetzt " + x.code : "jetzt " + x.code) + ".";
     const a = await ask(moved.length === 1 ? "Neues Etikett nötig" : "Neue Etiketten nötig", moved.map(line), [["ja", moved.length === 1 ? "Etikett " + moved[0].code + " drucken" : moved.length + " Etiketten drucken", ""], ["", "Später"]]);
     if (a) { go(labelHref(moved[0])); return true; }
@@ -386,7 +396,7 @@
     if (lost) todo.set(lost.key, { heimfach: undefined });
     if (!write([...D.rollWrites(todo), ...(fresh ? [[D.STOCK + c.id, [...D.stock(c.id), fresh]]] : []), D.buyWrite(c.id, false)])) return false;
     const undo = r && !lost && (() => { if (write([...D.rollWrites(new Map([[key, Object.fromEntries(["archived", "altfach", "leerSeit", "rest", "locationId", "fach", "altesEtikett"].map((k) => [k, r[k]]))]])), D.buyWrite(c.id, bought)])) render(); });
-    const moved = markLabels(new Map([[key, r?.altfach ? D.slotCode(r.locationId, r.altfach) : ""]])), text = c.name + " " + c.color + " ist zurück: " + spot({ locationId: to }, key) + ".", say = () => toast(text, undo || undefined);
+    const moved = markLabels(new Map([[key, r?.altfach ? { code: D.slotCode(r.locationId, r.altfach), spot: r.locationId + "|" + r.altfach } : { code: "", spot: "" }]])), text = c.name + " " + c.color + " ist zurück: " + spot({ locationId: to }, key) + ".", say = () => toast(text, undo || undefined);
     say(); render(); offerLabels(moved, say).then((open) => open || remind([to]));
     return true;
   }
@@ -428,7 +438,7 @@
     if (!nr && newcomers([x], id)) { const a = await room(new Map([[id, 1]])); if (a.startsWith("umlagern:")) return go("umlagern/" + enc(a.slice(9))); if (a !== "ok") return; }
     if (!sure && was && !isPrinter(from) && !isPrinter(id)) {
       const goal = nr ? slotName(id, nr) : "„" + D.placeName(id) + "“", label = D.placeCode(from) || D.placeCode(id);
-      if (!await ask("Umlagern?", ["„" + D.label(x.card) + "“ zieht von " + slotName(from, was) + (id ? " nach " + goal : " in „Ohne Lagerort“") + " um.", other && "Dort liegt „" + D.label(other.card) + "“. Die beiden tauschen die Plätze.", label && id && (other ? "Danach brauchen beide ein neues Etikett." : "Danach braucht die Rolle ein neues Etikett.")].filter(Boolean), [["ja", "Umlagern", ""], ["", "Abbrechen"]])) return;
+      if (!await ask("Umlagern?", ["„" + D.label(x.card) + "“ zieht von " + slotName(from, was) + (id ? " nach " + goal : " in „Ohne Lagerort“") + " um.", other && "Dort liegt „" + D.label(other.card) + "“. Die beiden tauschen die Plätze.", label && id && !(nr && x.roll.altesEtikett === D.slotCode(id, nr)) && (other ? "Danach brauchen beide ein neues Etikett." : "Danach braucht die Rolle ein neues Etikett.")].filter(Boolean), [["ja", "Umlagern", ""], ["", "Abbrechen"]])) return;
     }
     const before = labelCodes(), todo = new Map([[key, relocate(x, id, nr)]]);
     if (lost) todo.set(lost.key, { heimfach: undefined });
