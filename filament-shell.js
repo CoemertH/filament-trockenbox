@@ -25,5 +25,34 @@
   }
   window.addEventListener("popstate", update);
   update();
+
+  // Fassung anzeigen und auf eine neue prüfen. Beim Neuladen darf der Browser sonst bis zu zehn Minuten die alte zeigen.
+  const now = Number(document.querySelector('meta[name="app-version"]').content);
+  const note = document.getElementById("version-status"), check = document.getElementById("version-check"), banner = document.getElementById("update-banner");
+  document.getElementById("version-now").textContent = "Fassung " + now;
+  let last = 0;
+  async function look() {
+    last = Date.now();
+    const answer = await fetch(location.pathname + location.search, { cache: "reload" });
+    if (!answer.ok) throw Error();
+    const found = Number(/name="app-version" content="(\d+)"/.exec(await answer.text())?.[1]);
+    if (!found) throw Error();
+    banner.hidden = found <= now;
+    return found;
+  }
+  check.onclick = async () => {
+    check.disabled = true;
+    note.textContent = "Wird geprüft …";
+    try {
+      if (!navigator.onLine) throw Error();
+      const found = await look();
+      note.textContent = found > now ? "Fassung " + found + " ist da. Tippe auf „Laden“." : "Du hast die neueste Fassung.";
+    } catch { note.textContent = "Prüfen ging nicht. Bist du online?"; }
+    check.disabled = false;
+  };
+  banner.querySelector("button").onclick = () => location.reload();
+  const quiet = () => { if (!document.hidden && navigator.onLine && Date.now() - last > 60e3) look().catch(() => {}); };
+  window.addEventListener("load", quiet);
+  document.addEventListener("visibilitychange", quiet);
   if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("./sw.js").catch(() => {});
 })();
