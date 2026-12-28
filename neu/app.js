@@ -550,7 +550,8 @@
       group("Zum Drucken",
         v ? VALUE_ROWS.filter(([k]) => v[k] && ["duese", "platte", "bett", "kWert"].includes(k)).map(([k, l, u]) => row({ name: l, value: (k === "kWert" ? D.kValue(v[k]) : v[k]) + (u ? " " + u : "") })) : c.factory ? [] : [["druck", "Düse"], ["druckbett", "Druckbett"]].filter(([k]) => c.specs[k]).map(([k, l]) => row({ name: l, sub: "Laut Hersteller: " + c.specs[k] })),
         row({ name: v ? "Alle Druckwerte" : "Druckwerte", value: v ? used[0].printer.name.replace(/^Bambu Lab /, "") + " · " + (used[0].nozzle.diameter || "0,4") + " mm" : c.factory ? "Standardwert" : printer ? "Profil fehlt" : "Kein Drucker", href: "filament/" + enc(c.id) + "/druckwerte" }),
-        calibration(c)),
+        c.factory && calRow()),
+      !c.factory && calibration(c),
       group("Filament",
         row({ name: "Herstellerangaben", value: specs === 3 ? "" : specs ? "Teilweise" : "Ergänzen", href: "filament/" + enc(c.id) + "/hersteller" }),
         row({ name: "Filament bearbeiten", href: "filament/" + enc(c.id) + "/bearbeiten" }),
@@ -559,15 +560,16 @@
         empty && row({ name: D.buy(c.id) ? "Nicht mehr nachkaufen" : "Zum Nachkaufen markieren", link: true, onclick: () => { if (write([D.buyWrite(c.id, !D.buy(c.id))])) render(); } }))];
   }
   // Bambu Lab gilt immer als kalibriert. Bei allen anderen setzt die Person den Haken selbst, je Düse mit Werten.
+  const calRow = () => row({ name: "Kalibrierung", value: "Kalibriert" });
+  function calSwitch(c, x) {
+    return segment([["", "Steht aus"], ["ja", "Kalibriert"]], x.values.kalibriert === "ja" ? "ja" : "", (k) => {
+      if (write([[x.key, { ...D.profile(c.id, x.printer.id, x.nozzle.id), kalibriert: k }]])) toast(k ? "Als kalibriert gemerkt." : "Kalibrierung steht aus.");
+      render();
+    }, "Kalibrierung");
+  }
   function calibration(c) {
-    if (c.factory) return row({ name: "Kalibriert", sub: "Ab Werk", value: "✓" });
     const all = D.profiles(c.id), used = all.filter((x) => D.hasValues(x.values) || x.values.kalibriert === "ja"), list = used.length ? used : all.slice(0, 1);
-    return list.map((x) => h("label", { class: "row row-check" }, h("span", { class: "row-main" }, h("strong", {}, "Kalibriert"), h("small", {}, x.printer.name.replace(/^Bambu Lab /, "") + " · " + D.nozzleText(x.printer, x.nozzle))),
-      h("input", { type: "checkbox", checked: x.values.kalibriert === "ja", onchange: (e) => {
-        const on = e.target.checked;
-        if (write([[x.key, { ...D.profile(c.id, x.printer.id, x.nozzle.id), kalibriert: on ? "ja" : "" }]])) toast(on ? "Als kalibriert gemerkt." : "Kalibrierung steht aus.");
-        render();
-      } })));
+    return list.map((x) => h("section", {}, h("h2", {}, "Kalibrierung" + (list.length > 1 ? " · " + D.nozzleText(x.printer, x.nozzle) : "")), calSwitch(c, x)));
   }
   const VALUE_ROWS = [["duese", "Düse", "°C"], ["platte", "Druckplatte", ""], ["bett", "Druckbett", "°C"], ["flussverhaeltnis", "Flussverhältnis", ""], ["kWert", "K-Wert", ""], ["fluss", "Volumenstrom", "mm³/s"]];
   let chosen = "";
@@ -601,7 +603,7 @@
     const bed = v[D.plateKey(v.platte)];
     return [pick, has ? group("", VALUE_ROWS.filter(([k]) => v[k]).map(([k, l, u]) => row({ name: l, value: (k === "kWert" ? D.kValue(v[k]) : v[k]) + (u ? " " + u : "") })), bed === "0" && row({ name: "Diese Platte ist im Profil nicht vorgesehen", state: "Prüfen", tone: "warn" })) : note(c.factory ? "Standardwert. Bambu Lab ist ab Werk kalibriert, du musst nichts eintragen." : "Hier fehlen noch Werte. Lege das Profil in Bambu Studio an und übernimm es am Mac unter „Einstellungen“."),
       v.notiz && group("Notizen", h("p", { class: "row pre" }, v.notiz)),
-      c.factory ? group("", calibration(c)) : h("section", {}, h("h2", {}, "Kalibrierung"), segment([["", "Steht aus"], ["ja", "Kalibriert"]], v.kalibriert === "ja" ? "ja" : "", (k) => { if (set({ kalibriert: k })) toast(k ? "Als kalibriert gemerkt." : "Kalibrierung steht aus."); }, "Kalibrierung")),
+      c.factory ? group("", calRow()) : h("section", {}, h("h2", {}, "Kalibrierung"), calSwitch(c, now)),
       group("", row({ name: has ? "Werte ändern" : "Werte von Hand eintragen", href: "filament/" + enc(c.id) + "/druckwerte/aendern" }), !phone && !c.factory && row({ name: "Aus Bambu Studio übernehmen", href: "einstellungen/import" }))];
   }
   function pageMaker(c) {
