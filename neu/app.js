@@ -225,7 +225,7 @@
       const empty = (n, back) => h("div", { class: "slot slot-empty" + (back ? " slot-away" : ""), "data-nr": n }, h("b", {}, D.slotCode(id, n) || n), back ? spool(back.card.hex, D.level(back.roll)) : spool(""), h("small", {}, back ? back.card.color + (back.roll.projekt ? " im Projekt" : " im Drucker") : "frei"));
       const info = [printer && "Drucker", left < 0 ? "Überfüllt, " + D.freeText(left) : D.freeText(left), away > 0 && away + " reserviert"].filter(Boolean).join(" · ");
       const box = h("div", { class: "list place" + (left < 0 ? " place-over" : ""), "data-place": id }), bar = h("div", { class: "move-bar", hidden: true });
-      const start = here.length > 0 && h("button", { type: "button", class: "move-start", "aria-label": "Rollen aus " + name + " verschieben", onclick: () => marker(box, bar, start, id, here) }, "Verschieben");
+      const start = phone && here.length > 0 && h("button", { type: "button", class: "move-start", "aria-label": "Rollen aus " + name + " verschieben", onclick: () => marker(box, bar, start, id, here) }, "Verschieben");
       box.append(...[h("div", { class: "row place-head" }, h("span", { class: "row-main" }, h("strong", {}, name), info && h("small", {}, info)), start),
         grid && h("div", { class: "shelf" }, Array.from({ length: grid.size }, (_, i) => (grid.at.has(i + 1) ? tile(i + 1, grid.at.get(i + 1)) : empty(i + 1, grid.back.get(i + 1))))),
         grid && grid.rest.length > 0 && left > -grid.rest.length && row({ name: "Plätze nummerieren", link: true, onclick: async () => {
@@ -244,7 +244,7 @@
     dragging(root);
     return root;
   }
-  // „Verschieben“ am Lagerort: Rollen im Regal antippen, Ziel wählen, alle auf einmal verschieben.
+  // „Verschieben“ am Lagerort, nur am Handy. Am Mac zieht man mit der Maus (Leons Wunsch). Rollen im Regal antippen, Ziel wählen, alle auf einmal verschieben.
   function marker(box, bar, start, id, here) {
     if (box.classList.contains("marking")) return render();
     const picked = new Set(), printers = D.places().filter((p) => p.drucker), back = here.map((x) => home(x.roll)?.id).find(Boolean);
@@ -276,11 +276,12 @@
     const goal = (x) => (back && kept.includes(x) ? x.roll.heim : to), answer = await room(new Map([[to, newcomers(old.filter((x) => goal(x) === to), to)]]));
     if (answer.startsWith("umlagern:")) { go("umlagern/" + enc(answer.slice(9))); return false; }
     if (answer !== "ok") return false;
+    const before = labelCodes();
     if (!write(D.rollWrites(new Map(old.map((x) => [x.key, relocate(x, goal(x))]))))) return false;
-    if (back) { toast(rollCount(old.length) + " verschoben, " + kept.length + " auf den reservierten Platz.", undoMoves(old, old.map((x) => x.key))); remind([id, to, ...kept.map((x) => x.roll.heim)]); return true; }
+    const moved = markLabels(before), after = (text, ids) => { const say = () => toast(text + (draft && moved.length ? " Neue Etiketten: unter „Scan & Druck“." : ""), undoMoves(old, old.map((x) => x.key))); say(); if (draft) { remind(ids); return true; } setTimeout(async () => { if (!await offerLabels(moved, say)) remind(ids); }); return true; }; // erst nach dem Seitenwechsel, der schließt offene Fenster
+    if (back) return after(rollCount(old.length) + " verschoben, " + kept.length + " auf den reservierten Platz.", [id, to, ...kept.map((x) => x.roll.heim)]);
     const nr = D.slotMap(), got = old.map((x) => nr.get(x.key)).filter(Boolean).map((n) => D.slotCode(to, n) || n);
-    toast(rollCount(old.length) + " in „" + D.placeName(to) + "“ gelegt" + (got.length ? ", Platz " + got.join(", ") : "") + ".", undoMoves(old, old.map((x) => x.key)));
-    remind([id, to]); return true;
+    return after(rollCount(old.length) + " in „" + D.placeName(to) + "“ gelegt" + (got.length ? ", Platz " + got.join(", ") : "") + ".", [id, to]);
   }
   /* Im Drucker behält eine Rolle ihren Platz im Lagerort (heim, heimfach). So stimmt das Etikett auf der Dose immer. */
   const isPrinter = (id) => !!D.places().find((p) => p.id === id)?.drucker;
@@ -302,7 +303,35 @@
   // Leere Rolle: Sie merkt sich ihren Platz im Lagerort, damit man sie zurückholen kann.
   function emptied(x) {
     const r = x.roll, now = D.slotMap().get(x.key), at = home(r) ?? (isPrinter(r.locationId) ? null : { id: r.locationId, nr: now });
-    return { archived: true, locationId: at?.id ?? "", altfach: at?.nr, leerSeit: Date.now(), heim: undefined, heimfach: undefined, projekt: undefined };
+    return { archived: true, locationId: at?.id ?? "", altfach: at?.nr, leerSeit: Date.now(), altesEtikett: undefined, heim: undefined, heimfach: undefined, projekt: undefined };
+  }
+  /* Etikett: Zieht eine Rolle auf einen anderen festen Platz um, merkt sie sich in altesEtikett, was noch auf der Dose steht.
+     Der Drucker zählt nicht, dort bleibt der feste Platz und damit das Etikett gültig. */
+  const fixedSpot = (x, map) => home(x.roll) ?? (map.get(x.key) && !isPrinter(x.roll.locationId) ? { id: x.roll.locationId, nr: map.get(x.key) } : null);
+  const labelCode = (x, map = D.slotMap()) => { const at = fixedSpot(x, map); return at ? D.slotCode(at.id, at.nr) : ""; };
+  const labelCodes = () => { const map = D.slotMap(); return new Map(D.allRolls().map((x) => [x.key, labelCode(x, map)])); };
+  const labelsDue = () => { const map = D.slotMap(); return D.allRolls().map((x) => ({ ...x, code: labelCode(x, map) })).filter((x) => x.code && x.roll.altesEtikett !== undefined && x.roll.altesEtikett !== x.code); };
+  // before: Codes vor dem Umzug. Liefert die Rollen, die jetzt ein neues Etikett brauchen.
+  function markLabels(before) {
+    const map = D.slotMap(), todo = new Map(), moved = [];
+    for (const x of D.allRolls()) {
+      const code = labelCode(x, map), old = before.get(x.key);
+      if (old === undefined || old === code) continue;
+      const printed = x.roll.altesEtikett ?? old;
+      todo.set(x.key, { altesEtikett: printed === code ? undefined : printed });
+      if (code && printed !== code) moved.push({ ...x, code, printed });
+    }
+    if (todo.size) write(D.rollWrites(todo));
+    return moved;
+  }
+  const labelHref = (x) => "etikett/" + enc(x.card.id) + "/" + enc(x.code);
+  // Führt nach dem Umlagern zum neuen Etikett. Ergebnis: true, wenn die Etikettseite offen ist.
+  async function offerLabels(moved, later) {
+    if (!moved.length) return false;
+    const line = (x) => "„" + D.label(x.card) + "“: " + (x.printed ? "bisher " + x.printed + ", jetzt " + x.code : "jetzt " + x.code) + ".";
+    const a = await ask(moved.length === 1 ? "Neues Etikett nötig" : "Neue Etiketten nötig", moved.map(line), [["ja", moved.length === 1 ? "Etikett " + moved[0].code + " drucken" : moved.length + " Etiketten drucken", ""], ["", "Später"]]);
+    if (a) { go(labelHref(moved[0])); return true; }
+    later?.(); return false;
   }
   const lastEmpty = (c) => c.all.filter((r) => r.archived).sort((a, b) => (b.leerSeit ?? 0) - (a.leerSeit ?? 0))[0];
   const slotName = (id, nr) => D.slotCode(id, nr) || "Platz " + nr;
@@ -344,7 +373,7 @@
   }
   function changePlace(c, r) {
     const key = c.id + "|" + r.id, s = { to: r.locationId ?? "", nr: D.slotMap().get(key) ?? 0 };
-    sheet("Lagerort ändern", h("div", { class: "card" }, placePicker(s, { x: { key, roll: r }, printers: true, swap: true })), (close) => { close(); drop(key, s.to, s.nr); });
+    sheet("Lagerort ändern", h("div", { class: "card" }, placePicker(s, { x: { key, roll: r }, printers: true, swap: true })), (close) => { close(); drop(key, s.to, s.nr, true); });
   }
   const LEFT = [["voll", "Voll"], ["angebrochen", "Angebr."], ["fast", "Fast leer"]];
   // Holt die zuletzt geleerte Rolle zurück. Gibt es keine, entsteht eine neue.
@@ -356,9 +385,9 @@
     if (r) todo.set(key, { archived: undefined, altfach: undefined, leerSeit: undefined, rest, locationId: to, fach: nr });
     if (lost) todo.set(lost.key, { heimfach: undefined });
     if (!write([...D.rollWrites(todo), ...(fresh ? [[D.STOCK + c.id, [...D.stock(c.id), fresh]]] : []), D.buyWrite(c.id, false)])) return false;
-    const undo = r && !lost && (() => { if (write([...D.rollWrites(new Map([[key, Object.fromEntries(["archived", "altfach", "leerSeit", "rest", "locationId", "fach"].map((k) => [k, r[k]]))]])), D.buyWrite(c.id, bought)])) render(); });
-    toast(c.name + " " + c.color + " ist zurück: " + spot({ locationId: to }, key) + ".", undo || undefined);
-    render(); remind([to]);
+    const undo = r && !lost && (() => { if (write([...D.rollWrites(new Map([[key, Object.fromEntries(["archived", "altfach", "leerSeit", "rest", "locationId", "fach", "altesEtikett"].map((k) => [k, r[k]]))]])), D.buyWrite(c.id, bought)])) render(); });
+    const moved = markLabels(new Map([[key, r?.altfach ? D.slotCode(r.locationId, r.altfach) : ""]])), text = c.name + " " + c.color + " ist zurück: " + spot({ locationId: to }, key) + ".", say = () => toast(text, undo || undefined);
+    say(); render(); offerLabels(moved, say).then((open) => open || remind([to]));
     return true;
   }
   function bringBack(c) {
@@ -377,12 +406,13 @@
     const rest = await ask("Wie viel ist auf der Rolle?", "„" + D.label(c) + "“ kommt zurück in den Bestand" + (nr ? ", Platz " + slotName(to, nr).replace(/^Platz /, "") : "") + ".", [["voll", "Voll"], ["angebrochen", "Angebrochen"], ["fast", "Fast leer"], ["", "Abbrechen", "plain"]]);
     if (rest) restore(c, to, nr, rest);
   }
-  const KEEP = ["locationId", "fach", "heim", "heimfach", "projekt"];
+  const KEEP = ["locationId", "fach", "heim", "heimfach", "projekt", "altesEtikett"];
   const undoMoves = (rolls, keys) => () => { if (write(D.rollWrites(new Map(rolls.filter((r) => keys.includes(r.key)).map((r) => [r.key, Object.fromEntries(KEEP.map((k) => [k, r.roll[k]]))]))))) render(); };
   // Fester Platz einer Rolle, die gerade im Drucker oder im Projekt ist. Leer, wenn dort schon etwas anderes liegt.
   const keptSlot = (x) => { const at = home(x.roll), there = at && D.slots(at.id).at.get(at.nr); return at && !there ? at : null; };
   // Legt eine Rolle auf einen Platz. Ist er belegt, tauschen die beiden Rollen.
-  async function drop(key, id, nr) {
+  // sure: Die Person hat den neuen Platz schon ausdrücklich gewählt, dann entfällt die Frage „Umlagern?“.
+  async function drop(key, id, nr, sure) {
     const rolls = D.allRolls(), x = rolls.find((r) => r.key === key), from = x?.roll.locationId ?? "", was = D.slotMap(rolls).get(key);
     if (!x || (from === id && (!nr || nr === was))) return;
     const own = keptSlot(x);
@@ -391,11 +421,16 @@
       const a = await ask(code + " ist für diese Rolle reserviert", "Der feste Platz von „" + D.label(x.card) + "“ ist " + code + " in „" + D.placeName(own.id) + "“. " + (there ? "Auf " + goal + " liegt „" + D.label(there.card) + "“. Tauschst du die beiden, tauschen sie auch die festen Plätze und beide Etiketten stimmen nicht mehr." : "Legst du sie woanders hin, wird " + code + " frei und das Etikett stimmt nicht mehr."), [["heim", "Zurück auf " + code, ""], ["neu", (nr ? "Neuer fester Platz: " : "Umlagern nach ") + goal], ["", "Abbrechen", "plain"]]);
       if (!a) return;
       if (a === "heim") { id = own.id; nr = own.nr; }
+      sure = true;
     }
     const other = nr ? D.slots(id, rolls).at.get(nr) : null, lost = nr ? await claim(id, nr, key) : null;
     if (lost === false) return;
     if (!nr && newcomers([x], id)) { const a = await room(new Map([[id, 1]])); if (a.startsWith("umlagern:")) return go("umlagern/" + enc(a.slice(9))); if (a !== "ok") return; }
-    const todo = new Map([[key, relocate(x, id, nr)]]);
+    if (!sure && was && !isPrinter(from) && !isPrinter(id)) {
+      const goal = nr ? slotName(id, nr) : "„" + D.placeName(id) + "“", label = D.placeCode(from) || D.placeCode(id);
+      if (!await ask("Umlagern?", ["„" + D.label(x.card) + "“ zieht von " + slotName(from, was) + (id ? " nach " + goal : " in „Ohne Lagerort“") + " um.", other && "Dort liegt „" + D.label(other.card) + "“. Die beiden tauschen die Plätze.", label && id && (other ? "Danach brauchen beide ein neues Etikett." : "Danach braucht die Rolle ein neues Etikett.")].filter(Boolean), [["ja", "Umlagern", ""], ["", "Abbrechen"]])) return;
+    }
+    const before = labelCodes(), todo = new Map([[key, relocate(x, id, nr)]]);
     if (lost) todo.set(lost.key, { heimfach: undefined });
     let sent = "";
     if (other && isPrinter(id) && !isPrinter(from)) {
@@ -410,8 +445,9 @@
     }
     if (!write(D.rollWrites(todo))) return;
     const undo = undoMoves(rolls, [...todo.keys()]);
-    toast(sent ? x.card.color + ": " + spot({ locationId: id }, key) + ". " + other.card.color + ": " + spot({ locationId: sent }, other.key) : other ? x.card.color + " und " + other.card.color + " getauscht." : x.card.name + " " + x.card.color + ": " + spot({ locationId: id }, key), undo);
-    render(); remind([from, id, sent].filter(Boolean));
+    const moved = markLabels(before).sort((a, b) => (b.key === key) - (a.key === key)), text = sent ? x.card.color + ": " + spot({ locationId: id }, key) + ". " + other.card.color + ": " + spot({ locationId: sent }, other.key) : other ? x.card.color + " und " + other.card.color + " getauscht." : x.card.name + " " + x.card.color + ": " + spot({ locationId: id }, key), say = () => toast(text, undo);
+    say(); render();
+    if (!await offerLabels(moved, say)) remind([from, id, sent].filter(Boolean));
   }
   // Ziehen gibt es nur mit der Maus. Am iPhone verschiebt man über „Verschieben“ am Lagerort (Leons Wunsch).
   function dragging(root) {
@@ -456,7 +492,7 @@
   function pagePlaces() {
     head("Bestand", "", "anlegen", "Filament anlegen");
     const gone = D.cards().filter((c) => !c.rolls.length), any = D.allRolls().length > 0, some = D.places().length > 0;
-    return [stockTabs("l"), placeHints(), any && some && !phone && note("Ziehe eine Rolle mit der Maus auf einen anderen Platz. Für mehrere Rollen klicke auf „Verschieben“."),
+    return [stockTabs("l"), placeHints(), any && some && !phone && note("Ziehe eine Rolle mit der Maus auf einen anderen Platz."),
       (some || any || gone.length > 0) && shelves(gone),
       group("", row({ name: "Lagerorte verwalten", href: "einstellungen/lagerorte" }))];
   }
@@ -661,12 +697,13 @@
       const undo = () => { if (write([...D.rollWrites(new Map([[key, { archived: undefined, altfach: undefined, leerSeit: undefined, ...Object.fromEntries(KEEP.map((k) => [k, r[k]])) }]])), ...(a === "kauf" ? [D.buyWrite(c.id, false)] : [])])) render(); };
       go("filament/" + enc(c.id)); toast("Rolle ist leer, der Platz ist frei.", undo); remind([r.locationId]);
     }
-    const nr = D.slotMap().get(key), at = home(r), code = at && slotName(at.id, at.nr), away = at && !(at.id === r.locationId && at.nr === nr), tip = [rec.temperature && rec.temperature + " °C", rec.hours && rec.hours + " Std."].filter(Boolean).join(" · ");
+    const due = labelsDue().find((x) => x.key === key), nr = D.slotMap().get(key), at = home(r), code = at && slotName(at.id, at.nr), away = at && !(at.id === r.locationId && at.nr === nr), tip = [rec.temperature && rec.temperature + " °C", rec.hours && rec.hours + " Std."].filter(Boolean).join(" · ");
     return [h("section", {}, h("h2", {}, "Restmenge"), segment([...LEFT, ["leer", "Leer"]], D.level(r), (v) => { if (v === "leer") return empty(); if (change({ rest: v })) { document.querySelector("#view .spool")?.replaceWith(spool(c.hex, v)); toast("Restmenge gespeichert."); remind([r.locationId]); } }, "Restmenge")),
       group("Lagerort", row({ name: (isPrinter(r.locationId) ? "Im Drucker: " : "") + D.placeName(r.locationId), value: nr ? slotName(r.locationId, nr) : "" }),
         away && row({ name: "Fester Platz", sub: "Bleibt für diese Rolle reserviert", value: code }),
-        away && !r.projekt && row({ name: "Zurück auf " + code + " legen", link: true, onclick: () => drop(key, at.id, at.nr) }),
+        away && !r.projekt && row({ name: "Zurück auf " + code + " legen", link: true, onclick: () => drop(key, at.id, at.nr, true) }),
         project && row({ name: "Projekt", value: project.name, href: "projekt/" + project.id }),
+        due && row({ name: "Neues Etikett nötig", sub: due.roll.altesEtikett ? "Auf der Dose steht noch " + due.roll.altesEtikett : "", state: due.code + " drucken", tone: "warn", href: labelHref(due) }),
         row({ name: "Lagerort ändern", link: true, onclick: () => changePlace(c, r) })),
       group("Trocknung", row({ name: "Zuletzt getrocknet", value: last ? de(last) : "Noch nicht" }), tip && row({ name: "Empfehlung", sub: "Aus den Herstellerangaben", value: tip }),
         row({ name: "Trocknung erfassen", link: true, onclick: () => dry(c, r, rec) }))];
@@ -787,28 +824,37 @@
   /* ---------- Scannen und Drucken ---------- */
   const core = window.FilamentLabel, bluetooth = navigator.bluetooth;
   let camera = true;
-  function pageScan(wanted) {
+  function pageScan(wanted, code) {
     head("Scannen und drucken", wanted ? "filament/" + enc(wanted) : "", "", "", wanted ? D.card(wanted)?.name ?? "Zurück" : "");
     const all = D.cards(), canvas = h("canvas", { class: "label", role: "img", hidden: true }), status = h("p", { class: "note", role: "status" });
     const copies = h("input", { type: "number", min: 1, max: 20, value: 1, inputmode: "numeric" }), canShare = phone && !!navigator.canShare?.({ files: [new File(["x"], "x.png", { type: "image/png" })] });
     let ready = null, busy = false, turn = 0;
     // Plätze der Rollen: der Stammplatz zählt, auch wenn die Rolle gerade in einem Projekt ist.
     const spotsOf = (c) => { const map = D.slotMap();
-      return c.rolls.map((r) => r.heim && r.heimfach ? { id: r.heim, nr: Number(r.heimfach) } : { id: r.locationId, nr: map.get(c.id + "|" + r.id) }).filter((x) => x.nr).filter((x) => !isPrinter(x.id)).map((x) => ({ ...x, code: D.slotCode(x.id, x.nr) })); };
+      return c.rolls.map((r) => r.heim && r.heimfach ? { id: r.heim, nr: Number(r.heimfach) } : { id: r.locationId, nr: map.get(c.id + "|" + r.id) }).map((x, i) => ({ ...x, key: c.id + "|" + c.rolls[i].id })).filter((x) => x.nr).filter((x) => !isPrinter(x.id)).map((x) => ({ ...x, code: D.slotCode(x.id, x.nr) })); };
     let spots = [];
     const noCode = h("p", { class: "note", hidden: true }, " ", h("a", { href: "#einstellungen/lagerorte" }, "Kürzel vergeben"));
     const which = h("select", { onchange: () => draw(true) }), whichField = field("Platz auf dem Etikett", which, "Zieht die Rolle um, drucke ein neues Etikett.");
     const labelOf = (c) => { const bits = c.fixed?.bits ?? ""; return { title: c.title, color: c.color, bits, short: bits ? "" : D.shortCode(c.id), ...(spots[which.value]?.code ? { platz: spots[which.value].code } : {}) }; };
+    // Rollen, auf deren Dose noch der alte Platz steht.
+    const due = h("div", {});
+    const listDue = () => {
+      const now = spots[which.value]?.key, all = labelsDue(), mine = all.find((x) => x.key === now), rest = all.filter((x) => x !== mine);
+      due.replaceChildren(...[mine && row({ name: "Etikett ist schon ersetzt", link: true, onclick: () => done() }), ...rest.map((x) => row({ hex: x.card.hex, level: D.level(x.roll), name: x.card.name, sub: [x.card.color, x.roll.altesEtikett && "bisher " + x.roll.altesEtikett].filter(Boolean).join(" · "), state: x.code, tone: "warn", href: labelHref(x) }))].filter(Boolean));
+      dueBox.hidden = !all.length;
+    };
+    const dueBox = h("section", { hidden: true }, h("h2", {}, "Neue Etiketten nötig")); due.className = "list"; dueBox.append(due);
+    const done = () => { const key = spots[which.value]?.key; if (key && labelsDue().some((x) => x.key === key)) write(D.rollWrites(new Map([[key, { altesEtikett: undefined }]]))); listDue(); };
     const print = button("Etikett drucken", async () => {
       if (!ready || busy) return;
       const n = copies.value = core.number(copies.value);
       if (!bluetooth) {
         const page = new URL("etikett.html", location.href); page.search = "?t=" + Date.now().toString(36) + "&e=" + core.pack(ready.label, n); page.hash = "";
         status.textContent = "Bluefy öffnet sich mit deinem Etikett. Passiert nichts, lade Bluefy zuerst aus dem App Store.";
-        location.href = "bluefy://open?url=" + enc(page.href); return;
+        location.href = "bluefy://open?url=" + enc(page.href); done(); return;
       }
       busy = true; print.disabled = true;
-      await core.print(ready, n, (m) => { status.textContent = m; });
+      if (await core.print(ready, n, (m) => { status.textContent = m; })) done();
       busy = false; print.disabled = !ready;
     });
     const share = button(canShare ? "Als Bild teilen" : "Als Bild sichern", async () => {
@@ -823,9 +869,10 @@
         const found = c ? spotsOf(c) : [], bare = found.find((x) => !x.code); spots = found.filter((x) => x.code);
         noCode.hidden = !bare; if (bare) noCode.firstChild.textContent = "„" + D.placeName(bare.id) + "“ hat noch kein Kürzel. ";
         which.replaceChildren(...spots.map((x, i) => h("option", { value: i }, x.code + " · " + D.placeName(x.id))), h("option", { value: "ohne" }, "Ohne Platz"));
-        which.value = spots.length ? "0" : "ohne"; whichField.hidden = !spots.length;
+        const at = spots.findIndex((x) => x.code === code);
+        which.value = spots.length ? String(Math.max(0, at)) : "ohne"; whichField.hidden = !spots.length;
       }
-      ready = null; print.disabled = share.disabled = true; canvas.hidden = !c; status.textContent = "";
+      listDue(); ready = null; print.disabled = share.disabled = true; canvas.hidden = !c; status.textContent = "";
       if (!c) return;
       try { const made = await core.render(labelOf(c)); if (me !== turn) return; ready = made; core.show(canvas, made); print.disabled = busy; share.disabled = false; }
       catch { if (me === turn) status.textContent = "Das Etikett konnte nicht erstellt werden. Lade die App neu."; }
@@ -834,7 +881,7 @@
     const label = h("section", {}, h("h2", {}, "Etikett drucken"), h("div", { class: "card" }, field("Filament", pick), whichField, noCode, canvas, canPrint && field("Anzahl", counter(copies)), canPrint && print, share, status,
       note(bluetooth ? "Schalte den Nelko P21 ein und beende die Nelko-App auf dem iPhone." : phone ? "Gedruckt wird über den Browser Bluefy. Beende vorher die Nelko-App." : "Safari darf nicht auf den Etikettendrucker zugreifen. Öffne die App dafür in Chrome.")));
     const scan = (camera || phone) && h("section", {}, h("h2", {}, "Etikett scannen"), h("div", { class: "card" }, button("Kamera starten", openScanner), h("p", { id: "scan-note", class: "note", role: "status" }), h("label", { class: "button soft" }, "QR-Foto auswählen", h("input", { type: "file", accept: "image/*", hidden: true, onchange: (e) => scanPhoto(e.target.files[0]) }))));
-    return wanted ? label : [scan, label];
+    return wanted ? [label, dueBox] : [scan, dueBox, label];
   }
   const scanner = document.getElementById("filament-scanner"), video = scanner.querySelector("video"), scanText = scanner.querySelector("p");
   let scanRun = 0, stream = null;
@@ -1082,7 +1129,7 @@
         return { bearbeiten: pageProjectEdit, holen: pageTake, zurueck: pageReturn }[r[2]]?.(p) ?? pageProject(p);
       }
       case "scan": return pageScan();
-      case "etikett": return pageScan(D.card(r[1])?.id);
+      case "etikett": return pageScan(D.card(r[1])?.id, r[2]);
       case "trocknung": return pageDry();
       case "einstellungen": return { lagerorte: pagePlacesEdit, drucker: pagePrinters, sicherung: pageBackup, import: pageImport, kopie: () => window.Probe?.page({ h, head, note, button, field, group, row, toast, go, ask, D }) ?? missing() }[r[1]]?.() ?? pageSettings();
       default: { // Adresse von einem gedruckten Etikett
