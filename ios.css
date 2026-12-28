@@ -239,3 +239,13 @@ body:has(#tabbar){padding-left:3.25rem}
 .empty-group:disabled:after{display:none}
 #cards.inventory-view>.out-of-stock{order:2}
 #cards.inventory-view>.out-of-stock .swatch{opacity:.55}
+/* Kalibrierung */
+.cal-switch{display:flex;gap:.15rem;margin:.9rem 0 .4rem;padding:.2rem;border-radius:999px;background:var(--press)}
+.cal-switch[hidden]{display:none}
+button.cal-choice{flex:1 1 0;margin:0;min-height:2.5rem;padding:.35rem .6rem;background:none;color:var(--text);font-size:.9rem;line-height:1.2}
+button.cal-choice[aria-pressed=true]{background:var(--cell);box-shadow:0 1px 4px rgba(0,0,0,.14);color:var(--warn)}
+button.cal-choice[data-value=ja][aria-pressed=true]{color:var(--tint)}
+.cal-switch+.action-note:empty,.cal-status{display:none}
+.inventory-view .cal-status:not(:empty){display:block;margin:0;font-size:.875rem;font-weight:600;color:var(--warn)}
+.inventory-view .cal-status[data-done=true]{color:var(--tint)}
+@media(prefers-color-scheme:dark){.cal-switch{background:var(--bg)}button.cal-choice[aria-pressed=true]{background:#5b5b60}}
