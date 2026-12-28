@@ -1,0 +1,245 @@
+// Daten der Filamentbibliothek: lesen, speichern, rechnen. Kennt keine Anzeige.
+// Die Schlüssel und Formate sind dieselben wie in der alten App, neue Angaben kommen nur dazu.
+window.Daten = (() => {
+  "use strict";
+  // In der Testversion liegt alles unter „probe:“. Der echte Bestand wird dann weder gelesen noch geändert.
+  const probe = "probe" in document.documentElement.dataset, P = probe ? "probe:" : "";
+  const store = () => (probe ? localStorage : window.FilamentStorage ?? localStorage);
+  const ROLLS = "filament-trockenbox-rolls", PLACES = "filament-lagerorte", PRINTERS = "filament-drucker", META = "filament-drucker-meta",
+    VARIANTS = "filament-duesenvarianten", PROJECTS = "filament-projektliste", BUY = "filament-nachkaufen", LINKS = "filament-bambu", STOCK = "filament-bestand:";
+  const broken = new Set();
+
+  const keys = () => Object.keys(localStorage).filter((k) => k.startsWith(P + "filament-")).map((k) => k.slice(P.length));
+  const text = (k) => localStorage.getItem(P + k);
+  const isList = (v) => Array.isArray(v) && v.every((x) => x && typeof x === "object" && typeof x.id === "string");
+  const isMap = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+  function read(k, fallback, ok) {
+    const s = text(k);
+    if (s === null) return fallback;
+    try { const v = JSON.parse(s); if (ok(v)) { broken.delete(k); return v; } } catch { /* unten */ }
+    broken.add(k); // Unlesbares bleibt unverändert liegen und wird nie überschrieben.
+    return fallback;
+  }
+  // Alles oder nichts: Scheitert ein Eintrag, werden die vorigen zurückgenommen.
+  function save(writes) {
+    if (writes.some(([k]) => broken.has(k))) return false;
+    const done = [], s = store();
+    try {
+      for (const [k, v] of writes) {
+        const old = text(k);
+        done.push([k, old]);
+        v === null ? s.removeItem(P + k) : s.setItem(P + k, typeof v === "string" ? v : JSON.stringify(v));
+      }
+      return true;
+    } catch {
+      for (const [k, v] of done.reverse()) try { v === null ? s.removeItem(P + k) : s.setItem(P + k, v); } catch { /* Speicher voll */ }
+      return false;
+    }
+  }
+
+  const plain = (s) => String(s ?? "").toLocaleLowerCase("de").replace(/ß/g, "ss").normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
+  const today = (d = new Date()) => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
+  const COLORS = { Schwarz: "#131313", Weiß: "#ffffff", Rot: "#d23936", Grün: "#38a55a", Orange: "#f88733", Blau: "#355fe6", "Klein-Blau": "#1729ab", Grau: "#9b9ea0", Beige: "#f7e6de", Marineblau: "#0078bf", Gelb: "#f4d542", Rosa: "#e884ae", Lila: "#8d58c8", Türkis: "#23a99e", Braun: "#87583e", Silber: "#b9c3cc", Gold: "#d6ad4a" };
+  const MATERIALS = ["PLA", "PLA+", "PETG", "ABS", "ASA", "TPU", "TPE", "PA", "PC", "PVA", "HIPS", "PP", "PCTG", "PET", "Stützmaterial"];
+  const colorHex = (name) => COLORS[Object.keys(COLORS).find((c) => plain(c) === plain(String(name).trim()))] ?? "";
+  function material(title, given = "") {
+    const g = given.trim();
+    if (g) return MATERIALS.find((m) => m.toLowerCase() === g.toLowerCase()) ?? g.toUpperCase();
+    if (/stützmaterial/i.test(title)) return "Stützmaterial";
+    if (/\bPLA\+/i.test(title)) return "PLA+";
+    return title.match(/\b(PCTG|PETG|PLA|ABS|ASA|TPU|TPE|PVA|HIPS|PP|PET|PC|PA)(?=$|[\W\d])/i)?.[0].toUpperCase() ?? "Sonstige";
+  }
+
+  /* ---------- Filamente ---------- */
+  const records = () => read(ROLLS, [], (v) => isList(v) && v.every((r) => typeof r.material === "string" && typeof r.farbe === "string"));
+  const cardOf = (r) => r.sourceId || "eigene-rolle-" + r.id;
+  const SPECS = ["durchmesser", "gewicht", "druck", "druckbett", "geschwindigkeit", "trocknung", "spule", "produktseite", "datenblatt"];
+  function drying(rec) {
+    try {
+      const list = JSON.parse(rec.trocknungsdaten || "[]");
+      if (list.length) return list.map((e) => [e.device, e.temperature && e.temperature + " °C", e.hours && e.hours + " Stunden", e.note].filter(Boolean).join(" · ")).join(" / ");
+    } catch { /* alte Angabe unlesbar */ }
+    return rec.trocknung ?? "";
+  }
+  function make(id, rec, fixed) {
+    const title = (rec?.material ?? fixed.title).trim(), color = (rec?.farbe ?? fixed.color).trim();
+    const vendor = (rec ? rec.hersteller ?? "" : fixed.vendor).trim() || (/^bambu lab\b/i.test(title) ? "Bambu Lab" : /^sunlu\b/i.test(title) ? "SUNLU" : "");
+    const name = vendor && plain(title).startsWith(plain(vendor) + " ") ? title.slice(vendor.length).trim() : title;
+    const specs = {};
+    for (const k of SPECS) specs[k] = (rec ? (k === "trocknung" ? drying(rec) : rec[k]) : fixed.specs[k]) ?? "";
+    const all = stock(id);
+    return { id, rec, fixed, title, vendor, name, color, material: material(title, rec?.materialart), hex: /^#[0-9a-f]{6}$/i.test(rec?.farbton ?? "") ? rec.farbton : colorHex(color),
+      specs, factory: /^bambu/i.test(vendor), rolls: all.filter((r) => !r.archived), all, bambuId: rec?.bambuId ?? "" };
+  }
+  function cards() {
+    const recs = records(), out = [];
+    for (const f of window.FilamentKarten) {
+      const rec = recs.find((r) => r.sourceId === f.id);
+      if (rec || text(STOCK + f.id) !== null) out.push(make(f.id, rec, f));
+    }
+    for (const r of recs) if (!r.sourceId) out.push(make(cardOf(r), r));
+    return out.sort((a, b) => (a.vendor + a.name + a.color).localeCompare(b.vendor + b.name + b.color, "de"));
+  }
+  const card = (id) => cards().find((c) => c.id === id);
+  const label = (c) => [c.vendor, c.name, c.color].filter(Boolean).join(" · ");
+  const shortCode = (id) => "e" + id.replace(/^eigene-rolle-/i, "").replaceAll("-", "").slice(0, 11).toLowerCase();
+  // Aus einem Etikett oder Link die Karte finden: feste Karte, kurze oder lange eigene Kennung.
+  function fromCode(code) {
+    const c = String(code).replace(/^filament\//, "");
+    return cards().find((x) => x.id === c || (!x.fixed && shortCode(x.id) === c.toLowerCase()))?.id ?? "";
+  }
+  const twin = (title, color, mat) => [plain(title).split(/\s+/).sort().join(" "), plain(color).split(/\s+/).sort().join(" "), plain(mat)].join("|");
+  const sameCard = (title, color, mat, except) => cards().find((c) => c.id !== except && twin(c.title, c.color, c.material) === twin(title, color, mat));
+  const fullTitle = (vendor, name) => (vendor && !plain(name).startsWith(plain(vendor)) ? vendor + " " + name : name).trim();
+
+  // Schreibt Angaben eines Filaments. Feste Karten bekommen dafür einen eigenen Eintrag mit „sourceId“.
+  function cardWrite(c, change) {
+    const recs = records(), i = recs.findIndex((r) => cardOf(r) === c.id);
+    if (i >= 0) recs[i] = { ...recs[i], ...change };
+    else recs.push({ id: crypto.randomUUID(), sourceId: c.id, material: c.title, farbe: c.color, materialart: c.material, hersteller: c.vendor, farbton: "", ...c.specs, ...change });
+    return [ROLLS, recs];
+  }
+  function removeCard(id) {
+    const w = [[STOCK + id, null], ["filament-spulengewicht:" + id, null], ["filament-x2d:" + id, null], ["filament-x2d:" + id + ":secondary", null]];
+    for (const k of keys()) if (k.startsWith("filament-druckprofil:") && k.endsWith(":" + id)) w.push([k, null]);
+    const interval = read("filament-trocknungsintervalle", {}, isMap);
+    if (id in interval) { delete interval[id]; w.push(["filament-trocknungsintervalle", interval]); }
+    const recs = records();
+    if (recs.some((r) => cardOf(r) === id)) w.push([ROLLS, recs.filter((r) => cardOf(r) !== id)]);
+    if (buy(id)) w.push(buyWrite(id, false));
+    const l = links(), left = Object.fromEntries(Object.entries(l).filter(([, v]) => v !== id));
+    if (Object.keys(left).length !== Object.keys(l).length) w.push([LINKS, left]);
+    return save(w);
+  }
+
+  /* ---------- Rollen ---------- */
+  const stock = (id) => read(STOCK + id, [], isList);
+  const LEVELS = { voll: "Voll", angebrochen: "Angebrochen", fast: "Fast leer" };
+  // Alte Rollen kannten nur die Verpackung. Was dort nicht stand, bleibt offen und wird nicht geraten.
+  const level = (r) => (LEVELS[r.rest] ? r.rest : r.packaging === "sealed" ? "voll" : r.packaging === "opened" ? "angebrochen" : "");
+  const newRoll = (locationId) => ({ id: crypto.randomUUID(), weight: "", packaging: "unknown", locationId, rest: "voll" });
+  const rollName = (c, r) => r.name || "Rolle " + (c.rolls.findIndex((x) => x.id === r.id) + 1);
+  const lastDry = (r) => (Array.isArray(r.drying) ? r.drying : []).reduce((m, d) => (d.date > m ? d.date : m), "");
+  // changes: Map von „Karte|Rolle“ auf neue Angaben. undefined entfernt eine Angabe.
+  function rollWrites(changes) {
+    const byCard = new Map();
+    for (const [key, change] of changes) {
+      const [cid, rid] = key.split("|");
+      if (!byCard.has(cid)) byCard.set(cid, stock(cid));
+      const list = byCard.get(cid), i = list.findIndex((r) => r.id === rid);
+      if (i < 0) continue;
+      list[i] = { ...list[i], ...change };
+      for (const k of Object.keys(change)) if (change[k] === undefined) delete list[i][k];
+    }
+    return [...byCard].map(([cid, list]) => [STOCK + cid, list]);
+  }
+  const allRolls = () => cards().flatMap((c) => c.rolls.map((r) => ({ card: c, roll: r, key: c.id + "|" + r.id })));
+
+  /* ---------- Nachkaufen ---------- */
+  const buy = (id) => !!read(BUY, {}, isMap)[id];
+  function buyWrite(id, on) { const m = read(BUY, {}, isMap); on ? (m[id] = today()) : delete m[id]; return [BUY, m]; }
+
+  /* ---------- Lagerorte ---------- */
+  const places = () => read(PLACES, [], isList);
+  const placeName = (id) => places().find((p) => p.id === id)?.name ?? "Ohne Lagerort";
+  // Freie Plätze: null heißt, es wurde keine Zahl angegeben. Negativ heißt überfüllt.
+  function free(id, rolls = allRolls()) {
+    const n = parseInt(places().find((p) => p.id === id)?.platz, 10);
+    return Number.isInteger(n) ? n - rolls.filter((x) => x.roll.locationId === id).length : null;
+  }
+  const freeText = (n) => (n === null ? "" : n < 0 ? -n + " zu viel" : n === 0 ? "Voll belegt" : n + (n === 1 ? " Platz frei" : " Plätze frei"));
+
+  /* ---------- Drucker und Druckwerte ---------- */
+  const X2D = { id: "x2d", name: "Bambu Lab X2D", diameters: ["0,4", "0,4"] };
+  const PLATES = { textured: "Texturierte PEI-Platte", smooth: "Glatte PEI-Platte", supertack: "Cool Plate SuperTack", cool: "Cool Plate", eng: "Engineering Plate", effect: "3D Effect Plate" };
+  const plateKey = (name) => (name ? "bett:" + (Object.keys(PLATES).find((k) => PLATES[k] === name) ?? name) : "");
+  const metaAll = () => read(META, {}, isMap);
+  function meta(id) { try { return JSON.parse(metaAll()[id] ?? "{}") ?? {}; } catch { return {}; } }
+  const metaWrite = (id, change) => [META, { ...metaAll(), [id]: JSON.stringify({ ...meta(id), ...change }) }];
+  const ownPrinters = () => read(PRINTERS, [], (v) => isList(v) && v.every((p) => typeof p.name === "string" && Array.isArray(p.diameters)));
+  function printers(all = false) {
+    const m = metaAll(), hasOld = keys().some((k) => k.startsWith("filament-x2d:"));
+    const list = [...(meta("__setup").legacyX2d || m.x2d || hasOld ? [X2D] : []), ...ownPrinters()].map((p) => ({ ...p, name: meta(p.id).name ?? p.name, archived: !!meta(p.id).archived }));
+    return all ? list : list.filter((p) => !p.archived);
+  }
+  function rawNozzles(p, all) {
+    const m = meta(p.id), extra = read(VARIANTS, [], isList).filter((v) => v.printerId === p.id);
+    return [...p.diameters, ...(m.extraPositions ?? [])].flatMap((d, i) => [{ id: String(i), position: i, diameter: d }, ...extra.filter((v) => v.position === i)])
+      .map((n) => ({ ...n, hidden: (m.hiddenNozzles ?? []).includes(n.id) })).filter((n) => all || !n.hidden);
+  }
+  function shared(p) { const s = meta(p.id).separateNozzles; return typeof s === "boolean" ? !s : p.id !== "x2d" && rawNozzles(p).length > 2; }
+  const size = (d) => Number(String(d || "0,4").replace(",", "."));
+  function nozzles(p, all = false) {
+    const list = rawNozzles(p, all);
+    if (!shared(p)) return list;
+    const have = new Set(list.map((n) => size(n.diameter))), out = new Map();
+    for (const n of rawNozzles(p, true)) if (have.has(size(n.diameter)) && !out.has(size(n.diameter))) out.set(size(n.diameter), n);
+    return [...out.values()];
+  }
+  function nozzleText(p, n) {
+    const own = meta(p.id).nozzleNames?.[String(n.position)];
+    const name = own || (shared(p) ? "Alle Düsen" : p.id === "x2d" ? ["Hauptdüse", "Nebendüse"][n.position] ?? "Düse " + (n.position + 1) : rawNozzles(p).length === 1 ? "Düse" : "Düse " + (n.position + 1));
+    return name + " · " + (n.diameter || "0,4") + " mm";
+  }
+  const profileKey = (cid, pid, nid) => (pid === "x2d" && (nid === "0" || nid === "1") ? "filament-x2d:" + cid + (nid === "1" ? ":secondary" : "") : "filament-druckprofil:" + pid + ":" + nid + ":" + cid);
+  const profile = (cid, pid, nid) => read(profileKey(cid, pid, nid), {}, isMap);
+  const VALUES = ["duese", "bett", "fluss", "flussverhaeltnis", "kWert"];
+  const hasValues = (v) => VALUES.some((k) => v[k]);
+  const profiles = (cid) => printers().flatMap((p) => nozzles(p).map((n) => ({ printer: p, nozzle: n, key: profileKey(cid, p.id, n.id), values: profile(cid, p.id, n.id) })));
+  // K-Wert immer mit Punkt speichern.
+  const kValue = (s) => { const t = String(s).trim(); return /^\d*[.,]\d+$/.test(t) ? t.replace(",", ".").replace(/^\./, "0.") : t; };
+
+  // Jedes Filament hat genau einen Zustand.
+  function state(c) {
+    if (c.factory) return "bereit";
+    const have = profiles(c.id).filter((x) => hasValues(x.values));
+    if (!have.length) return "profil";
+    return have.some((x) => x.values.kalibriert === "ja") ? "bereit" : "kalibrieren";
+  }
+
+  /* ---------- Bambu-Verknüpfung ---------- */
+  const links = () => read(LINKS, {}, isMap);
+
+  /* ---------- Projekte ---------- */
+  const projects = () => read(PROJECTS, [], (v) => isList(v) && v.every((p) => typeof p.name === "string" && Array.isArray(p.lines)));
+  function grams(c, r) {
+    const m = /(\d+(?:[.,]\d+)?)\s*(kg|g)?/i.exec(c.specs.gewicht), n = m ? parseFloat(m[1].replace(",", ".")) * (/kg/i.test(m[2] ?? "") ? 1000 : 1) : 0;
+    const f = (n >= 50 ? n : 1000) / 1000;
+    return { voll: [700 * f, 1000 * f], angebrochen: [200 * f, 700 * f], fast: [0, 200 * f] }[level(r)] ?? null;
+  }
+  // Grob und vorsichtig: „reicht“ nur, wenn schon der untere Wert genügt.
+  function enough(c, need) {
+    if (!c || !c.rolls.length) return "keine";
+    if (!(need > 0)) return "";
+    let low = 0, high = 0, open = false;
+    for (const r of c.rolls) { const g = grams(c, r); if (g) { low += g[0]; high += g[1]; } else open = true; }
+    return low >= need ? "reicht" : open ? "offen" : high < need ? "nicht" : "knapp";
+  }
+
+  /* ---------- Sicherung ---------- */
+  const all = () => Object.fromEntries(keys().filter((k) => k !== "filament-letzte-sicherung" && k !== "filament-projektentwurf").map((k) => [k, text(k)]));
+  function checkBackup(b) {
+    if (b?.version !== 1 || !isMap(b.records)) throw Error("Das ist keine Sicherung der Filamentbibliothek.");
+    const out = {};
+    for (const [k, v] of Object.entries(b.records)) {
+      if (!k.startsWith("filament-") || typeof v !== "string") throw Error("Die Sicherung enthält unbekannte Einträge. Es wurde nichts geändert.");
+      if (!/^filament-(spulengewicht:|letzte-sicherung|bestandsmodus)/.test(k)) {
+        let j; try { j = JSON.parse(v); } catch { throw Error("Die Sicherung ist beschädigt. Es wurde nichts geändert."); }
+        if ((k.startsWith(STOCK) || [ROLLS, PLACES, PRINTERS, PROJECTS].includes(k)) && !isList(j)) throw Error("Die Sicherung ist beschädigt. Es wurde nichts geändert.");
+      }
+      out[k] = v;
+    }
+    return out;
+  }
+  function restore(records) {
+    const now = all();
+    localStorage.setItem(P + "vorher", JSON.stringify({ version: 1, createdAt: new Date().toISOString(), records: now }));
+    broken.clear();
+    return save([...Object.keys(now).filter((k) => !(k in records)).map((k) => [k, null]), ...Object.entries(records)]);
+  }
+
+  return { probe, P, save, read, text, keys, plain, today, COLORS, MATERIALS, colorHex, material, records, cardOf, cards, card, label, shortCode, fromCode, sameCard, fullTitle, cardWrite, removeCard,
+    ROLLS, STOCK, PLACES, PRINTERS, PROJECTS, LINKS, stock, LEVELS, level, newRoll, rollName, lastDry, rollWrites, allRolls, buy, buyWrite, places, placeName, free, freeText,
+    PLATES, plateKey, meta, metaWrite, ownPrinters, printers, rawNozzles, nozzles, nozzleText, profileKey, profile, profiles, hasValues, kValue, state, links, projects, enough, all, checkBackup, restore,
+    broken: () => broken.size > 0 };
+})();

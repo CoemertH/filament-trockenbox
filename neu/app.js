@@ -1,0 +1,780 @@
+// Anzeige der Filamentbibliothek. Jede Seite hat eine Aufgabe, die Adresse nach # bestimmt die Seite.
+(() => {
+  "use strict";
+  const D = window.Daten, view = document.getElementById("view"), title = document.getElementById("title"), back = document.getElementById("back"), plus = document.getElementById("plus");
+  const phone = /iPhone|iPad|Android/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform));
+
+  /* ---------- Bausteine ---------- */
+  function h(tag, props, ...kids) {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(props ?? {})) {
+      if (v === undefined || v === null || v === false) continue;
+      if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+      else if (k === "class") e.className = v;
+      else if (k in e && !["list", "form", "type"].includes(k)) e[k] = v;
+      else e.setAttribute(k, v === true ? "" : v);
+    }
+    e.append(...kids.flat(3).filter((x) => x !== null && x !== undefined && x !== false && x !== ""));
+    return e;
+  }
+  // Wechselt sofort die Seite, damit eine Meldung danach nicht vom Seitenwechsel geschlossen wird.
+  const go = (hash, replace) => { if (location.hash === "#" + hash) return render(); history[replace ? "replaceState" : "pushState"](null, "", "#" + hash); window.dispatchEvent(new Event("hashchange")); };
+  const enc = encodeURIComponent, de = (d) => d.split("-").reverse().join(".");
+  const spool = (hex) => h("span", { class: "spool" + (hex ? "" : " spool-open"), style: hex ? "--c:" + hex : "", "aria-hidden": "true" });
+  const group = (head, ...rows) => h("section", {}, head && h("h2", {}, head), h("div", { class: "list" }, ...rows));
+  // Eine Zeile sieht überall gleich aus: Farbe, Name, Zusatz, rechts Wert und Zustand.
+  function row({ hex, name, sub, value, state, tone, href, onclick, link, danger }) {
+    const inner = [hex !== undefined && spool(hex), h("span", { class: "row-main" }, h("strong", {}, name), sub && h("small", {}, sub)),
+      (value || state) && h("span", { class: "row-side" }, value && h("span", {}, value), state && h("em", { class: tone ?? "" }, state))];
+    const cls = "row" + (link ? " row-link" : "") + (danger ? " row-danger" : "") + (href ? " row-go" : "");
+    return href ? h("a", { class: cls, href: "#" + href }, inner) : onclick ? h("button", { class: cls, type: "button", onclick }, inner) : h("div", { class: cls }, inner);
+  }
+  const button = (text, onclick, cls = "") => h("button", { type: "button", class: ("button " + cls).trim(), onclick }, text);
+  const field = (label, input, hint) => h("label", { class: "field" }, h("span", {}, label), input, hint && h("small", {}, hint));
+  const input = (props) => h("input", { type: "text", autocomplete: "off", ...props });
+  function select(options, value, onchange) {
+    const s = h("select", { onchange: () => onchange?.(s.value) }, options.map(([v, t]) => h("option", { value: v }, t)));
+    s.value = value; if (s.selectedIndex < 0) s.selectedIndex = 0;
+    return s;
+  }
+  function segment(options, value, onpick, label) {
+    const box = h("div", { class: "segment", role: "group", "aria-label": label });
+    const paint = (v) => { for (const b of box.children) b.setAttribute("aria-pressed", String(b.dataset.value === v)); };
+    for (const [v, t] of options) box.append(h("button", { type: "button", "data-value": v, onclick: () => { paint(v); onpick(v); } }, t));
+    paint(value);
+    return box;
+  }
+  const note = (...t) => h("p", { class: "note" }, ...t);
+
+  let toastTimer;
+  function toast(text, undo) {
+    const t = document.getElementById("toast");
+    t.replaceChildren(h("span", {}, text), undo ? h("button", { type: "button", onclick: () => { t.hidden = true; undo(); } }, "Rückgängig") : "");
+    t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, undo ? 9000 : 4000);
+  }
+  // Meldung mit Auswahl. Liefert den gewählten Wert oder "" beim Schließen.
+  function ask(head, text, options, danger) {
+    return new Promise((done) => {
+      const d = h("dialog", { class: "sheet", "aria-label": head });
+      const close = (v) => { d.close(); d.remove(); done(v); };
+      d.append(h("h2", { class: danger ? "deep" : "" }, head), ...[].concat(text).map((t) => (typeof t === "string" ? h("p", {}, t) : t)),
+        ...options.map(([v, t, cls]) => button(t, () => close(v), cls ?? "soft")));
+      d.addEventListener("cancel", (e) => { e.preventDefault(); close(""); });
+      d.addEventListener("click", (e) => { if (e.target === d) close(""); });
+      document.body.append(d); d.showModal();
+    });
+  }
+  const failed = () => toast(D.broken() ? "Gespeicherte Daten sind beschädigt. Spiele eine Sicherung ein. Es wurde nichts geändert." : "Speichern ging nicht. Es wurde nichts geändert.");
+  const write = (list) => D.save(list) || (failed(), false);
+
+  /* ---------- Platz in den Lagerorten ---------- */
+  // add: Map Lagerort → Anzahl neuer Rollen. Liefert "ok", "zurück", "umlagern:<Ort>" oder "nach:<Ort>".
+  async function room(add, oneTarget) {
+    const rolls = D.allRolls();
+    for (const [id, n] of add) {
+      const left = D.free(id, rolls);
+      if (!id || left === null || n <= 0 || left - n >= 0) continue;
+      const others = D.places().filter((p) => p.id !== id).map((p) => ({ ...p, left: D.free(p.id, rolls) })).filter((p) => p.left !== null && p.left >= n).sort((a, b) => b.left - a.left);
+      const best = others[0], name = D.placeName(id);
+      const answer = await ask("Kein Platz mehr", [(left <= 0 ? "In „" + name + "“ ist kein Platz frei." : "In „" + name + "“ " + (left === 1 ? "ist nur noch 1 Platz" : "sind nur noch " + left + " Plätze") + " frei, du brauchst " + n + ".") +
+        (best ? " In „" + best.name + "“: " + D.freeText(best.left) + "." : "")],
+      [...(best && oneTarget ? [["nach:" + best.id, "In „" + best.name + "“ legen", ""]] : []), ["zurück", "Anderen Lagerort wählen"], ["umlagern:" + id, "Erst Rollen umlagern"], ["ok", "Trotzdem speichern", "plain deep"]], true);
+      if (answer !== "ok") return answer || "zurück";
+    }
+    return "ok";
+  }
+  // Nach jeder Änderung an einem überfüllten Ort kommt die Meldung wieder, bis der Platz reicht.
+  async function remind(ids) {
+    for (const id of new Set(ids)) {
+      const left = id ? D.free(id) : null;
+      if (left === null || left >= 0) continue;
+      const a = await ask("„" + D.placeName(id) + "“ ist überfüllt", (left === -1 ? "Eine Rolle ist" : -left + " Rollen sind") + " zu viel. Lagere bitte um, bis der Platz reicht.", [["um", "Rollen umlagern", ""], ["", "Später"]], true);
+      if (a === "um") return go("umlagern/" + enc(id));
+    }
+  }
+  const placeOptions = (none = "Ohne Lagerort") => { const r = D.allRolls(); return [["", none], ...D.places().map((p) => { const f = D.free(p.id, r); return [p.id, p.name + (f === null ? "" : " (" + D.freeText(f) + ")")]; })]; };
+  const defaultPlace = () => { const p = D.places(); if (p.length < 2) return p[0]?.id ?? ""; const r = D.allRolls(); return p.map((x) => [x.id, D.free(x.id, r) ?? -1]).sort((a, b) => b[1] - a[1])[0][0]; };
+
+  /* ---------- Bestand ---------- */
+  const rollCount = (n) => n + (n === 1 ? " Rolle" : " Rollen");
+  function badge(c) {
+    if (!c.rolls.length) return D.buy(c.id) ? ["Nachkaufen", "warn"] : ["", ""];
+    const s = D.state(c);
+    if (s === "profil") return ["Profil fehlt", "warn"];
+    if (s === "kalibrieren") return ["Kalibrierung offen", "warn"];
+    if (c.rolls.every((r) => D.level(r) === "fast")) return ["Fast leer", "warn"];
+    return ["Druckbereit", "good"];
+  }
+  const cardRow = (c, extra = {}) => { const [state, tone] = badge(c); return row({ hex: c.hex, name: c.name, sub: [c.vendor, c.color].filter(Boolean).join(" · "), value: c.rolls.length ? rollCount(c.rolls.length) : "", state, tone, href: "filament/" + enc(c.id), ...extra }); };
+  let query = "", filter = "";
+  const stockTabs = (on) => segment([["f", "Nach Filament"], ["l", "Nach Lagerort"]], on, (v) => go(v === "f" ? "bestand" : "bestand/lagerort", true), "Ansicht");
+  function pageStock() {
+    head("Bestand", "", "anlegen", "Filament anlegen");
+    const all = D.cards();
+    if (!all.length) return pageWelcome();
+    const results = h("div"), chips = h("div", { class: "chips", role: "group", "aria-label": "Filter" });
+    const counts = new Map();
+    for (const c of all) { const [s] = badge(c); if (s) counts.set(s, (counts.get(s) ?? 0) + 1); }
+    if (filter && !counts.has(filter)) filter = "";
+    function draw() {
+      const w = D.plain(query).split(/\s+/).filter(Boolean);
+      const hits = all.filter((c) => (!filter || badge(c)[0] === filter) && w.every((x) => D.plain([c.title, c.vendor, c.color, c.material, ...c.rolls.map((r) => D.placeName(r.locationId))].join(" ")).includes(x)));
+      const have = hits.filter((c) => c.rolls.length), none = hits.filter((c) => !c.rolls.length);
+      results.replaceChildren(...[have.length && group("", have.map((c) => cardRow(c))), none.length && group("Ohne Rolle", none.map((c) => cardRow(c))), !hits.length && note("Nichts gefunden.")].filter(Boolean));
+      for (const b of chips.children) b.setAttribute("aria-pressed", String(b.dataset.value === filter));
+    }
+    if (counts.size > 1) chips.append(...["", ...counts.keys()].map((s) => h("button", { type: "button", "data-value": s, onclick: () => { filter = s; draw(); } }, s || "Alle")));
+    const search = h("input", { type: "search", class: "search", placeholder: "Suchen", "aria-label": "Filament suchen", value: query, oninput: () => { query = search.value; draw(); } });
+    draw();
+    const open = D.places().filter((p) => p.platz === undefined);
+    return [stockTabs("f"), search, chips.children.length ? chips : null,
+      open.length > 0 && group("", row({ name: "Wie viele Rollen passen hinein?", sub: open.map((p) => p.name).join(", ") + ": Platz angeben", href: "einstellungen/lagerorte" })), results];
+  }
+  function pageWelcome() {
+    const steps = [];
+    if (D.probe) steps.push(row({ name: "Kopie deines Bestands laden", sub: "Zum Ausprobieren, dein echter Bestand bleibt unberührt", href: "einstellungen/kopie" }));
+    if (!D.places().length) steps.push(row({ name: "Lagerorte einrichten", sub: "Zum Beispiel ein Schrank und wie viele Rollen hineinpassen", href: "einstellungen/lagerorte" }));
+    if (!D.printers().length) steps.push(row({ name: "Drucker einrichten", href: "einstellungen/drucker" }));
+    steps.push(row({ name: "Erstes Filament anlegen", href: "anlegen" }));
+    return [note("Noch ist nichts angelegt. So fängst du an:"), group("", steps)];
+  }
+  function pagePlaces() {
+    head("Bestand", "", "anlegen", "Filament anlegen");
+    const rolls = D.allRolls(), blocks = [];
+    const block = (id, name) => {
+      const here = rolls.filter((x) => (x.roll.locationId || "") === id), left = id ? D.free(id, rolls) : null, away = id ? rolls.filter((x) => x.roll.heim === id).length : 0;
+      if (!id && !here.length) return;
+      const top = [h("span", { class: "row-main" }, h("strong", {}, name), left < 0 ? h("small", {}, "Überfüllt, bitte umlagern") : away > 0 && h("small", {}, away === 1 ? "1 Rolle kommt aus einem Projekt zurück" : away + " Rollen kommen aus Projekten zurück")), h("span", { class: "row-side place-free" }, D.freeText(left))];
+      blocks.push(h("div", { class: "list place" + (left < 0 ? " place-over" : "") }, here.length ? h("a", { class: "row row-go place-head", href: "#umlagern/" + enc(id || "ohne"), "aria-label": name + ", Rollen umlagern" }, top) : h("div", { class: "row place-head" }, top),
+        here.map((x) => row({ hex: x.card.hex, name: x.card.name, sub: [x.card.vendor, x.card.color, x.card.rolls.length > 1 && D.rollName(x.card, x.roll)].filter(Boolean).join(" · "), value: D.LEVELS[D.level(x.roll)] ?? "", href: rollHref(x.card, x.roll) }))));
+    };
+    const known = D.places();
+    known.forEach((p) => block(p.id, p.name));
+    const lost = rolls.filter((x) => x.roll.locationId && !known.some((p) => p.id === x.roll.locationId));
+    for (const x of lost) x.roll.locationId = "";
+    block("", "Ohne Lagerort");
+    return [stockTabs("l"), blocks.length ? blocks : note("Noch kein Lagerort angelegt."), group("", row({ name: "Lagerorte verwalten", href: "einstellungen/lagerorte" }))];
+  }
+  function pageMove(id) {
+    if (id === "ohne") id = "";
+    head("Umlagern", "bestand/lagerort", "", "", "Lagerorte");
+    const here = D.allRolls().filter((x) => (x.roll.locationId || "") === id), picked = new Set();
+    const target = select(placeOptions("Ziel wählen").filter(([v]) => v !== id || !v), ""), go2 = button("Umlagern", run);
+    const paint = () => { go2.disabled = !picked.size || !target.value; go2.textContent = picked.size ? rollCount(picked.size) + " umlagern" : "Rollen auswählen"; };
+    target.onchange = paint; paint();
+    async function run() {
+      const to = target.value, answer = await room(new Map([[to, picked.size]]));
+      if (answer.startsWith("umlagern:")) return go("umlagern/" + enc(answer.slice(9)));
+      if (answer !== "ok") return target.focus();
+      const old = here.filter((x) => picked.has(x.key));
+      if (!write(D.rollWrites(new Map(old.map((x) => [x.key, { locationId: to, heim: undefined, projekt: undefined }]))))) return;
+      toast(rollCount(old.length) + " in „" + D.placeName(to) + "“ gelegt.", () => { if (write(D.rollWrites(new Map(old.map((x) => [x.key, { locationId: x.roll.locationId, heim: x.roll.heim, projekt: x.roll.projekt }]))))) render(); });
+      // Wer beim Anlegen Platz schaffen musste, macht danach mit seinem Entwurf weiter.
+      go(draft ? "anlegen" + (draftFor ? "/" + enc(draftFor) : "") : "bestand/lagerort"); remind([id, to]);
+    }
+    return [note("Rollen in „" + (id ? D.placeName(id) : "Ohne Lagerort") + "“ antippen und ein Ziel wählen."), h("div", { class: "list" }, here.map((x) => checkRow(x, picked, paint))), h("div", { class: "card" }, field("Ziel", target)), go2];
+  }
+  const checkRow = (x, picked, paint) => h("label", { class: "row row-check" }, spool(x.card.hex), h("span", { class: "row-main" }, h("strong", {}, x.card.name), h("small", {}, [x.card.vendor, x.card.color, x.card.rolls.length > 1 && D.rollName(x.card, x.roll), D.LEVELS[D.level(x.roll)]].filter(Boolean).join(" · "))),
+    h("input", { type: "checkbox", checked: picked.has(x.key), onchange: (e) => { e.target.checked ? picked.add(x.key) : picked.delete(x.key); paint(); } }));
+
+  /* ---------- Filament ---------- */
+  const rollHref = (c, r) => "filament/" + enc(c.id) + "/rolle/" + enc(r.id);
+  const STATE = { bereit: "Kalibriert", kalibrieren: "Steht aus", profil: "Profil fehlt" };
+  function pageCard(c) {
+    head("", "bestand", "", "", "Bestand");
+    const [state, tone] = badge(c), printer = D.printers()[0], used = D.profiles(c.id).filter((x) => D.hasValues(x.values));
+    const specs = ["druck", "druckbett", "trocknung"].filter((k) => c.specs[k]).length;
+    return [h("div", { class: "list" }, h("div", { class: "row hero" }, spool(c.hex), h("span", { class: "row-main" }, h("h1", {}, c.name), h("small", {}, [c.vendor, c.color].filter(Boolean).join(" · "))), h("span", { class: "row-side" }, h("em", { class: tone }, state)))),
+      button("Etikett drucken", () => go("etikett/" + enc(c.id))),
+      group("Rollen", c.rolls.map((r) => row({ name: D.rollName(c, r), sub: D.placeName(r.locationId), value: D.LEVELS[D.level(r)] ?? "Menge offen", href: rollHref(c, r) })),
+        !c.rolls.length && row({ name: "Keine Rolle im Bestand", state: D.buy(c.id) ? "Nachkaufen" : "", tone: "warn" }),
+        row({ name: c.rolls.length ? "Weitere Rolle anlegen" : "Neue Rolle anlegen", link: true, onclick: () => go("anlegen/" + enc(c.id)) }),
+        !c.rolls.length && row({ name: D.buy(c.id) ? "Nicht mehr nachkaufen" : "Zum Nachkaufen markieren", link: true, onclick: () => { if (write([D.buyWrite(c.id, !D.buy(c.id))])) render(); } })),
+      group("Filament",
+        row({ name: "Druckwerte", value: used.length ? used[0].printer.name.replace(/^Bambu Lab /, "") + " · " + (used[0].nozzle.diameter || "0,4") + " mm" : c.factory ? "Bambu-Standardprofil" : printer ? "Profil fehlt" : "Kein Drucker", href: "filament/" + enc(c.id) + "/druckwerte" }),
+        !c.factory && row({ name: "Kalibrierung", value: STATE[D.state(c)], href: "filament/" + enc(c.id) + "/druckwerte" }),
+        row({ name: "Herstellerangaben", value: specs === 3 ? "" : specs ? "Teilweise" : "Ergänzen", href: "filament/" + enc(c.id) + "/hersteller" }),
+        row({ name: "Filament bearbeiten", href: "filament/" + enc(c.id) + "/bearbeiten" }))];
+  }
+  const VALUE_ROWS = [["duese", "Düse", "°C"], ["platte", "Druckplatte", ""], ["bett", "Druckbett", "°C"], ["flussverhaeltnis", "Flussverhältnis", ""], ["kWert", "K-Wert", ""], ["fluss", "Volumenstrom", "mm³/s"]];
+  let chosen = "";
+  function pageValues(c, edit) {
+    head("Druckwerte", "filament/" + enc(c.id) + (edit ? "/druckwerte" : ""), "", "", edit ? "Abbrechen" : c.name);
+    const all = D.profiles(c.id);
+    if (!all.length) return [note("Richte zuerst deinen Drucker ein."), button("Drucker einrichten", () => go("einstellungen/drucker"))];
+    const now = all.find((x) => x.key.replace(c.id, "") === chosen) ?? all.find((x) => D.hasValues(x.values)) ?? all[0], v = now.values;
+    const pick = all.length > 1 && !edit && h("div", { class: "card" }, field("Drucker und Düse", select(all.map((x) => [x.key.replace(c.id, ""), x.printer.name + " · " + D.nozzleText(x.printer, x.nozzle)]), now.key.replace(c.id, ""), (k) => { chosen = k; render(); })));
+    chosen = now.key.replace(c.id, "");
+    const set = (change) => { const next = { ...D.profile(c.id, now.printer.id, now.nozzle.id), ...change }; for (const k of Object.keys(next)) if (next[k] === "" && k !== "kalibriert") delete next[k]; return write([[now.key, next]]); };
+    const has = D.hasValues(v);
+    if (edit) {
+      const f = {}, plate = select([["", "Nicht angegeben"], ...Object.values(D.PLATES).map((p) => [p, p])], v.platte ?? "", (p) => { const b = v[D.plateKey(p)]; f.bett.value = b && b !== "0" ? b : ""; });
+      for (const [k, , unit] of VALUE_ROWS) f[k] = k === "platte" ? plate : input({ value: v[k] ?? "", inputmode: "decimal", maxLength: 40, placeholder: unit });
+      f.notiz = h("textarea", { rows: 3, maxLength: 1000 }, v.notiz ?? "");
+      return h("form", { onsubmit: (e) => { e.preventDefault(); const out = Object.fromEntries(Object.entries(f).map(([k, i]) => [k, i.value.trim()])); out.kWert = D.kValue(out.kWert); if (out.platte && out.bett) out[D.plateKey(out.platte)] = out.bett; if (set(out)) { toast("Druckwerte gespeichert."); go("filament/" + enc(c.id) + "/druckwerte", true); } } },
+        note(now.printer.name + " · " + D.nozzleText(now.printer, now.nozzle)), h("div", { class: "card" }, VALUE_ROWS.map(([k, l, u]) => field(l + (u ? " (" + u + ")" : ""), f[k])), field("Notizen", f.notiz)), h("button", { class: "button" }, "Speichern"));
+    }
+    const bed = v[D.plateKey(v.platte)];
+    return [pick, has ? group("", VALUE_ROWS.filter(([k]) => v[k]).map(([k, l, u]) => row({ name: l, value: (k === "kWert" ? D.kValue(v[k]) : v[k]) + (u ? " " + u : "") })), bed === "0" && row({ name: "Diese Platte ist im Profil nicht vorgesehen", state: "Prüfen", tone: "warn" })) : note(c.factory ? "Für dieses Filament hat Bambu Studio schon ein Standardprofil. Eigene Werte brauchst du nur, wenn du davon abweichst." : "Hier fehlen noch Werte. Lege das Profil in Bambu Studio an und übernimm es am Mac unter „Einstellungen“."),
+      v.notiz && group("Notizen", h("p", { class: "row pre" }, v.notiz)),
+      has && !c.factory && h("section", {}, h("h2", {}, "Kalibrierung"), segment([["", "Steht aus"], ["ja", "Kalibriert"]], v.kalibriert === "ja" ? "ja" : "", (k) => { if (set({ kalibriert: k })) toast(k ? "Als kalibriert gemerkt." : "Kalibrierung steht aus."); }, "Kalibrierung")),
+      group("", row({ name: has ? "Werte ändern" : "Werte von Hand eintragen", href: "filament/" + enc(c.id) + "/druckwerte/aendern" }), !phone && row({ name: "Aus Bambu Studio übernehmen", href: "einstellungen/import" }))];
+  }
+  function pageMaker(c) {
+    head("Herstellerangaben", "filament/" + enc(c.id), "", "", [c.vendor, c.name].filter(Boolean).join(" "));
+    const LABEL = { druck: "Düse", druckbett: "Druckbett", trocknung: "Trocknung", produktseite: "Link zur Seite (freiwillig)" }, f = {}, marks = {};
+    for (const k of Object.keys(LABEL)) f[k] = input({ value: c.specs[k], maxLength: 300, type: k === "produktseite" ? "url" : "text", placeholder: { druck: "z. B. 230–250 °C", druckbett: "z. B. 70–80 °C", trocknung: "z. B. 65 °C · 6 Stunden", produktseite: "https://" }[k], oninput: () => { if (marks[k]) marks[k].textContent = ""; } });
+    const words = [c.vendor, c.name, c.color, "Drucktemperatur Trocknung"].filter(Boolean).join(" "), found = h("p", { class: "note", role: "status" });
+    const paste = h("textarea", { rows: 6, placeholder: "Text von der Herstellerseite hier einfügen", "aria-label": "Kopierter Text", oninput: () => {
+      const hit = window.Hersteller.find(paste.value); let n = 0;
+      for (const k of ["druck", "druckbett", "trocknung"]) { marks[k].textContent = ""; if (hit[k]) { n++; f[k].value = hit[k]; marks[k].textContent = "Aus dem Text erkannt, bitte prüfen" + (c.specs[k] && c.specs[k] !== hit[k] ? ". Vorher: " + c.specs[k] : ""); } }
+      found.textContent = !paste.value.trim() ? "" : n ? n + (n === 1 ? " Angabe" : " Angaben") + " erkannt. Bitte prüfe sie, bevor du speicherst." : "In diesem Text habe ich keine Werte erkannt. Du kannst sie von Hand eintragen.";
+    } });
+    const line = (k) => { marks[k] = h("small", { class: "good" }); const l = field(LABEL[k], f[k]); l.append(marks[k]); return l; };
+    return h("form", { class: "maker", onsubmit: (e) => {
+      e.preventDefault();
+      const out = Object.fromEntries(Object.entries(f).map(([k, i]) => [k, i.value.trim()]));
+      if (out.produktseite && !/^https?:\/\//i.test(out.produktseite)) { toast("Der Link muss mit https:// beginnen."); return; }
+      if (out.trocknung !== c.specs.trocknung) out.trocknungsdaten = "";
+      if (write([D.cardWrite(c, out)])) { toast("Herstellerangaben gespeichert."); go("filament/" + enc(c.id)); }
+    } },
+    h("div", { class: "card" }, h("h3", {}, "1. Seite im Internet suchen"), h("p", {}, "Google öffnet sich in einem neuen Tab. Diese Seite bleibt offen."),
+      h("a", { class: "button", target: "_blank", rel: "noopener noreferrer", href: "https://www.google.com/search?q=" + enc(words) }, "Im Internet suchen"), c.specs.produktseite && h("a", { class: "button soft", target: "_blank", rel: "noopener noreferrer", href: c.specs.produktseite }, "Gespeicherte Seite öffnen")),
+    h("div", { class: "card" }, h("h3", {}, "2. Kopierten Text einfügen"), paste, found),
+    h("div", { class: "card maker-check" }, h("h3", {}, "3. Prüfen und speichern"), Object.keys(LABEL).map(line), note("Das sind Empfehlungen. Deine Druckwerte aus Bambu Studio ändern sich dadurch nicht."), h("button", { class: "button" }, "Speichern")));
+  }
+  const materialList = () => h("datalist", { id: "materials" }, D.MATERIALS.map((m) => h("option", { value: m })));
+  const colorList = () => h("datalist", { id: "colors" }, Object.keys(D.COLORS).map((m) => h("option", { value: m })));
+  const vendorList = () => h("datalist", { id: "vendors" }, [...new Set(["Bambu Lab", "SUNLU", ...D.cards().map((c) => c.vendor)])].filter(Boolean).map((m) => h("option", { value: m })));
+  // Felder für Hersteller, Name, Material und Farbe. Werden beim Anlegen und Bearbeiten gleich benutzt.
+  function basics(d) {
+    const tone = h("input", { type: "color", "aria-label": "Farbton", value: d.farbton || D.colorHex(d.color) || "#9b9ea0", oninput: () => { d.farbton = tone.value; } });
+    const bind = (k, props, after) => input({ value: d[k], ...props, oninput: (e) => { d[k] = e.target.value; after?.(); } });
+    const mat = bind("material", { list: "materials", required: true, maxLength: 40, placeholder: "z. B. PLA" }, () => { mat.dataset.touched = "1"; });
+    return h("div", { class: "card" }, vendorList(), materialList(), colorList(),
+      field("Hersteller", bind("vendor", { list: "vendors", maxLength: 80, placeholder: "z. B. SUNLU" })),
+      field("Name", bind("name", { required: true, maxLength: 100, placeholder: "z. B. PETG HF" }, () => { const m = D.material(d.name); if (!mat.dataset.touched && !d.fixed && m !== "Sonstige") { d.material = m; mat.value = m; } })),
+      field("Material", mat),
+      h("div", { class: "color-line" }, field("Farbe", bind("color", { list: "colors", required: true, maxLength: 60, placeholder: "z. B. Gelb" }, () => { const x = D.colorHex(d.color); if (x) { tone.value = x; d.farbton = ""; } })), tone));
+  }
+  function stepper(value, min, max, onchange) {
+    const out = h("output", {}, String(value)), set = (n) => { value = Math.min(max, Math.max(min, value + n)); out.textContent = value; less.disabled = value <= min; more.disabled = value >= max; onchange(value); };
+    const less = h("button", { type: "button", "aria-label": "Weniger", onclick: () => set(-1) }, "−"), more = h("button", { type: "button", "aria-label": "Mehr", onclick: () => set(1) }, "+");
+    set(0);
+    return h("div", { class: "stepper" }, out, less, more);
+  }
+  const blank = () => ({ vendor: "", name: "", material: "", color: "", farbton: "", count: 1, place: defaultPlace() });
+  let draft = null, draftFor = "";
+  function pageCreate(cid) {
+    const c = cid && D.card(cid);
+    if (!draft || draftFor !== (cid ?? "")) { draft = blank(); draftFor = cid ?? ""; }
+    if (draft.place && !D.places().some((p) => p.id === draft.place)) draft.place = defaultPlace();
+    head(c ? "Neue Rolle" : "Neues Filament", c ? "filament/" + enc(cid) : "bestand", "", "", "Abbrechen");
+    const place = select(placeOptions(D.places().length ? "Ohne Lagerort" : "Noch kein Lagerort angelegt"), draft.place, (v) => { draft.place = v; });
+    async function run(e) {
+      e.preventDefault();
+      const d = draft, title = c ? "" : D.fullTitle(d.vendor.trim(), d.name.trim()), color = d.color.trim();
+      let card = c;
+      if (!c) {
+        const twin = D.sameCard(title, color, D.material(title, d.material));
+        if (twin) {
+          const a = await ask("Das gibt es schon", "„" + D.label(twin) + "“ ist schon angelegt. Soll die Rolle dort dazukommen?", [["dazu", "Rolle dort hinzufügen", ""], ["", "Zurück"]]);
+          if (!a) return;
+          card = twin;
+        }
+      }
+      const answer = await room(new Map([[d.place, d.count]]), true);
+      if (answer.startsWith("nach:")) { d.place = answer.slice(5); }
+      else if (answer.startsWith("umlagern:")) return go("umlagern/" + enc(answer.slice(9)));
+      else if (answer !== "ok") return place.focus();
+      const list = [], rolls = Array.from({ length: d.count }, () => D.newRoll(d.place));
+      let id = card?.id;
+      if (!card) {
+        const rec = { id: crypto.randomUUID(), material: title, farbe: color, materialart: D.material(title, d.material), hersteller: d.vendor.trim(), farbton: d.farbton };
+        id = D.cardOf(rec); list.push([D.ROLLS, [...D.records(), rec]]);
+      }
+      list.push([D.STOCK + id, [...D.stock(id), ...rolls]]);
+      if (D.buy(id)) list.push(D.buyWrite(id, false));
+      if (!write(list)) return;
+      draft = null;
+      toast((card ? rollCount(d.count) + " angelegt" : "Filament angelegt") + (d.place ? " in „" + D.placeName(d.place) + "“." : "."));
+      go("filament/" + enc(id)); remind([d.place]);
+    }
+    return h("form", { onsubmit: run }, c ? h("div", { class: "list" }, row({ hex: c.hex, name: c.name, sub: [c.vendor, c.color].filter(Boolean).join(" · ") })) : basics(draft),
+      h("div", { class: "card" }, h("div", { class: "field" }, h("span", {}, "Rollen"), stepper(draft.count, 1, 20, (n) => { draft.count = n; })), field("Lagerort", place)), h("button", { class: "button" }, "Speichern"));
+  }
+  function pageEdit(c) {
+    head("Filament bearbeiten", "filament/" + enc(c.id), "", "", "Abbrechen");
+    const d = { vendor: c.vendor, name: c.name, material: c.material, color: c.color, farbton: c.rec?.farbton ?? "", fixed: true };
+    return [h("form", { onsubmit: (e) => {
+      e.preventDefault();
+      const title = D.fullTitle(d.vendor.trim(), d.name.trim()), color = d.color.trim(), mat = D.material(title, d.material);
+      if (D.sameCard(title, color, mat, c.id)) return toast("Dieses Filament gibt es schon.");
+      if (write([D.cardWrite(c, { material: title, farbe: color, materialart: mat, hersteller: d.vendor.trim(), farbton: d.farbton })])) { toast("Gespeichert."); go("filament/" + enc(c.id)); }
+    } }, basics(d), note("Dein gedrucktes Etikett funktioniert weiter, auch mit neuem Namen."), h("button", { class: "button" }, "Speichern")),
+    h("div", { class: "list space" }, row({ name: "Filament entfernen", danger: true, onclick: async () => {
+      if (D.projects().some((p) => !p.closed && p.lines.some((l) => l.cardId === c.id))) return toast("Dieses Filament steckt in einem offenen Projekt.");
+      const a = await ask(D.label(c) + " entfernen?", "Rollen, Druckwerte und Trocknungen werden auf allen deinen Geräten gelöscht. Ist nur die Rolle leer, brauchst du das nicht: Stelle sie auf „aufgebraucht“.", [["ja", "Endgültig entfernen", "danger"], ["", "Behalten"]], true);
+      if (a && (D.removeCard(c.id) || failed())) { toast("Filament entfernt."); go("bestand"); }
+    } }))];
+  }
+
+  /* ---------- Rolle ---------- */
+  function pageRoll(c, r) {
+    head(D.rollName(c, r), "filament/" + enc(c.id), "", "", c.name);
+    const key = c.id + "|" + r.id, change = (x) => write(D.rollWrites(new Map([[key, x]]))), rec = window.Hersteller.drying(c.specs.trocknung), last = D.lastDry(r);
+    const project = r.projekt && D.projects().find((p) => p.id === r.projekt);
+    const place = select(placeOptions(), r.locationId ?? "", async (to) => {
+      const from = r.locationId ?? "", answer = await room(new Map([[to, 1]]), true);
+      const target = answer.startsWith("nach:") ? answer.slice(5) : to;
+      if (answer.startsWith("umlagern:")) return go("umlagern/" + enc(answer.slice(9)));
+      if (answer === "zurück") { place.value = from; return; }
+      if (change({ locationId: target, heim: undefined, projekt: undefined })) { toast("Liegt jetzt in „" + D.placeName(target) + "“."); render(); remind([from, target]); }
+    });
+    async function empty() {
+      if (!change({ archived: true, heim: undefined, projekt: undefined })) return;
+      const undo = () => { if (write([...D.rollWrites(new Map([[key, { archived: undefined, heim: r.heim, projekt: r.projekt }]])), D.buyWrite(c.id, false)])) render(); };
+      go("filament/" + enc(c.id));
+      if (c.rolls.length === 1 && !D.buy(c.id)) {
+        const a = await ask("Nachkaufen?", "Das war die letzte Rolle „" + D.label(c) + "“. Bei Ja kannst du sie im Bestand unter „Nachkaufen“ finden.", [["ja", "Ja, nachkaufen", ""], ["", "Nein"]]);
+        if (a && write([D.buyWrite(c.id, true)])) render();
+      }
+      toast("Rolle ist aufgebraucht, der Platz ist frei.", undo);
+      remind([r.locationId]);
+    }
+    return [h("div", { class: "list" }, row({ hex: c.hex, name: c.name, sub: [c.vendor, c.color].filter(Boolean).join(" · ") })),
+      h("section", {}, h("h2", {}, "Restmenge"), segment(Object.entries(D.LEVELS), D.level(r), (v) => { if (change({ rest: v })) { toast("Restmenge gespeichert."); remind([r.locationId]); } }, "Restmenge")),
+      h("div", { class: "card" }, field("Lagerort", place)),
+      project && group("", row({ name: "Projekt", value: project.name, href: "projekt/" + project.id })),
+      group("Trocknung", row({ name: "Zuletzt getrocknet", value: last ? de(last) : "Noch nicht" }), row({ name: "Empfehlung", value: [rec.temperature && rec.temperature + " °C", rec.hours && rec.hours + " Std."].filter(Boolean).join(" · ") || "Keine Angabe" })),
+      button("Trocknung erfassen", () => dry(c, r, rec), "soft"),
+      h("div", { class: "list space" }, row({ name: "Rolle ist aufgebraucht", danger: true, onclick: empty }))];
+  }
+  function dry(c, r, rec) {
+    const last = (Array.isArray(r.drying) ? r.drying : []).at(-1) ?? D.allRolls().flatMap((x) => x.roll.drying ?? []).at(-1);
+    const f = { date: h("input", { type: "date", value: D.today(), max: D.today(), required: true }), temperature: h("input", { type: "number", min: 1, max: 200, step: "any", required: true, inputmode: "decimal", value: rec.temperature }),
+      hours: h("input", { type: "number", min: 0.1, max: 168, step: "any", required: true, inputmode: "decimal", value: rec.hours }), device: input({ value: last?.device ?? "Trockner", maxLength: 80, required: true }) };
+    const d = h("dialog", { class: "sheet", "aria-label": "Trocknung erfassen" }), close = () => { d.close(); d.remove(); };
+    d.append(h("form", { onsubmit: (e) => {
+      e.preventDefault();
+      const entry = { date: f.date.value, device: f.device.value.trim(), temperature: f.temperature.valueAsNumber, hours: f.hours.valueAsNumber };
+      if (!entry.device) return f.device.focus();
+      if (write(D.rollWrites(new Map([[c.id + "|" + r.id, { drying: [...(Array.isArray(r.drying) ? r.drying : []), entry], dryingDue: undefined }]])))) { close(); toast("Trocknung gespeichert."); render(); }
+    } }, h("h2", {}, "Trocknung erfassen"), h("div", { class: "card" }, field("Datum", f.date), h("div", { class: "pair" }, field("Temperatur (°C)", f.temperature), field("Stunden", f.hours)), field("Gerät", f.device)), h("button", { class: "button" }, "Speichern"), button("Abbrechen", close, "soft")));
+    d.addEventListener("cancel", () => d.remove());
+    document.body.append(d); d.showModal();
+  }
+  function pageDry() {
+    head("Trocknung");
+    const all = D.allRolls().map((x) => ({ ...x, last: D.lastDry(x.roll) })).sort((a, b) => a.last.localeCompare(b.last));
+    const line = (x) => row({ hex: x.card.hex, name: x.card.name, sub: [x.card.vendor, x.card.color, x.card.rolls.length > 1 && D.rollName(x.card, x.roll)].filter(Boolean).join(" · "), value: x.last ? de(x.last) : "", href: rollHref(x.card, x.roll) });
+    const done = all.filter((x) => x.last), never = all.filter((x) => !x.last);
+    return all.length ? [note("Tippe auf eine Rolle, um eine Trocknung zu erfassen."), done.length > 0 && group("Zuletzt getrocknet, älteste zuerst", done.map(line)), never.length > 0 && group("Noch nicht erfasst", never.map(line))] : note("Noch keine Rolle im Bestand.");
+  }
+
+  /* ---------- Projekte ---------- */
+  const ENOUGH = { reicht: ["Reicht", "good"], knapp: ["Wird knapp", "warn"], nicht: ["Reicht nicht", "deep"], keine: ["Keine Rolle", "deep"], offen: ["Menge offen", "warn"], "": ["Ohne Angabe", ""] };
+  const saveProject = (p) => { const all = D.projects(), i = all.findIndex((x) => x.id === p.id); i < 0 ? all.push(p) : (all[i] = p); return [D.PROJECTS, all]; };
+  const out = (p) => D.allRolls().filter((x) => x.roll.projekt === p.id);
+  function pageProjects() {
+    head("Projekte", "", "projekt/neu", "Projekt anlegen");
+    const all = D.projects(), open = all.filter((p) => !p.closed), done = all.filter((p) => p.closed);
+    if (!all.length) return [note("Ein Projekt sammelt die Farben für einen Druck und sagt dir grob, ob das Material reicht."), button("Erstes Projekt anlegen", () => go("projekt/neu"))];
+    const line = (p) => row({ name: p.name, sub: p.lines.length + (p.lines.length === 1 ? " Farbe" : " Farben"), value: out(p).length ? rollCount(out(p).length) + " beim Drucker" : p.closed ? de(p.closed.slice(0, 10)) : "", href: "projekt/" + p.id });
+    return [open.length > 0 && group("", open.map(line)), done.length > 0 && group("Abgeschlossen", done.map(line))];
+  }
+  function pageProject(p) {
+    head(p.name, "projekte", "", "", "Projekte");
+    const taken = out(p), cards = D.cards();
+    return [p.lines.length ? h("div", { class: "list" }, p.lines.map((l) => {
+      const c = cards.find((x) => x.id === l.cardId);
+      if (!c) return row({ hex: "", name: l.label, state: "Nicht mehr da", tone: "deep" });
+      const [state, tone] = p.closed ? ["", ""] : ENOUGH[D.enough(c, Number(l.gramm))], levels = [...new Set(c.rolls.map((r) => D.LEVELS[D.level(r)]).filter(Boolean))];
+      return row({ hex: c.hex, name: c.name, sub: [c.color, l.gramm && l.gramm + " g"].filter(Boolean).join(" · "), value: c.rolls.length > 1 ? rollCount(c.rolls.length) : levels[0] ?? "", state, tone, href: "filament/" + enc(c.id) });
+    }), !p.closed && row({ name: "Farbe hinzufügen", link: true, onclick: () => go("projekt/" + p.id + "/bearbeiten") })) : note("Noch keine Farbe ausgewählt."),
+    !p.closed && (taken.length ? button("Rollen zurücklegen", () => go("projekt/" + p.id + "/zurueck")) : button("Rollen zum Drucker bringen", () => go("projekt/" + p.id + "/holen"))),
+    taken.length > 0 && note(rollCount(taken.length) + (taken.length === 1 ? " ist" : " sind") + " gerade herausgenommen."),
+    group("", !p.closed && row({ name: "Projekt bearbeiten", href: "projekt/" + p.id + "/bearbeiten" }),
+      row({ name: p.closed ? "Projekt wieder öffnen" : "Projekt abschließen", onclick: () => { if (!p.closed && out(p).length) return toast("Lege zuerst die Rollen zurück."); if (write([saveProject({ ...p, closed: p.closed ? undefined : new Date().toISOString() })])) p.closed ? render() || go("projekt/" + p.id) : go("projekte"); } }),
+      p.closed && row({ name: "Projekt löschen", danger: true, onclick: async () => { if (await ask("Projekt löschen?", "„" + p.name + "“ wird gelöscht. Deine Filamente bleiben.", [["ja", "Löschen", "danger"], ["", "Behalten"]]) && write([[D.PROJECTS, D.projects().filter((x) => x.id !== p.id)]])) go("projekte"); } }))];
+  }
+  function pageProjectEdit(p) {
+    head(p ? "Projekt bearbeiten" : "Neues Projekt", p ? "projekt/" + p.id : "projekte", "", "", "Abbrechen");
+    const lines = new Map((p?.lines ?? []).map((l) => [l.cardId, { ...l }])), cards = D.cards(), name = input({ value: p?.name ?? "", required: true, maxLength: 80, placeholder: "z. B. Stadtmodell" }), list = h("div", { class: "list" });
+    const find = h("input", { type: "search", class: "search", placeholder: "Farbe oder Filament suchen", "aria-label": "Filament suchen", oninput: draw });
+    function draw() {
+      const w = D.plain(find.value).split(/\s+/).filter(Boolean);
+      const show = cards.filter((c) => w.every((x) => D.plain(D.label(c) + " " + c.material).includes(x)));
+      list.replaceChildren(...show.map((c) => {
+        const l = lines.get(c.id), g = h("input", { type: "number", min: 0, step: 1, inputmode: "numeric", value: l?.gramm ?? "", placeholder: "g", "aria-label": "Gramm für " + D.label(c), hidden: !l, class: "gram", oninput: () => { if (lines.has(c.id)) lines.get(c.id).gramm = g.value; } });
+        const check = h("input", { type: "checkbox", checked: !!l, onchange: () => { check.checked ? lines.set(c.id, { cardId: c.id, label: D.label(c), gramm: g.value }) : lines.delete(c.id); g.hidden = !check.checked; } });
+        return h("div", { class: "row" }, h("label", { class: "row-pick" }, check, spool(c.hex), h("span", { class: "row-main" }, h("strong", {}, c.name), h("small", {}, [c.vendor, c.color].filter(Boolean).join(" · ")))), g);
+      }), ...(show.length ? [] : [h("p", { class: "row" }, "Nichts gefunden.")]));
+    }
+    draw();
+    return h("form", { onsubmit: (e) => {
+      e.preventDefault();
+      if (!name.value.trim()) return name.focus();
+      const next = { ...(p ?? { id: crypto.randomUUID() }), name: name.value.trim(), lines: [...lines.values()] };
+      if (write([saveProject(next)])) { toast("Projekt gespeichert."); go("projekt/" + next.id); }
+    } }, h("div", { class: "card" }, field("Name", name)), h("h2", {}, "Farben"), note("Die Gramm je Farbe stehen nach dem Slicen in Bambu Studio. Du kannst sie auch weglassen."), find, list, h("button", { class: "button sticky" }, "Speichern"));
+  }
+  function pageTake(p) {
+    head("Zum Drucker bringen", "projekt/" + p.id, "", "", p.name);
+    const all = D.allRolls(), mine = all.filter((x) => p.lines.some((l) => l.cardId === x.card.id) && !x.roll.projekt), picked = new Set();
+    // Angebrochene Rollen zuerst, und nur so viele, wie das Projekt voraussichtlich braucht.
+    for (const l of p.lines) {
+      const c = D.card(l.cardId); if (!c) continue;
+      const order = { fast: 0, angebrochen: 1, "": 2, voll: 3 }, rolls = mine.filter((x) => x.card.id === c.id).sort((a, b) => order[D.level(a.roll)] - order[D.level(b.roll)]), take = [];
+      for (const x of rolls) { take.push(x); picked.add(x.key); if (!(l.gramm > 0) || D.enough({ ...c, rolls: take.map((t) => t.roll) }, Number(l.gramm)) === "reicht") break; }
+    }
+    const guess = D.places().find((x) => /drucker/i.test(x.name))?.id ?? "", target = select(placeOptions("Ziel wählen"), guess), go2 = button("", run);
+    const paint = () => { go2.disabled = !picked.size || !target.value; go2.textContent = !picked.size ? "Rollen auswählen" : target.value ? rollCount(picked.size) + " herausnehmen" : "Ziel wählen"; };
+    target.onchange = paint; paint();
+    async function run() {
+      const to = target.value, list = mine.filter((x) => picked.has(x.key)), answer = await room(new Map([[to, list.filter((x) => x.roll.locationId !== to).length]]));
+      if (answer.startsWith("umlagern:")) return go("umlagern/" + enc(answer.slice(9)));
+      if (answer !== "ok") return target.focus();
+      if (!write(D.rollWrites(new Map(list.map((x) => [x.key, { locationId: to, heim: x.roll.locationId || undefined, projekt: p.id }]))))) return;
+      toast(rollCount(list.length) + (list.length === 1 ? " liegt" : " liegen") + " jetzt in „" + D.placeName(to) + "“."); go("projekt/" + p.id); remind([to]);
+    }
+    if (!mine.length) return note("Für dieses Projekt liegt keine Rolle im Bestand.");
+    return [h("div", { class: "list" }, mine.map((x) => checkRow({ ...x, card: { ...x.card, name: x.card.name, vendor: D.placeName(x.roll.locationId) } }, picked, paint))), h("div", { class: "card" }, field("Ziel", target, !D.places().some((x) => /drucker/i.test(x.name)) ? "Tipp: Lege unter „Einstellungen“ einen Lagerort „Drucker“ an." : "")), go2];
+  }
+  function pageReturn(p) {
+    head("Rollen zurücklegen", "projekt/" + p.id, "", "", p.name);
+    const list = out(p), pick = new Map(list.map((x) => [x.key, { rest: D.level(x.roll), to: D.places().some((q) => q.id === x.roll.heim) ? x.roll.heim : x.roll.locationId ?? "" }]));
+    if (!list.length) return note("Es sind keine Rollen herausgenommen.");
+    async function run() {
+      const add = new Map();
+      for (const x of list) { const q = pick.get(x.key); if (q.rest !== "leer" && q.to !== x.roll.locationId) add.set(q.to, (add.get(q.to) ?? 0) + 1); }
+      const answer = await room(add);
+      if (answer.startsWith("umlagern:")) return go("umlagern/" + enc(answer.slice(9)));
+      if (answer !== "ok") return;
+      const changes = new Map(list.map((x) => { const q = pick.get(x.key); return [x.key, q.rest === "leer" ? { archived: true, heim: undefined, projekt: undefined } : { rest: q.rest || undefined, locationId: q.to, heim: undefined, projekt: undefined }]; }));
+      if (!write(D.rollWrites(changes))) return;
+      toast("Rollen zurückgelegt."); go("projekt/" + p.id);
+      for (const id of new Set(list.filter((x) => pick.get(x.key).rest === "leer").map((x) => x.card.id))) {
+        const c = D.card(id);
+        if (c && !c.rolls.length && await ask("Nachkaufen?", "Von „" + D.label(c) + "“ ist keine Rolle mehr da.", [["ja", "Ja, nachkaufen", ""], ["", "Nein"]])) write([D.buyWrite(id, true)]);
+      }
+      render(); remind([...pick.values()].map((q) => q.to));
+    }
+    return [note("Wie viel ist noch auf den Rollen?"), list.map((x) => { const q = pick.get(x.key); return h("div", { class: "card" }, h("div", { class: "row-pick" }, spool(x.card.hex), h("span", { class: "row-main" }, h("strong", {}, x.card.name + " · " + x.card.color))), segment([["voll", "Voll"], ["angebrochen", "Angebr."], ["fast", "Fast leer"], ["leer", "Leer"]], q.rest, (v) => { q.rest = v; }, "Restmenge " + x.card.color), field("Lagerort", select(placeOptions(), q.to, (v) => { q.to = v; }))); }), button("Zurücklegen", run)];
+  }
+
+  /* ---------- Scannen und Drucken ---------- */
+  const core = window.FilamentLabel, bluetooth = navigator.bluetooth;
+  let camera = true;
+  function pageScan(wanted) {
+    head("Scannen und drucken", wanted ? "filament/" + enc(wanted) : "", "", "", wanted ? D.card(wanted)?.name ?? "Zurück" : "");
+    const all = D.cards(), canvas = h("canvas", { class: "label", role: "img", hidden: true }), status = h("p", { class: "note", role: "status" });
+    const copies = h("input", { type: "number", min: 1, max: 20, value: 1, inputmode: "numeric" }), canShare = phone && !!navigator.canShare?.({ files: [new File(["x"], "x.png", { type: "image/png" })] });
+    let ready = null, busy = false, turn = 0;
+    const labelOf = (c) => { const bits = c.fixed?.bits ?? ""; return { title: c.title, color: c.color, bits, short: bits ? "" : D.shortCode(c.id) }; };
+    const print = button("Etikett drucken", async () => {
+      if (!ready || busy) return;
+      const n = copies.value = core.number(copies.value);
+      if (!bluetooth) {
+        const page = new URL("../etikett.html", location.href); page.search = "?t=" + Date.now().toString(36) + "&e=" + core.pack(ready.label, n); page.hash = "";
+        status.textContent = "Bluefy öffnet sich mit deinem Etikett. Passiert nichts, lade Bluefy zuerst aus dem App Store.";
+        location.href = "bluefy://open?url=" + enc(page.href); return;
+      }
+      busy = true; print.disabled = true;
+      await core.print(ready, n, (m) => { status.textContent = m; });
+      busy = false; print.disabled = !ready;
+    });
+    const share = button(canShare ? "Als Bild teilen" : "Als Bild sichern", async () => {
+      if (!ready) return;
+      if (canShare) { try { await navigator.share({ files: [ready.file] }); } catch (e) { if (e.name !== "AbortError") status.textContent = "Teilen ging nicht. Versuche es noch einmal."; } return; }
+      const url = URL.createObjectURL(ready.file); h("a", { href: url, download: ready.file.name }).click(); setTimeout(() => URL.revokeObjectURL(url), 3e4); status.textContent = "Das Bild liegt in deinen Downloads.";
+    }, "soft");
+    const pick = select([["", all.length ? "Filament auswählen" : "Noch kein Filament angelegt"], ...all.map((c) => [c.id, D.label(c)])], wanted ?? "", draw), canPrint = bluetooth || phone;
+    async function draw() {
+      const me = ++turn, c = all.find((x) => x.id === pick.value);
+      ready = null; print.disabled = share.disabled = true; canvas.hidden = !c; status.textContent = "";
+      if (!c) return;
+      try { const made = await core.render(labelOf(c)); if (me !== turn) return; ready = made; core.show(canvas, made); print.disabled = busy; share.disabled = false; }
+      catch { if (me === turn) status.textContent = "Das Etikett konnte nicht erstellt werden. Lade die App neu."; }
+    }
+    draw(); if (bluetooth) core.remember(() => {});
+    const label = h("section", {}, h("h2", {}, "Etikett drucken"), h("div", { class: "card" }, field("Filament", pick), canvas, canPrint && field("Anzahl", copies), canPrint && print, share, status,
+      note(bluetooth ? "Schalte den Nelko P21 ein und beende die Nelko-App auf dem iPhone." : phone ? "Gedruckt wird über den Browser Bluefy. Beende vorher die Nelko-App." : "Safari darf nicht auf den Etikettendrucker zugreifen. Öffne die App dafür in Chrome.")));
+    const scan = (camera || phone) && h("section", {}, h("h2", {}, "Etikett scannen"), h("div", { class: "card" }, button("Kamera starten", openScanner), h("p", { id: "scan-note", class: "note", role: "status" }), h("label", { class: "button soft" }, "QR-Foto auswählen", h("input", { type: "file", accept: "image/*", hidden: true, onchange: (e) => scanPhoto(e.target.files[0]) }))));
+    return wanted ? label : [scan, label];
+  }
+  const scanner = document.getElementById("filament-scanner"), video = scanner.querySelector("video"), scanText = scanner.querySelector("p");
+  let scanRun = 0, stream = null;
+  function stopScanner(message) { scanRun++; stream?.getTracks().forEach((t) => t.stop()); stream = null; video.srcObject = null; scanner.hidden = true; const n = document.getElementById("scan-note"); if (n && message !== undefined) n.textContent = message; }
+  document.getElementById("scan-stop").onclick = () => stopScanner("");
+  const paper = document.createElement("canvas"), ink = paper.getContext("2d", { willReadFrequently: true });
+  function readCode(src, w, hh, max) {
+    const f = Math.min(1, max / Math.max(w, hh)); paper.width = Math.max(1, Math.round(w * f)); paper.height = Math.max(1, Math.round(hh * f));
+    ink.drawImage(src, 0, 0, paper.width, paper.height);
+    const d = ink.getImageData(0, 0, paper.width, paper.height); return window.jsQR(d.data, d.width, d.height)?.data;
+  }
+  function openCode(text) {
+    let u; try { u = new URL(text); } catch { return false; }
+    const path = u.pathname.replace(/index\.html$/, "").toLowerCase(), here = location.pathname.replace(/index\.html$/, "").toLowerCase();
+    if (!((u.origin === "https://coemerth.github.io" && path === "/filament-trockenbox/") || (u.origin === location.origin && path === here))) return false;
+    const id = D.fromCode(decodeURIComponent(u.hash.slice(1)));
+    if (!id) return false;
+    stopScanner(); go("filament/" + enc(id)); return true;
+  }
+  let reader; const loadReader = () => (reader ??= new Promise((ok, no) => { if (window.jsQR) return ok(); document.head.append(h("script", { src: "../filament-jsqr.js", onload: ok, onerror: no })); }).catch((e) => { reader = null; throw e; }));
+  async function openScanner() {
+    if (!navigator.mediaDevices?.getUserMedia) return stopScanner("Die Kamera ist hier nicht verfügbar. Wähle stattdessen ein QR-Foto.");
+    const me = ++scanRun; let since = 0, seen = false, tries = 0;
+    scanner.hidden = false; scanText.textContent = "Warte auf Kamerazugriff …";
+    // iOS meldet play() in Home-Bildschirm-Apps manchmal nie zurück. Darum zählt nur, ob Bilder ankommen.
+    const start = async () => {
+      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
+      if (me !== scanRun) return s.getTracks().forEach((t) => t.stop());
+      stream = s; video.srcObject = s; video.play()?.catch(() => {}); since = Date.now();
+    };
+    const fail = (e) => { if (me === scanRun) stopScanner((e?.name === "NotAllowedError" ? "Der Kamerazugriff ist nicht erlaubt. Prüfe die Freigabe in den iPhone-Einstellungen unter Safari." : "Die Kamera konnte nicht gestartet werden.") + " Du kannst auch ein QR-Foto auswählen."); };
+    const look = () => {
+      if (me !== scanRun) return;
+      if (video.videoWidth && video.readyState >= 2) {
+        if (!seen) { seen = true; scanText.textContent = "Halte den QR-Code vor die Kamera."; }
+        const code = window.jsQR && readCode(video, video.videoWidth, video.videoHeight, 850);
+        if (code && openCode(code)) return;
+        if (code) scanText.textContent = "Dieser Code gehört zu keinem Filament in deinem Bestand.";
+      } else if (!seen && since && Date.now() - since > 3000) {
+        if (tries++) return fail();
+        since = 0; stream?.getTracks().forEach((t) => t.stop()); video.srcObject = null; start().catch(fail);
+      }
+      setTimeout(look, 180);
+    };
+    try { await Promise.all([loadReader(), start()]); look(); } catch (e) { fail(e); }
+  }
+  async function scanPhoto(file) {
+    if (!file) return;
+    const n = document.getElementById("scan-note"), url = URL.createObjectURL(file); n.textContent = "Foto wird gelesen …";
+    try { const i = new Image(); i.src = url; await Promise.all([loadReader(), i.decode()]); const code = readCode(i, i.naturalWidth, i.naturalHeight, 1600); if (!code || !openCode(code)) n.textContent = code ? "Dieser Code gehört zu keinem Filament in deinem Bestand." : "Auf dem Foto wurde kein QR-Code erkannt."; }
+    catch { n.textContent = "Das Foto konnte nicht gelesen werden."; } finally { URL.revokeObjectURL(url); }
+  }
+
+  /* ---------- Einstellungen ---------- */
+  function pageSettings() {
+    head("Einstellungen");
+    const sync = document.getElementById("sync-state").textContent;
+    return [D.probe && group("Testversion", row({ name: "Kopie deines Bestands laden", sub: "Dein echter Bestand bleibt unberührt", href: "einstellungen/kopie" })),
+      group("Einrichten", row({ name: "Lagerorte", value: String(D.places().length || ""), href: "einstellungen/lagerorte" }), row({ name: "Drucker und Düsen", value: D.printers().map((p) => p.name.replace(/^Bambu Lab /, "")).join(", "), href: "einstellungen/drucker" })),
+      group("Daten", row({ name: "Aus Bambu Studio übernehmen", sub: phone ? "Geht am Mac" : "", href: "einstellungen/import" }), row({ name: "Datensicherung", href: "einstellungen/sicherung" }),
+        !D.probe && h("button", { type: "button", class: "row row-go", "data-sync-open": true }, h("span", { class: "row-main" }, h("strong", {}, "Geräteabgleich"), h("small", { "data-sync-status": true }, sync)))),
+      h("p", { class: "note center" }, "Fassung " + document.querySelector('meta[name="app-version"]').content + (D.probe ? " (Testversion)" : ""), h("br"), h("a", { href: "../datenschutz.html" }, "Datenschutz"), " · ", h("a", { href: "../drittanbieter.html" }, "Software-Lizenzen"))];
+  }
+  function pagePlacesEdit() {
+    head("Lagerorte", "einstellungen", "", "", "Einstellungen");
+    const list = D.places(), rolls = D.allRolls();
+    const form = (p) => {
+      const name = input({ value: p?.name ?? "", required: true, maxLength: 60, placeholder: "z. B. Wohnzimmerschrank" }), n = h("input", { type: "number", min: 1, max: 999, step: 1, inputmode: "numeric", value: p?.platz ?? "", placeholder: "keine Grenze" }), count = p ? rolls.filter((x) => x.roll.locationId === p.id).length : 0;
+      return h("form", { class: "card", onsubmit: (e) => {
+        e.preventDefault();
+        const t = name.value.trim(); if (!t) return name.focus();
+        if (list.some((x) => x.id !== p?.id && D.plain(x.name) === D.plain(t))) return toast("Diesen Lagerort gibt es schon.");
+        const next = { ...(p ?? { id: crypto.randomUUID() }), name: t, platz: n.value };
+        if (write([[D.PLACES, p ? list.map((x) => (x.id === p.id ? next : x)) : [...list, next]]])) { toast("„" + t + "“ gespeichert."); render(); remind([next.id]); }
+      } }, h("div", { class: "pair pair-wide" }, field("Name", name), field("Platz für Rollen", n)), h("div", { class: "actions" }, h("button", { class: "button" + (p ? " soft" : "") }, p ? "Speichern" : "Lagerort anlegen"),
+        p && button("Entfernen", async () => {
+          if (count) return toast("Lagere zuerst die " + rollCount(count) + " um.");
+          if (await ask("„" + p.name + "“ entfernen?", "Der Lagerort ist leer.", [["ja", "Entfernen", "danger"], ["", "Behalten"]]) && write([[D.PLACES, list.filter((x) => x.id !== p.id)]])) render();
+        }, "plain danger-text")));
+    };
+    return [note("Ein Platz ist ein Behältnis mit einer Rolle. Ohne Zahl gibt es keine Grenze."), list.map(form), h("h2", {}, "Neuer Lagerort"), form(null)];
+  }
+  function pagePrinters() {
+    head("Drucker und Düsen", "einstellungen", "", "", "Einstellungen");
+    const all = D.printers(true), name = input({ required: true, maxLength: 80, placeholder: "z. B. Bambu Lab A1" }), dia = select(["0,2", "0,4", "0,6", "0,8"].map((x) => [x, x + " mm"]), "0,4");
+    const sizes = ["0,2", "0,4", "0,6", "0,8"];
+    return [all.filter((p) => !p.archived).map((p) => {
+      const list = D.rawNozzles(p, true), shown = list.filter((n) => !n.hidden), m = D.meta(p.id);
+      const addSize = select([["", "Düse hinzufügen"], ...sizes.map((x) => [x, x + " mm"])], "", (v) => {
+        if (!v) return;
+        const hidden = list.find((n) => n.hidden && (n.diameter || "0,4") === v);
+        if (write([D.metaWrite(p.id, hidden ? { hiddenNozzles: (m.hiddenNozzles ?? []).filter((x) => x !== hidden.id) } : { extraPositions: [...(m.extraPositions ?? []), v] })])) render();
+      });
+      return h("section", {}, h("h2", {}, p.name), h("div", { class: "list" }, D.nozzles(p).map((n) => h("div", { class: "row" }, h("span", { class: "row-main" }, h("strong", {}, D.nozzleText(p, n))), D.nozzles(p).length > 1 && shown.length > 1 && button("Ausblenden", () => { if (write([D.metaWrite(p.id, { hiddenNozzles: [...new Set([...(m.hiddenNozzles ?? []), n.id])] })])) render(); }, "plain"))),
+        h("div", { class: "row" }, addSize), row({ name: "Umbenennen", link: true, onclick: async () => { const i = input({ value: p.name, maxLength: 80 }); if (await ask("Drucker umbenennen", [field("Name", i)], [["ja", "Speichern", ""], ["", "Abbrechen"]]) && i.value.trim() && write([D.metaWrite(p.id, { name: i.value.trim() })])) render(); } }),
+        row({ name: "Drucker entfernen", danger: true, onclick: async () => { if (await ask(p.name + " entfernen?", "Die Druckwerte bleiben gespeichert. Du kannst den Drucker später zurückholen.", [["ja", "Entfernen", "danger"], ["", "Behalten"]]) && write([D.metaWrite(p.id, { archived: true })])) render(); } })));
+    }), all.some((p) => p.archived) && group("Entfernt", all.filter((p) => p.archived).map((p) => row({ name: p.name + " zurückholen", link: true, onclick: () => { if (write([D.metaWrite(p.id, { archived: false })])) render(); } }))),
+    h("form", { onsubmit: (e) => { e.preventDefault(); if (name.value.trim() && write([[D.PRINTERS, [...D.ownPrinters(), { id: crypto.randomUUID(), name: name.value.trim(), diameters: [dia.value] }]]])) { toast("Drucker angelegt."); render(); } } }, h("h2", {}, "Neuer Drucker"), h("div", { class: "card" }, field("Name", name), field("Düse", dia), h("button", { class: "button" }, "Drucker anlegen")))];
+  }
+  function pageBackup() {
+    head("Datensicherung", "einstellungen", "", "", "Einstellungen");
+    const last = D.text("filament-letzte-sicherung"), status = h("p", { class: "note", role: "status" });
+    const undo = localStorage.getItem(D.P + "vorher");
+    async function load(file) {
+      if (!file) return;
+      try {
+        let b; try { b = JSON.parse(await file.text()); } catch { throw Error("Diese Datei ist keine Sicherung."); }
+        if (b?.format === "filament-encrypted") {
+          const pass = h("input", { type: "password", autocomplete: "off" });
+          if (!await ask("Sicherung ist geschützt", [field("Passwort der Sicherung", pass)], [["ja", "Öffnen", ""], ["", "Abbrechen"]])) return;
+          b = await window.FilamentPrivacy.decryptBackup(b, pass.value);
+        }
+        const records = D.checkBackup(b), n = Object.keys(records).filter((k) => k.startsWith(D.STOCK)).length;
+        const a = await ask("Sicherung einspielen?", "Stand vom " + new Date(b.createdAt).toLocaleString("de-DE") + " mit " + n + " Filamenten. Dein jetziger Bestand wird " + (D.probe ? "in der Testversion" : "auf allen Geräten") + " ersetzt. Der Stand davor bleibt auf diesem Gerät aufgehoben.", [["ja", "Einspielen", "danger"], ["", "Abbrechen"]], true);
+        if (!a) return;
+        if (!D.restore(records)) return failed();
+        toast("Sicherung eingespielt."); go("bestand");
+      } catch (e) { status.textContent = e.message; }
+    }
+    return [note(last ? "Letzte Sicherung: " + new Date(last).toLocaleString("de-DE") : "Auf diesem Gerät wurde noch keine Sicherung erstellt."),
+      button("Sicherung erstellen", () => { window.FilamentPrivacy.download(window.FilamentPrivacy.snapshot(D.all()), "Filament-Bestand-Sicherung " + D.today() + ".json"); D.save([["filament-letzte-sicherung", new Date().toISOString()]]); status.textContent = "Die Sicherung liegt in deinen Downloads."; }),
+      h("label", { class: "button soft" }, "Sicherung einspielen", h("input", { type: "file", accept: ".json,application/json", hidden: true, onchange: (e) => { load(e.target.files[0]); e.target.value = ""; } })), status,
+      undo && h("div", { class: "list space" }, row({ name: "Stand vor dem letzten Einspielen zurückholen", link: true, onclick: async () => { if (await ask("Stand zurückholen?", "Der Bestand von vor dem Einspielen kommt zurück.", [["ja", "Zurückholen", ""], ["", "Abbrechen"]]) && D.restore(D.checkBackup(JSON.parse(undo)))) go("bestand"); } }))];
+  }
+
+  /* ---------- Übernahme aus Bambu Studio ---------- */
+  const B = window.Bambu, NEW = "neu";
+  let profs = [], pick = {}, printerPick = {};
+  let plate = localStorage.getItem("studio-platte") in D.PLATES ? localStorage.getItem("studio-platte") : "textured";
+  function pageImport() {
+    head("Aus Bambu Studio", "einstellungen", "", "", "Einstellungen");
+    if (phone) return note("Bambu Studio läuft auf dem Mac. Öffne die Bibliothek dort und starte die Übernahme unter „Einstellungen“. Danach erscheinen die Werte über den Abgleich von selbst auf diesem iPhone.");
+    const path = "~/Library/Application Support/BambuStudio/user", status = h("p", { class: "note", role: "status" });
+    const read = async (files) => {
+      const json = [...files].filter((f) => /\.json$/i.test(f.name) && (!f.webkitRelativePath || /(^|\/)filament\//.test(f.webkitRelativePath)));
+      status.textContent = "Profile werden gelesen …";
+      profs = (await Promise.all(json.map(async (f) => B.parse(await f.text(), f.lastModified)))).filter(Boolean);
+      if (!profs.length) { status.textContent = "Hier liegen keine eigenen Filamentprofile. Wähle den Ordner „user“ von Bambu Studio."; return; }
+      const all = D.cards(); pick = {}; printerPick = {};
+      for (const p of profs) {
+        pick[p.base] ??= (() => { const m = B.match(p, all); return { ...m, to: m.id || (m.kind === "neu" ? NEW : ""), draft: B.suggest(p) }; })();
+        const hit = D.printers(true).filter((x) => B.printerKey(x.name) === B.printerKey(p.printer)).sort((a, b) => a.archived - b.archived)[0];
+        printerPick[p.printer] ??= !hit ? NEW : hit.archived ? "" : hit.id;
+      }
+      render();
+    };
+    const files = (dir) => h("input", { type: "file", multiple: true, hidden: true, ...(dir ? { webkitdirectory: true } : { accept: ".json" }), onchange: (e) => read(e.target.files) });
+    return [h("div", { class: "card" }, h("ol", {}, h("li", {}, "Pfad kopieren: ", h("code", {}, path), " ", button("Kopieren", async () => { try { await navigator.clipboard.writeText(path); toast("Pfad kopiert."); } catch { toast("Kopieren ging nicht. Markiere den Pfad von Hand."); } }, "plain")), h("li", {}, "Auf „Ordner auswählen“ klicken, dort ⇧⌘G drücken, den Pfad einfügen und bestätigen.")),
+      h("label", { class: "button" }, "Ordner auswählen", files(true)), h("label", { class: "button soft" }, "Einzelne Dateien", files(false)), note("Die Dateien bleiben auf deinem Mac. Den K-Wert schreibst du in Bambu Studio in die Notizen, zum Beispiel K=0.021, dann kommt er mit."), status), profs.length > 0 && importList()];
+  }
+  const RANK = { fragen: 0, neu: 1, sicher: 2, bekannt: 3 };
+  function importTargets() {
+    const res = new Map();
+    for (const p of [...profs].sort((a, b) => a.time - b.time)) {
+      const to = pick[p.base].to, pid = printerPick[p.printer];
+      if (!to || !pid) continue;
+      const printer = pid === NEW ? { id: NEW + p.printer, name: p.printer, fresh: true } : D.printers().find((x) => x.id === pid);
+      if (!printer) continue;
+      for (const n of printer.fresh ? [{ id: "0", position: 0, diameter: "0,4" }] : D.nozzles(printer)) {
+        if (Number(String(n.diameter || "0,4").replace(",", ".")) !== p.diameter) continue;
+        const card = to === NEW ? NEW + p.base : to, old = printer.fresh || to === NEW ? {} : D.profile(to, printer.id, n.id), next = B.values(p, n.position, plate, old);
+        res.set([card, printer.id, n.id].join("|"), { base: p.base, card, printer, nozzle: n, old, next, changes: Object.keys(next).filter((k) => next[k] !== old[k]) });
+      }
+    }
+    return [...res.values()];
+  }
+  function importList() {
+    const all = D.cards(), targets = importTargets(), bases = Object.keys(pick).sort((a, b) => RANK[pick[a].kind] - RANK[pick[b].kind] || a.localeCompare(b, "de"));
+    const box = h("div");
+    const items = bases.map((base) => {
+      const q = pick[base], c = all.find((x) => x.id === q.to), hits = targets.filter((t) => t.base === base), d = q.draft;
+      const near = q.near.map((id) => all.find((x) => x.id === id)).filter(Boolean);
+      const text = q.kind === "fragen" && !q.to ? (near.length === 1 ? "Gehört dieses Profil zu „" + D.label(near[0]) + "“?" : "Zu welchem Filament gehört dieses Profil?") : c ? "Gehört zu „" + D.label(c) + "“" : q.to === NEW ? "Wird als neues Filament angelegt" : "Wird nicht übernommen";
+      const opts = [["", q.kind === "fragen" ? "Bitte wählen" : "Nicht übernehmen"], ...near.map((x) => [x.id, D.label(x)]), ...all.filter((x) => !near.includes(x)).map((x) => [x.id, D.label(x)]), [NEW, "Neues Filament anlegen"]];
+      return h("div", { class: "card" }, h("h3", {}, base), h("p", { class: q.kind === "fragen" && !q.to ? "warn" : "" }, text),
+        q.kind === "fragen" && !q.to && near.length === 1 && button("Ja, verknüpfen", () => { q.to = near[0].id; render(); }),
+        field("Filament", select(opts, q.to, (v) => { q.to = v; render(); })),
+        q.to === NEW && h("div", { class: "pair" }, field("Name", input({ value: d.name, maxLength: 100, oninput: (e) => { d.name = e.target.value; } })), field("Farbe", input({ value: d.color, maxLength: 60, placeholder: "z. B. Gelb", oninput: (e) => { d.color = e.target.value; } })),
+          field("Rollen im Bestand", h("input", { type: "number", min: 0, max: 20, value: d.rolls, oninput: (e) => { d.rolls = Math.min(20, Math.max(0, Math.floor(Number(e.target.value)) || 0)); } })), field("Lagerort", select(placeOptions(), d.place, (v) => { d.place = v; }))),
+        hits.map((t) => h("p", { class: "note" }, h("b", {}, t.printer.name + " · " + (t.printer.fresh ? "0,4 mm" : D.nozzleText(t.printer, t.nozzle)) + ": "), !t.changes.length ? "Schon aktuell" : VALUE_ROWS.filter(([k]) => t.changes.includes(k)).map(([k, l, u]) => l + " " + (t.old[k] ? t.old[k] + " → " : "") + t.next[k] + (u ? " " + u : "")).join(" · ") || "Betttemperaturen der Platten")));
+    });
+    const waiting = bases.filter((b) => pick[b].kind === "fragen" && !pick[b].to).length;
+    const heads = h("div", { class: "card" }, Object.keys(printerPick).map((n) => field("Drucker „" + n + "“", select([["", "Nicht übernehmen"], ...D.printers().map((p) => [p.id, p.name]), [NEW, "Neu anlegen"]], printerPick[n], (v) => { printerPick[n] = v; render(); }))),
+      field("Druckplatte, falls noch keine gewählt ist", select(Object.entries(D.PLATES), plate, (v) => { plate = v; localStorage.setItem("studio-platte", v); render(); })));
+    box.append(h("h2", {}, profs.length + " Profile gefunden"), heads, ...items, button("Übernehmen", () => saveImport(targets)), waiting ? note(waiting + (waiting === 1 ? " Profil wartet" : " Profile warten") + " noch auf deine Auswahl und bleibt sonst weg.") : "");
+    return box;
+  }
+  async function saveImport(targets) {
+    const list = [], ids = {}, made = {}, recs = D.records(), before = JSON.stringify(recs), links = D.links(), printers = D.ownPrinters(), add = new Map(), stock = new Map();
+    for (const [base, q] of Object.entries(pick)) {
+      if (!q.to) continue;
+      const p = profs.find((x) => x.base === base); let id = q.to;
+      if (id === NEW) {
+        const name = q.draft.name.trim(), color = q.draft.color.trim();
+        if (!name || !color) return toast("Bei „" + base + "“ fehlt noch Name oder Farbe.");
+        const mat = B.typeOf(p), key = D.plain([name, color, mat].join("|")), twin = D.sameCard(name, color, mat);
+        id = twin?.id ?? made[key];
+        if (!id) {
+          const rec = { id: crypto.randomUUID(), material: name, farbe: color, materialart: mat, hersteller: p.vendor, farbton: q.draft.farbton };
+          recs.push(rec); id = made[key] = D.cardOf(rec);
+          const n = q.draft.rolls; stock.set(id, Array.from({ length: n }, () => D.newRoll(q.draft.place)));
+          if (n) add.set(q.draft.place, (add.get(q.draft.place) ?? 0) + n);
+        }
+        made[NEW + base] = id;
+      }
+      const own = recs.find((r) => D.cardOf(r) === id);
+      if (own && p.fid && !own.bambuId) own.bambuId = p.fid;
+      links[base] = id; if (p.fid) links["id:" + p.fid] = id;
+    }
+    if (!Object.values(pick).some((q) => q.to)) return toast("Es ist nichts ausgewählt.");
+    const answer = await room(add);
+    if (answer.startsWith("umlagern:")) return go("umlagern/" + enc(answer.slice(9)));
+    if (answer !== "ok") return;
+    for (const t of targets) if (t.printer.fresh && !ids[t.printer.id]) { ids[t.printer.id] = crypto.randomUUID(); printers.push({ id: ids[t.printer.id], name: t.printer.name, diameters: ["0,4"] }); }
+    if (Object.keys(ids).length) list.push([D.PRINTERS, printers]);
+    if (JSON.stringify(recs) !== before) list.push([D.ROLLS, recs]);
+    for (const [id, rolls] of stock) list.push([D.STOCK + id, rolls]);
+    for (const t of targets) if (t.changes.length) list.push([D.profileKey(made[t.card] ?? t.card, ids[t.printer.id] ?? t.printer.id, t.nozzle.id), { ...t.old, ...t.next }]);
+    list.push([D.LINKS, links]);
+    if (!write(list)) return;
+    const n = Object.values(pick).filter((q) => q.to).length; profs = []; pick = {};
+    toast(n + (n === 1 ? " Profil" : " Profile") + " übernommen."); go("bestand"); remind(add.keys());
+  }
+
+  /* ---------- Seiten ---------- */
+  function head(text, to = null, add = "", addLabel = "", backText = "Zurück") {
+    title.textContent = text; title.hidden = !text; document.title = (text || "Filament") + " · Filamentbibliothek";
+    back.hidden = !to; if (to) { back.href = "#" + to; back.querySelector("span").textContent = backText; }
+    plus.hidden = !add; if (add) { plus.href = "#" + add; plus.setAttribute("aria-label", addLabel); }
+  }
+  const TABS = { bestand: 0, filament: 0, anlegen: 0, umlagern: 0, projekte: 1, projekt: 1, scan: 2, etikett: 2, trocknung: 3, einstellungen: 4 };
+  function page() {
+    const r = location.hash.slice(1).split("/").map((s) => { try { return decodeURIComponent(s); } catch { return s; } });
+    const missing = () => { head("Nicht gefunden", "bestand", "", "", "Bestand"); return note("Diesen Eintrag gibt es nicht mehr."); };
+    switch (r[0]) {
+      case "": case "bestand": return r[1] === "lagerort" ? pagePlaces() : pageStock();
+      case "umlagern": return pageMove(r[1] ?? "");
+      case "anlegen": return r[1] && !D.card(r[1]) ? missing() : pageCreate(r[1]);
+      case "filament": {
+        const c = D.card(r[1]) ?? D.card(D.fromCode(r[1])); if (!c) return missing();
+        if (r[2] === "rolle") { const x = c.rolls.find((q) => q.id === r[3]); return x ? pageRoll(c, x) : pageCard(c); }
+        return { druckwerte: () => pageValues(c, r[3] === "aendern"), hersteller: () => pageMaker(c), bearbeiten: () => pageEdit(c) }[r[2]]?.() ?? pageCard(c);
+      }
+      case "projekte": return pageProjects();
+      case "projekt": {
+        if (r[1] === "neu") return pageProjectEdit();
+        const p = D.projects().find((x) => x.id === r[1]); if (!p) return missing();
+        return { bearbeiten: pageProjectEdit, holen: pageTake, zurueck: pageReturn }[r[2]]?.(p) ?? pageProject(p);
+      }
+      case "scan": return pageScan();
+      case "etikett": return pageScan(D.card(r[1])?.id);
+      case "trocknung": return pageDry();
+      case "einstellungen": return { lagerorte: pagePlacesEdit, drucker: pagePrinters, sicherung: pageBackup, import: pageImport, kopie: () => window.Probe?.page({ h, head, note, button, field, group, row, toast, go, ask, D }) ?? missing() }[r[1]]?.() ?? pageSettings();
+      default: { // Adresse von einem gedruckten Etikett
+        const id = D.fromCode(r[0]);
+        if (id) { history.replaceState(null, "", "#filament/" + enc(id)); return page(); }
+        head("Unbekanntes Etikett", "bestand", "", "", "Bestand");
+        return note("Zu diesem Etikett gibt es kein Filament in deinem Bestand. Liegt es auf dem anderen Gerät, warte kurz auf den Abgleich.");
+      }
+    }
+  }
+  function render() {
+    if (!scanner.hidden) stopScanner();
+    const nodes = [page()].flat(3).filter(Boolean);
+    view.replaceChildren(...nodes);
+    const tab = TABS[location.hash.slice(1).split("/")[0]] ?? 0;
+    document.querySelectorAll("#tabbar a").forEach((a, i) => (i === tab ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
+    document.body.dataset.page = location.hash.slice(1).split("/")[0];
+    document.getElementById("damaged").hidden = !D.broken();
+  }
+  let lastHash = location.hash;
+  window.addEventListener("hashchange", () => { document.querySelectorAll("dialog.sheet[open]").forEach((d) => { d.close(); d.remove(); }); if (location.hash.slice(1, 8) !== "anlegen" && location.hash.slice(1, 9) !== "umlagern") draft = null; render(); if (lastHash !== location.hash) window.scrollTo(0, 0); lastHash = location.hash; });
+  window.addEventListener("storage", (e) => { if (e.key?.startsWith(D.P + "filament-") && !view.querySelector("form")) render(); });
+  navigator.mediaDevices?.enumerateDevices?.().then((l) => { camera = l.some((d) => d.kind === "videoinput"); if (location.hash === "#scan") render(); }).catch(() => {});
+  render();
+})();
