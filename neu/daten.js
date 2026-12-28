@@ -158,7 +158,10 @@ window.Daten = (() => {
   // Freie Plätze: null heißt, es wurde keine Zahl angegeben. Negativ heißt überfüllt.
   function free(id, rolls = allRolls()) {
     const n = parseInt(places().find((p) => p.id === id)?.platz, 10);
-    return Number.isInteger(n) ? n - rolls.filter((x) => x.roll.locationId === id).length : null;
+    if (!Number.isInteger(n)) return null;
+    // Reserviert ist der Platz einer Rolle, die gerade im Drucker oder in einem Projekt ist.
+    const { size, at, back } = slots(id, rolls);
+    return n - rolls.filter((x) => x.roll.locationId === id).length - [...back.keys()].filter((k) => k <= size && !at.has(k)).length;
   }
   // Nummerierte Plätze: 1 bis zur Zahl, die beim Lagerort steht. Ohne Zahl gibt es keine Nummern.
   // Kürzel des Lagerorts mit laufender Nummer, zum Beispiel S01. Ohne Kürzel gibt es nur die Nummer.
@@ -176,7 +179,7 @@ window.Daten = (() => {
     const size = slotCount(id), at = new Map(), rest = [], back = new Map();
     for (const x of rolls) {
       if (x.roll.locationId === id) { const n = x.roll.fach; if (Number.isInteger(n) && n >= 1 && n <= size && !at.has(n)) at.set(n, x); else rest.push(x); }
-      else if (x.roll.heim === id && x.roll.heimfach) back.set(x.roll.heimfach, x);
+      else if (x.roll.heim === id && x.roll.heimfach) back.set(Number(x.roll.heimfach), x);
     }
     return { size, at, rest, back };
   }

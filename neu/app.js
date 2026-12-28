@@ -217,11 +217,11 @@
     const lost = rolls.filter((x) => x.roll.locationId && !known.some((p) => p.id === x.roll.locationId));
     for (const x of lost) x.roll.locationId = "";
     const block = (id, name) => {
-      const here = rolls.filter((x) => (x.roll.locationId || "") === id), left = id ? D.free(id, rolls) : null, grid = D.slotCount(id) ? D.slots(id, rolls) : null, away = id ? rolls.filter((x) => x.roll.heim === id).length : 0;
+      const here = rolls.filter((x) => (x.roll.locationId || "") === id), left = id ? D.free(id, rolls) : null, grid = D.slotCount(id) ? D.slots(id, rolls) : null, away = id ? rolls.filter((x) => x.roll.heim === id && x.roll.heimfach && x.roll.locationId !== id).length : 0;
       if (!id && !here.length) return;
       const tile = (n, x) => h(board ? "button" : "a", { class: "slot", "data-key": x.key, "data-nr": n || null, draggable: "false", ...(board ? { type: "button" } : { href: "#" + rollHref(x.card, x.roll) }), "aria-label": (n ? "Platz " + n + ": " : "Ohne Nummer: ") + D.label(x.card) }, h("b", {}, n ? D.slotCode(id, n) || n : "–"), spool(x.card.hex, D.level(x.roll)), h("strong", {}, x.card.color), h("small", {}, x.card.name));
-      const empty = (n, back) => h(board ? "button" : "div", { class: "slot slot-empty", "data-nr": n, ...(board ? { type: "button", "aria-label": "Platz " + n + ", frei" } : {}) }, h("b", {}, D.slotCode(id, n) || n), spool(""), h("small", {}, back ? back.card.color + " im Projekt" : "frei"));
-      const top = [h("span", { class: "row-main" }, h("strong", {}, name), left < 0 ? h("small", {}, "Überfüllt, bitte umlagern") : away > 0 && h("small", {}, away === 1 ? "1 Rolle kommt aus einem Projekt zurück" : away + " Rollen kommen aus Projekten zurück")), h("span", { class: "row-side place-free" }, D.freeText(left))];
+      const empty = (n, back) => h(board ? "button" : "div", { class: "slot slot-empty" + (back ? " slot-away" : ""), "data-nr": n, ...(board ? { type: "button", "aria-label": "Platz " + n + (back ? ", reserviert" : ", frei") } : {}) }, h("b", {}, D.slotCode(id, n) || n), back ? spool(back.card.hex, D.level(back.roll)) : spool(""), h("small", {}, back ? back.card.color + (back.roll.projekt ? " im Projekt" : " im Drucker") : "frei"));
+      const top = [h("span", { class: "row-main" }, h("strong", {}, name), left < 0 ? h("small", {}, "Überfüllt, bitte umlagern") : away > 0 && h("small", {}, away === 1 ? "1 Platz ist reserviert" : away + " Plätze sind reserviert")), h("span", { class: "row-side place-free" }, D.freeText(left))];
       const loose = grid ? grid.rest : here;
       blocks.push(h("div", { class: "list place" + (left < 0 ? " place-over" : ""), "data-place": id, style: "--n:" + Math.max(3, (grid?.size ?? 0) + (board ? loose.length : 0)) }, here.length && !board ? h("a", { class: "row row-go place-head", draggable: "false", href: "#umlagern/" + enc(id || "ohne"), "aria-label": name + ", Rollen umlagern" }, top) : h("div", { class: "row place-head" }, top),
         (grid || board) && h("div", { class: "shelf" }, grid && Array.from({ length: grid.size }, (_, i) => grid.at.has(i + 1) ? tile(i + 1, grid.at.get(i + 1)) : empty(i + 1, grid.back.get(i + 1))), board && loose.map((x) => tile(0, x))),
@@ -238,18 +238,49 @@
     dragging(root, board);
     return root;
   }
+  /* Im Drucker behält eine Rolle ihren Platz im Lagerort (heim, heimfach). So stimmt das Etikett auf der Dose immer. */
+  const isPrinter = (id) => !!D.places().find((p) => p.id === id)?.drucker;
+  const home = (r) => (r.heimfach && D.places().some((p) => p.id === r.heim) ? { id: r.heim, nr: Number(r.heimfach) } : null);
+  const goesHome = (r, to) => { const at = home(r); return at?.id === to && !D.slots(to).at.has(at.nr); };
+  const newcomers = (list, to) => list.filter((x) => x.roll.locationId !== to && !goesHome(x.roll, to)).length;
+  function relocate(x, to, nr) {
+    const r = x.roll, now = D.slotMap().get(x.key), at = home(r) ?? (now && !isPrinter(r.locationId) ? { id: r.locationId, nr: now } : null);
+    if (isPrinter(to)) return { locationId: to, ...(nr ? { fach: nr } : {}), heim: at?.id, heimfach: at?.nr };
+    return { locationId: to, ...(nr || at?.id === to ? { fach: nr || at.nr } : {}), heim: undefined, heimfach: undefined, projekt: undefined };
+  }
+  // Ein reservierter Platz wird nur nach Rückfrage vergeben. Ergebnis: Rolle, die ihn verliert, null oder false.
+  async function claim(id, nr, key) {
+    const { at, back } = D.slots(id), x = back.get(nr);
+    if (!x || x.key === key || at.has(nr)) return null;
+    const where = x.roll.projekt ? "in einem Projekt" : "im Drucker";
+    return await ask((D.slotCode(id, nr) || "Platz " + nr) + " ist reserviert", "Der Platz gehört zu „" + D.label(x.card) + "“, die Rolle ist gerade " + where + ".", [["", "Anderen Platz wählen"], ["ja", "Trotzdem hier hinlegen", "plain deep"]]) ? x : false;
+  }
+  const KEEP = ["locationId", "fach", "heim", "heimfach", "projekt"];
+  const undoMoves = (rolls, keys) => () => { if (write(D.rollWrites(new Map(rolls.filter((r) => keys.includes(r.key)).map((r) => [r.key, Object.fromEntries(KEEP.map((k) => [k, r.roll[k]]))]))))) render(); };
   // Legt eine Rolle auf einen Platz. Ist er belegt, tauschen die beiden Rollen.
   async function drop(key, id, nr) {
     const rolls = D.allRolls(), x = rolls.find((r) => r.key === key), from = x?.roll.locationId ?? "", was = D.slotMap(rolls).get(key);
     if (!x || (from === id && (!nr || nr === was))) return;
-    const other = nr ? D.slots(id, rolls).at.get(nr) : null, clear = { heim: undefined, heimfach: undefined, projekt: undefined };
-    if (!nr) { const a = await room(new Map([[id, 1]])); if (a.startsWith("umlagern:")) return go("umlagern/" + enc(a.slice(9))); if (a !== "ok") return; }
-    const todo = new Map([[key, { locationId: id, ...(nr ? { fach: nr } : {}), ...clear }]]);
-    if (other) todo.set(other.key, { locationId: from, ...(was ? { fach: was } : {}), ...clear });
+    const other = nr ? D.slots(id, rolls).at.get(nr) : null, lost = nr ? await claim(id, nr, key) : null;
+    if (lost === false) return;
+    if (!nr && newcomers([x], id)) { const a = await room(new Map([[id, 1]])); if (a.startsWith("umlagern:")) return go("umlagern/" + enc(a.slice(9))); if (a !== "ok") return; }
+    const todo = new Map([[key, relocate(x, id, nr)]]);
+    if (lost) todo.set(lost.key, { heimfach: undefined });
+    let sent = "";
+    if (other && isPrinter(id) && !isPrinter(from)) {
+      // Im Drucker abgelöst: Die andere Rolle geht auf ihren eigenen Platz, sonst auf den nächsten freien.
+      const at = home(other.roll), to = at?.id ?? from;
+      if (!at && newcomers([other], to)) { const a = await room(new Map([[to, 1]])); if (a.startsWith("umlagern:")) return go("umlagern/" + enc(a.slice(9))); if (a !== "ok") return; }
+      todo.set(other.key, relocate(other, to)); sent = to;
+    } else if (other) {
+      todo.set(other.key, relocate(other, from, was));
+      // Aus dem Drucker auf einen belegten Platz: Die Rollen tauschen auch ihre festen Plätze.
+      if (isPrinter(from) && !isPrinter(id)) { const at = home(x.roll); Object.assign(todo.get(other.key), { heim: at?.id, heimfach: at?.nr }); }
+    }
     if (!write(D.rollWrites(todo))) return;
-    const undo = () => { if (write(D.rollWrites(new Map([x, other].filter(Boolean).map((r) => [r.key, Object.fromEntries(["locationId", "fach", "heim", "heimfach", "projekt"].map((k) => [k, r.roll[k]]))]))))) render(); };
-    toast(other ? x.card.color + " und " + other.card.color + " getauscht." : x.card.name + " " + x.card.color + ": " + spot({ locationId: id }, key), undo);
-    render(); remind([from, id]);
+    const undo = undoMoves(rolls, [...todo.keys()]);
+    toast(sent ? x.card.color + ": " + spot({ locationId: id }, key) + ". " + other.card.color + ": " + spot({ locationId: sent }, other.key) : other ? x.card.color + " und " + other.card.color + " getauscht." : x.card.name + " " + x.card.color + ": " + spot({ locationId: id }, key), undo);
+    render(); remind([from, id, sent].filter(Boolean));
   }
   // Ziehen mit der Maus, in der großen Ansicht auch mit dem Finger. Dort geht auch: Rolle antippen, dann Ziel antippen.
   function dragging(root, board) {
@@ -318,11 +349,11 @@
     const paint = () => { go2.disabled = !picked.size || !target.value; go2.textContent = picked.size ? rollCount(picked.size) + " umlagern" : "Rollen auswählen"; };
     target.onchange = paint; paint();
     async function run() {
-      const to = target.value, answer = await room(new Map([[to, picked.size]]));
+      const to = target.value, answer = await room(new Map([[to, newcomers(here.filter((x) => picked.has(x.key)), to)]]));
       if (answer.startsWith("umlagern:")) return go("umlagern/" + enc(answer.slice(9)));
       if (answer !== "ok") return target.focus();
       const old = here.filter((x) => picked.has(x.key));
-      if (!write(D.rollWrites(new Map(old.map((x) => [x.key, { locationId: to, heim: undefined, heimfach: undefined, projekt: undefined }]))))) return;
+      if (!write(D.rollWrites(new Map(old.map((x) => [x.key, relocate(x, to)]))))) return;
       const nr = D.slotMap(), got = old.map((x) => nr.get(x.key)).filter(Boolean);
       toast(rollCount(old.length) + " in „" + D.placeName(to) + "“ gelegt" + (got.length ? ", Platz " + got.join(", ") : "") + ".", () => { if (write(D.rollWrites(new Map(old.map((x) => [x.key, { locationId: x.roll.locationId, fach: x.roll.fach, heim: x.roll.heim, heimfach: x.roll.heimfach, projekt: x.roll.projekt }]))))) render(); });
       // Wer beim Anlegen Platz schaffen musste, macht danach mit seinem Entwurf weiter.
@@ -500,21 +531,27 @@
     const key = c.id + "|" + r.id, change = (x) => write(D.rollWrites(new Map([[key, x]])));
     const place = select([...placeOptions().map(([v, t]) => [v, v && v === r.locationId ? D.placeName(v) : t]), [NEWPLACE, "Neuer Lagerort …"]], r.locationId ?? "", async (to) => {
       if (to === NEWPLACE) { to = await askPlace(); if (!to) { place.value = r.locationId ?? ""; return; } }
-      const from = r.locationId ?? "", answer = await room(new Map([[to, 1]]), true);
+      const from = r.locationId ?? "", x = { roll: r, key }, answer = await room(new Map([[to, newcomers([x], to)]]), true);
       const target = answer.startsWith("nach:") ? answer.slice(5) : to;
       if (answer.startsWith("umlagern:")) return go("umlagern/" + enc(answer.slice(9)));
       if (answer === "zurück") { place.value = from; return; }
-      if (change({ locationId: target, heim: undefined, heimfach: undefined, projekt: undefined })) { toast("Neuer Ort: " + spot({ locationId: target }, key)); render(); remind([from, target]); }
+      if (change(relocate(x, target))) { toast("Neuer Ort: " + spot({ locationId: target }, key)); render(); remind([from, target]); }
     });
     // Ein belegter Platz tauscht einfach mit dieser Rolle.
     const grid = D.slots(r.locationId ?? ""), mine = [...grid.at].find(([, x]) => x.key === key)?.[0];
-    const number = grid.size > 0 && select([...(mine ? [] : [["", "Ohne Nummer"]]), ...Array.from({ length: grid.size }, (_, i) => [String(i + 1), (D.slotCode(r.locationId, i + 1) || "Platz " + (i + 1)) + (i + 1 === mine ? "" : grid.at.has(i + 1) ? " (tauschen mit " + [grid.at.get(i + 1).card.name, grid.at.get(i + 1).card.color].join(" ") + ")" : " (frei)")])], String(mine ?? ""), (v) => {
+    const number = grid.size > 0 && select([...(mine ? [] : [["", "Ohne Nummer"]]), ...Array.from({ length: grid.size }, (_, i) => [String(i + 1), (D.slotCode(r.locationId, i + 1) || "Platz " + (i + 1)) + (i + 1 === mine ? "" : grid.at.has(i + 1) ? " (tauschen mit " + [grid.at.get(i + 1).card.name, grid.at.get(i + 1).card.color].join(" ") + ")" : grid.back.has(i + 1) ? " (reserviert)" : " (frei)")])], String(mine ?? ""), async (v) => {
       const n = Number(v), other = grid.at.get(n), todo = new Map([[key, { fach: n }]]);
       if (!n) return;
+      const lost = await claim(r.locationId, n, key);
+      if (lost === false) { number.value = String(mine ?? ""); return; }
+      if (lost) todo.set(lost.key, { heimfach: undefined });
       if (other) todo.set(other.key, { fach: mine });
       if (write(D.rollWrites(todo))) { toast(other ? "Plätze getauscht." : "Liegt jetzt auf " + (D.slotCode(r.locationId, n) || "Platz " + n) + "."); render(); }
     });
-    return h("div", { class: number ? "pair pair-wide" : "" }, field("Lagerort", place), number && field("Platz", number));
+    const at = home(r), code = at && (D.slotCode(at.id, at.nr) || "Platz " + at.nr);
+    return h("div", { class: "fields" }, h("div", { class: number ? "pair pair-wide" : "" }, field("Lagerort", place), number && field("Platz", number)),
+      at && note(code + " in „" + D.placeName(at.id) + "“ bleibt für diese Rolle reserviert."),
+      at && !r.projekt && button("Zurück auf " + code + " legen", () => drop(key, at.id, D.slots(at.id).at.has(at.nr) ? 0 : at.nr), "soft"));
   }
   function pageRoll(c, r) {
     head(D.rollName(c, r), "filament/" + enc(c.id), "", "", c.name);
@@ -623,7 +660,7 @@
       const to = target.value, list = mine.filter((x) => picked.has(x.key)), answer = await room(new Map([[to, list.filter((x) => x.roll.locationId !== to).length]]));
       if (answer.startsWith("umlagern:")) return go("umlagern/" + enc(answer.slice(9)));
       if (answer !== "ok") return target.focus();
-      if (!write(D.rollWrites(new Map(list.map((x) => [x.key, { locationId: to, heim: x.roll.locationId || undefined, heimfach: map.get(x.key), projekt: p.id }]))))) return;
+      if (!write(D.rollWrites(new Map(list.map((x) => { const at = home(x.roll) ?? { id: x.roll.locationId || undefined, nr: map.get(x.key) }; return [x.key, { locationId: to, heim: at.id, heimfach: at.nr, projekt: p.id }]; }))))) return;
       toast(rollCount(list.length) + (list.length === 1 ? " liegt" : " liegen") + " jetzt in „" + D.placeName(to) + "“."); go("projekt/" + p.id); remind([to]);
     }
     if (!mine.length) return note("Für dieses Projekt liegt keine Rolle im Bestand.");
@@ -635,7 +672,7 @@
     if (!list.length) return note("Es sind keine Rollen herausgenommen.");
     async function run() {
       const add = new Map();
-      for (const x of list) { const q = pick.get(x.key); if (q.rest !== "leer" && q.to !== x.roll.locationId) add.set(q.to, (add.get(q.to) ?? 0) + 1); }
+      for (const x of list) { const q = pick.get(x.key); if (q.rest !== "leer" && newcomers([x], q.to)) add.set(q.to, (add.get(q.to) ?? 0) + 1); }
       const answer = await room(add);
       if (answer.startsWith("umlagern:")) return go("umlagern/" + enc(answer.slice(9)));
       if (answer !== "ok") return;
@@ -648,7 +685,7 @@
       }
       render(); remind([...pick.values()].map((q) => q.to));
     }
-    return [note("Wie viel ist noch auf den Rollen?"), list.map((x) => { const q = pick.get(x.key); return h("div", { class: "card" }, h("div", { class: "row-pick" }, q.pic = spool(x.card.hex, q.rest), h("span", { class: "row-main" }, h("strong", {}, x.card.name + " · " + x.card.color))), segment([["voll", "Voll"], ["angebrochen", "Angebr."], ["fast", "Fast leer"], ["leer", "Leer"]], q.rest, (v) => { q.rest = v; const neu = spool(x.card.hex, v); q.pic.replaceWith(neu); q.pic = neu; }, "Restmenge " + x.card.color), field("Lagerort", select(placeOptions(), q.to, (v) => { q.to = v; }), x.roll.heimfach && "Bisher auf Platz " + x.roll.heimfach)); }), button("Zurücklegen", run)];
+    return [note("Wie viel ist noch auf den Rollen?"), list.map((x) => { const q = pick.get(x.key); return h("div", { class: "card" }, h("div", { class: "row-pick" }, q.pic = spool(x.card.hex, q.rest), h("span", { class: "row-main" }, h("strong", {}, x.card.name + " · " + x.card.color))), segment([["voll", "Voll"], ["angebrochen", "Angebr."], ["fast", "Fast leer"], ["leer", "Leer"]], q.rest, (v) => { q.rest = v; const neu = spool(x.card.hex, v); q.pic.replaceWith(neu); q.pic = neu; }, "Restmenge " + x.card.color), field("Lagerort", select(placeOptions(), q.to, (v) => { q.to = v; }), x.roll.heimfach && "Bisher auf " + (D.slotCode(x.roll.heim, x.roll.heimfach) || "Platz " + x.roll.heimfach))); }), button("Zurücklegen", run)];
   }
 
   /* ---------- Scannen und Drucken ---------- */
