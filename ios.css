@@ -259,3 +259,4 @@ button.cal-choice[data-value=ja][aria-pressed=true]{color:var(--tint)}
 .label-actions{display:flex;flex-wrap:wrap;gap:.6rem}
 #label-status:empty{display:none}
 .label-link{margin:.5rem 0}
+#scan-view .action-grid[hidden],.role-shortcuts a[hidden]{display:none}
