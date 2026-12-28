@@ -205,7 +205,7 @@
         made[to] = "eigene-rolle-" + id;
         rolls.push({ id, material: d.name.trim(), farbe: d.color.trim(), materialart: typeOf(p), hersteller: p.vendor, farbton: /^#[0-9a-f]{6}$/i.test(shade) ? shade : "", ...(p.fid && { bambuId: p.fid }) });
         const count = Math.min(20, Math.max(0, Math.floor(Number(d.rolls)) || 0));
-        if (count) writes.push(["filament-bestand:" + made[to], JSON.stringify(Array.from({ length: count }, () => ({ id: crypto.randomUUID(), weight: "", packaging: "unknown" })))]);
+        if (count) writes.push(["filament-bestand:" + made[to], JSON.stringify(Array.from({ length: count }, app.newRoll))]);
       }
       const card = made[to] || to, own = card && rolls.find((r) => app.cardOf(r) === card);
       if (own && p.fid && !own.bambuId) own.bambuId = p.fid;

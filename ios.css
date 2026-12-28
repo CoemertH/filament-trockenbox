@@ -262,3 +262,4 @@ button.cal-choice[data-value=ja][aria-pressed=true]{color:var(--tint)}
 #scan-view .action-grid[hidden],.role-shortcuts a[hidden]{display:none}
 #cards>article>.card-edit{display:none!important}
 .studio-row .fields{margin:0}.studio-row .studio-new{color:var(--tint);font-weight:600;margin:0}
+#project-panel>label input[type=search]{background-color:var(--cell)}
