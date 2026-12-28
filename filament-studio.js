@@ -122,7 +122,7 @@
       const rows = found.filter((t) => t.base === base);
       for (const t of rows) {
         const p = el("p", "", "studio-values");
-        p.append(el("b", t.printer.name + " · " + (t.printer.fresh ? "0,4 mm" : app.nozzleLabel(t.printer, t.nozzle.position) + (t.nozzle.diameter ? " " + t.nozzle.diameter + " mm" : ""))));
+        p.append(el("b", t.printer.name + " · " + (t.printer.fresh ? "0,4 mm" : app.nozzleLabel(t.printer, t.nozzle))));
         const text = t.changes.map((k) => LABELS[k][0] + " " + (t.old[k] ? t.old[k] + " → " : "") + t.next[k] + LABELS[k][1]).join(" · ");
         p.append(el("span", text || "Schon aktuell"));
         box.append(p);
