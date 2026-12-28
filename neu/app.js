@@ -108,6 +108,7 @@
     if (!c.rolls.length) return D.buy(c.id) ? ["Nachkaufen", "warn"] : ["", ""];
     const s = D.state(c);
     if (s === "profil") return ["Profil fehlt", "warn"];
+    if (s === "teil") return ["Teilweise kalibriert", "warn"];
     if (s === "kalibrieren") return ["Kalibrierung offen", "warn"];
     if (c.rolls.every((r) => D.level(r) === "fast")) return ["Fast leer", "warn"];
     return ["Druckbereit", "good"];
@@ -168,14 +169,17 @@
     const sign = input({ value: D.placeCode(p?.id) || (p ? D.suggestCode(p.name, p.id) : ""), required: true, maxLength: 4, autocapitalize: "characters", spellcheck: false, class: "sign", placeholder: "z. B. S", oninput: () => { own = !!sign.value; sign.value = sign.value.toUpperCase(); hint(); } });
     const example = h("small"), hint = () => { const k = sign.value.trim(); example.textContent = k ? "Auf dem Etikett: " + k + (/\d$/.test(k) ? "-" : "") + "01" : "Steht auf dem Etikett"; };
     name.addEventListener("input", () => { if (!own) { sign.value = name.value.trim() ? D.suggestCode(name.value, p?.id) : ""; hint(); } }); hint();
-    return h("form", { class: "card", onsubmit: (e) => {
+    return h("form", { class: "card", onsubmit: async (e) => {
       e.preventDefault();
       const list = D.places(), t = name.value.trim(); if (!t) return name.focus();
       if (list.some((x) => x.id !== p?.id && D.plain(x.name) === D.plain(t))) return toast("Diesen Lagerort gibt es schon.");
       const k = sign.value.trim().toUpperCase();
       if (!D.CODE.test(k)) { toast("Das Kürzel darf nur Buchstaben und Zahlen haben."); return sign.focus(); }
       const twin = list.find((x) => x.id !== p?.id && !x.drucker && x.kuerzel === k); if (twin) { toast("Das Kürzel " + k + " hat schon „" + twin.name + "“."); return sign.focus(); }
-      const next = { ...(p ?? { id: crypto.randomUUID() }), name: t, kuerzel: k, platz: n.value };
+      const size = Math.floor(Number(n.value)) || 0, used = p ? D.allRolls().flatMap((x) => { const at = fixedSpot(x, D.slotMap()); return at?.id === p.id ? [at.nr] : []; }).sort((a, b) => a - b) : [], out = used.filter((x) => x > size);
+      if (size && out.length) { toast((out.length === 1 ? "Platz " + slotName(p.id, out[0]) + " ist" : "Die Plätze " + out.map((x) => slotName(p.id, x)).join(", ") + " sind") + " noch belegt oder reserviert. Lege die Rollen zuerst auf andere Plätze."); return n.focus(); }
+      if (!size && used.length && !await ask("Ohne Anzahl keine Platznummern", "Die " + rollCount(used.length) + " hier " + (used.length === 1 ? "verliert ihre" : "verlieren ihre") + " Platznummer, und auf neuen Etiketten steht kein Platz mehr. Trägst du die Anzahl wieder ein, sind die Nummern zurück.", [["ja", "Trotzdem speichern", "plain deep"], ["", "Abbrechen"]])) return;
+      const next = { ...(list.find((x) => x.id === p?.id) ?? p ?? { id: crypto.randomUUID() }), name: t, kuerzel: k, platz: n.value };
       if (write([[D.PLACES, p ? list.map((x) => (x.id === p.id ? next : x)) : [...list, next]]])) { toast("„" + t + "“ gespeichert."); done(next.id); }
     } }, field("Name", name), h("div", { class: "pair" }, h("label", { class: "field" }, h("span", {}, "Kürzel"), sign, example), field("Platz für Rollen", counter(n))), h("div", { class: "actions" }, h("button", { class: "button" + (p ? " soft" : "") }, p ? "Speichern" : "Lagerort anlegen"), extra));
   }
@@ -233,7 +237,7 @@
           if (!await ask("Plätze nummerieren?", (n === 1 ? "Eine Rolle bekommt" : n + " Rollen bekommen") + " die nächsten freien Nummern. Lege sie danach im Lagerort auf diesen Platz. Die Nummer kannst du bei jeder Rolle ändern.", [["ja", "Nummern vergeben", ""], ["", "Abbrechen"]])) return;
           if (write(D.rollWrites(new Map(grid.rest.map((x) => [x.key, { locationId: id }]))))) { toast("Nummern vergeben."); render(); }
         } }),
-        ...(grid ? grid.rest : here).map((x) => { const e = row({ hex: x.card.hex, level: D.level(x.roll), name: x.card.name, sub: [x.card.vendor, x.card.color, x.card.rolls.length > 1 && D.rollName(x.card, x.roll)].filter(Boolean).join(" · "), value: grid ? "Ohne Nummer" : D.LEVELS[D.level(x.roll)] ?? "", href: rollHref(x.card, x.roll) }); e.dataset.key = x.key; e.draggable = false; return e; }), bar].filter(Boolean));
+        ...(grid ? grid.rest : here).map((x) => { const e = row({ hex: x.card.hex, level: D.level(x.roll), name: x.card.name, sub: [x.card.vendor, x.card.color, x.card.rolls.length > 1 && grid && D.LEVELS[D.level(x.roll)]].filter(Boolean).join(" · "), value: grid ? "Ohne Nummer" : D.LEVELS[D.level(x.roll)] ?? "", href: rollHref(x.card, x.roll) }); e.dataset.key = x.key; e.draggable = false; return e; }), bar].filter(Boolean));
       blocks.push(box);
     };
     known.forEach((p) => block(p.id, p.name, !!p.drucker));
@@ -276,9 +280,9 @@
     const goal = (x) => (back && kept.includes(x) ? x.roll.heim : to), answer = await room(new Map([[to, newcomers(old.filter((x) => goal(x) === to), to)]]));
     if (answer.startsWith("umlagern:")) { go("umlagern/" + enc(answer.slice(9))); return false; }
     if (answer !== "ok") return false;
-    const before = labelCodes();
-    if (!write(D.rollWrites(new Map(old.map((x) => [x.key, relocate(x, goal(x))]))))) return false;
-    const moved = markLabels(before), after = (text, ids) => { const say = () => toast(text + (draft && moved.some((x) => x.code && !x.fits) ? " Neue Etiketten: unter „Scan & Druck“." : ""), undoMoves(old, old.map((x) => x.key))); say(); if (draft) { remind(ids); return true; } setTimeout(async () => { if (!await offerLabels(moved, say)) remind(ids); }); return true; }; // erst nach dem Seitenwechsel, der schließt offene Fenster
+    const moved = commit(D.rollWrites(new Map(old.map((x) => [x.key, relocate(x, goal(x))]))));
+    if (!moved) return false;
+    const after = (text, ids) => { const say = () => toast(text + (draft && moved.some((x) => x.code && !x.fits) ? " Neue Etiketten: unter „Scan & Druck“." : ""), undoMoves(old, old.map((x) => x.key))); say(); if (draft) { remind(ids); return true; } setTimeout(async () => { if (!await offerLabels(moved, say)) remind(ids); }); return true; }; // erst nach dem Seitenwechsel, der schließt offene Fenster
     if (back) return after(rollCount(old.length) + " verschoben, " + kept.length + " auf den reservierten Platz.", [id, to, ...kept.map((x) => x.roll.heim)]);
     const nr = D.slotMap(), got = old.map((x) => nr.get(x.key)).filter(Boolean).map((n) => D.slotCode(to, n) || n);
     return after(rollCount(old.length) + " in „" + D.placeName(to) + "“ gelegt" + (got.length ? ", Platz " + got.join(", ") : "") + ".", [id, to]);
@@ -312,6 +316,11 @@
   const spotKey = (at) => (at ? at.id + "|" + at.nr : "");
   const labelCodes = () => { const map = D.slotMap(); return new Map(D.allRolls().map((x) => [x.key, { code: labelCode(x, map), spot: spotKey(fixedSpot(x, map)) }])); };
   const labelsDue = () => { const map = D.slotMap(); return D.allRolls().map((x) => ({ ...x, code: labelCode(x, map) })).filter((x) => x.code && x.roll.altesEtikett !== undefined && x.roll.altesEtikett !== x.code); };
+  // Speichert Umzüge und den Vermerk „neues Etikett nötig“ in einem Zug. Liefert die umgezogenen Rollen oder null.
+  function commit(writes, before = labelCodes()) {
+    const { moved, marks } = D.plan(writes, () => markLabels(before));
+    return write([...new Map([...writes, ...marks])]) ? moved : null;
+  }
   // before: feste Plätze vor dem Umzug. Liefert alle umgezogenen Rollen. fits: Auf der Dose steht der neue Platz schon.
   function markLabels(before) {
     const map = D.slotMap(), todo = new Map(), moved = [];
@@ -322,8 +331,7 @@
       if (old.code !== code) todo.set(x.key, { altesEtikett: fits ? undefined : printed });
       if (at && (code || old.spot)) moved.push({ ...x, code, printed, fits, place: at.id });
     }
-    if (todo.size) write(D.rollWrites(todo));
-    return moved;
+    return { moved, marks: D.rollWrites(todo) };
   }
   const labelHref = (x) => "etikett/" + enc(x.card.id) + "/" + enc(x.code);
   // Führt nach dem Umlagern zum neuen Etikett. Ergebnis: true, wenn die Etikettseite offen ist.
@@ -394,9 +402,10 @@
     const bought = D.buy(c.id), fresh = r ? null : { ...D.newRolls(to, 1)[0], rest, ...(nr ? { fach: nr } : {}) }, key = c.id + "|" + (r ?? fresh).id, todo = new Map();
     if (r) todo.set(key, { archived: undefined, altfach: undefined, leerSeit: undefined, rest, locationId: to, fach: nr });
     if (lost) todo.set(lost.key, { heimfach: undefined });
-    if (!write([...D.rollWrites(todo), ...(fresh ? [[D.STOCK + c.id, [...D.stock(c.id), fresh]]] : []), D.buyWrite(c.id, false)])) return false;
+    const moved = commit([...D.rollWrites(todo), ...(fresh ? [[D.STOCK + c.id, [...D.stock(c.id), fresh]]] : []), D.buyWrite(c.id, false)], new Map([[key, r?.altfach ? { code: D.slotCode(r.locationId, r.altfach), spot: r.locationId + "|" + r.altfach } : { code: "", spot: "" }]]));
+    if (!moved) return false;
     const undo = r && !lost && (() => { if (write([...D.rollWrites(new Map([[key, Object.fromEntries(["archived", "altfach", "leerSeit", "rest", "locationId", "fach", "altesEtikett"].map((k) => [k, r[k]]))]])), D.buyWrite(c.id, bought)])) render(); });
-    const moved = markLabels(new Map([[key, r?.altfach ? { code: D.slotCode(r.locationId, r.altfach), spot: r.locationId + "|" + r.altfach } : { code: "", spot: "" }]])), text = c.name + " " + c.color + " ist zurück: " + spot({ locationId: to }, key) + ".", say = () => toast(text, undo || undefined);
+    const text = c.name + " " + c.color + " ist zurück: " + spot({ locationId: to }, key) + ".", say = () => toast(text, undo || undefined);
     say(); render(); offerLabels(moved, say).then((open) => open || remind([to]));
     return true;
   }
@@ -440,7 +449,7 @@
       const goal = nr ? slotName(id, nr) : "„" + D.placeName(id) + "“", label = D.placeCode(from) || D.placeCode(id);
       if (!await ask("Umlagern?", ["„" + D.label(x.card) + "“ zieht von " + slotName(from, was) + (id ? " nach " + goal : " in „Ohne Lagerort“") + " um.", other && "Dort liegt „" + D.label(other.card) + "“. Die beiden tauschen die Plätze.", label && id && !(nr && x.roll.altesEtikett === D.slotCode(id, nr)) && (other ? "Danach brauchen beide ein neues Etikett." : "Danach braucht die Rolle ein neues Etikett.")].filter(Boolean), [["ja", "Umlagern", ""], ["", "Abbrechen"]])) return;
     }
-    const before = labelCodes(), todo = new Map([[key, relocate(x, id, nr)]]);
+    const todo = new Map([[key, relocate(x, id, nr)]]);
     if (lost) todo.set(lost.key, { heimfach: undefined });
     let sent = "";
     if (other && isPrinter(id) && !isPrinter(from)) {
@@ -453,9 +462,10 @@
       // Aus dem Drucker auf einen belegten Platz: Die Rollen tauschen auch ihre festen Plätze.
       if (isPrinter(from) && !isPrinter(id)) { const at = home(x.roll); Object.assign(todo.get(other.key), { heim: at?.id, heimfach: at?.nr }); }
     }
-    if (!write(D.rollWrites(todo))) return;
+    let moved = commit(D.rollWrites(todo));
+    if (!moved) return;
     const undo = undoMoves(rolls, [...todo.keys()]);
-    const moved = markLabels(before).sort((a, b) => (b.key === key) - (a.key === key)), text = sent ? x.card.color + ": " + spot({ locationId: id }, key) + ". " + other.card.color + ": " + spot({ locationId: sent }, other.key) : other ? x.card.color + " und " + other.card.color + " getauscht." : x.card.name + " " + x.card.color + ": " + spot({ locationId: id }, key), say = () => toast(text, undo);
+    moved = moved.sort((a, b) => (b.key === key) - (a.key === key)); const text = sent ? x.card.color + ": " + spot({ locationId: id }, key) + ". " + other.card.color + ": " + spot({ locationId: sent }, other.key) : other ? x.card.color + " und " + other.card.color + " getauscht." : x.card.name + " " + x.card.color + ": " + spot({ locationId: id }, key), say = () => toast(text, undo);
     say(); render();
     if (!await offerLabels(moved, say)) remind([from, id, sent].filter(Boolean));
   }
@@ -520,13 +530,12 @@
     }
     return [note("Rollen in „" + (id ? D.placeName(id) : "Ohne Lagerort") + "“ antippen und ein Ziel wählen."), h("div", { class: "list" }, here.map((x) => checkRow(x, picked, paint, map.has(x.key) ? "Platz " + map.get(x.key) : undefined))), h("div", { class: "card" }, field("Ziel", target)), go2];
   }
-  const checkRow = (x, picked, paint, where) => h("label", { class: "row row-check" }, spool(x.card.hex, D.level(x.roll)), h("span", { class: "row-main" }, h("strong", {}, x.card.name), h("small", {}, [where ?? x.card.vendor, x.card.color, x.card.rolls.length > 1 && D.rollName(x.card, x.roll), D.LEVELS[D.level(x.roll)]].filter(Boolean).join(" · "))),
+  const checkRow = (x, picked, paint, where) => h("label", { class: "row row-check" }, spool(x.card.hex, D.level(x.roll)), h("span", { class: "row-main" }, h("strong", {}, x.card.name), h("small", {}, [where ?? x.card.vendor, x.card.color, D.LEVELS[D.level(x.roll)]].filter(Boolean).join(" · "))),
     h("input", { type: "checkbox", checked: picked.has(x.key), onchange: (e) => { e.target.checked ? picked.add(x.key) : picked.delete(x.key); paint(); } }));
 
   /* ---------- Filament ---------- */
   const rollHref = (c, r) => "filament/" + enc(c.id) + "/rolle/" + enc(r.id);
-  const STATE = { bereit: "Kalibriert", kalibrieren: "Steht aus", profil: "Profil fehlt" };
-  // Eine Rolle: alles auf einer Seite. Mehrere Rollen: erst die Liste, dann die gewählte Rolle.
+    // Eine Rolle: alles auf einer Seite. Mehrere Rollen: erst die Liste, dann die gewählte Rolle.
   function pageCard(c, r = c.rolls.length === 1 ? c.rolls[0] : null) {
     head("", stockView, "", "", "Bestand");
     const [state, tone] = badge(c), printer = D.printers()[0], used = D.profiles(c.id).filter((x) => D.hasValues(x.values)), v = used[0]?.values, many = c.rolls.length > 1, empty = !c.rolls.length;
@@ -537,11 +546,11 @@
       empty && button("Neue Rolle anlegen", () => go("anlegen/" + enc(c.id)), lastEmpty(c) ? "soft" : ""),
       r && rollParts(c, r),
       others.length > 0 && group(r ? "Weitere Rollen" : "Rollen", others.map((x) => row({ hex: c.hex, level: D.level(x), name: place(x), value: D.LEVELS[D.level(x)] ?? "Menge offen", href: rollHref(c, x) }))),
-      button("Etikett drucken", () => go("etikett/" + enc(c.id)), empty ? "soft" : ""),
+      button("Etikett drucken", () => go("etikett/" + enc(c.id) + (r ? "/" + enc(labelCode({ card: c, roll: r, key: c.id + "|" + r.id }) || "ohne") : "")), empty ? "soft" : ""),
       group("Zum Drucken",
         v ? VALUE_ROWS.filter(([k]) => v[k] && ["duese", "platte", "bett", "kWert"].includes(k)).map(([k, l, u]) => row({ name: l, value: (k === "kWert" ? D.kValue(v[k]) : v[k]) + (u ? " " + u : "") })) : [["druck", "Düse"], ["druckbett", "Druckbett"]].filter(([k]) => c.specs[k]).map(([k, l]) => row({ name: l, sub: "Laut Hersteller: " + c.specs[k] })),
         row({ name: v ? "Alle Druckwerte" : "Druckwerte", value: v ? used[0].printer.name.replace(/^Bambu Lab /, "") + " · " + (used[0].nozzle.diameter || "0,4") + " mm" : c.factory ? "Bambu-Standardprofil" : printer ? "Profil fehlt" : "Kein Drucker", href: "filament/" + enc(c.id) + "/druckwerte" }),
-        !c.factory && v && row({ name: "Kalibrierung", value: STATE[D.state(c)], href: "filament/" + enc(c.id) + "/druckwerte" })),
+        !c.factory && v && row({ name: "Kalibrierung", value: v.kalibriert === "ja" ? "Kalibriert" : "Steht aus", href: "filament/" + enc(c.id) + "/druckwerte" })),
       group("Filament",
         row({ name: "Herstellerangaben", value: specs === 3 ? "" : specs ? "Teilweise" : "Ergänzen", href: "filament/" + enc(c.id) + "/hersteller" }),
         row({ name: "Filament bearbeiten", href: "filament/" + enc(c.id) + "/bearbeiten" }),
@@ -562,9 +571,20 @@
     const has = D.hasValues(v);
     if (edit) {
       const f = {}, plate = select([["", "Nicht angegeben"], ...Object.values(D.PLATES).map((p) => [p, p])], v.platte ?? "", (p) => { const b = v[D.plateKey(p)]; f.bett.value = b && b !== "0" ? b : ""; });
+      const first = (k, x = v) => String(x[k] ?? "").trim();
       for (const [k, , unit] of VALUE_ROWS) f[k] = k === "platte" ? plate : input({ value: v[k] ?? "", inputmode: "decimal", maxLength: 40, placeholder: unit });
       f.notiz = h("textarea", { rows: 3, maxLength: 1000 }, v.notiz ?? "");
-      return h("form", { onsubmit: (e) => { e.preventDefault(); const out = Object.fromEntries(Object.entries(f).map(([k, i]) => [k, i.value.trim()])); out.kWert = D.kValue(out.kWert); if (out.platte && out.bett) out[D.plateKey(out.platte)] = out.bett; if (set(out)) { toast("Druckwerte gespeichert."); go("filament/" + enc(c.id) + "/druckwerte", true); } } },
+      return h("form", { onsubmit: async (e) => {
+        e.preventDefault();
+        // Nur geänderte Felder schreiben. Hat ein anderes Fenster dasselbe Feld inzwischen geändert, entscheidet die Person.
+        const out = Object.fromEntries(Object.entries(f).map(([k, i]) => [k, i.value.trim()]).filter(([k, x]) => x !== first(k))), cur = D.profile(c.id, now.printer.id, now.nozzle.id);
+        if ("kWert" in out) out.kWert = D.kValue(out.kWert);
+        const clash = Object.keys(out).filter((k) => first(k, cur) !== first(k) && first(k, cur) !== out[k]), names = { ...Object.fromEntries(VALUE_ROWS), notiz: "Notizen" };
+        if (clash.length && !await ask("Inzwischen geändert", [...clash.map((k) => names[k] + ": gespeichert ist „" + (first(k, cur) || "leer") + "“, du hast „" + (out[k] || "leer") + "“ eingetragen.")], [["ja", "Meine Werte nehmen", ""], ["", "Zurück"]])) return;
+        const plateNow = out.platte ?? cur.platte, bedNow = out.bett ?? cur.bett;
+        if (("platte" in out || "bett" in out) && plateNow && bedNow) out[D.plateKey(plateNow)] = bedNow;
+        if (set(out)) { toast("Druckwerte gespeichert."); go("filament/" + enc(c.id) + "/druckwerte", true); }
+      } },
         note(now.printer.name + " · " + D.nozzleText(now.printer, now.nozzle)), h("div", { class: "card" }, VALUE_ROWS.map(([k, l, u]) => field(l + (u ? " (" + u + ")" : ""), f[k])), field("Notizen", f.notiz)), h("button", { class: "button" }, "Speichern"));
     }
     const bed = v[D.plateKey(v.platte)];
@@ -586,9 +606,9 @@
     const line = (k) => { marks[k] = h("small", { class: "good" }); const l = field(LABEL[k], f[k]); l.append(marks[k]); return l; };
     return h("form", { class: "maker", onsubmit: (e) => {
       e.preventDefault();
-      const out = Object.fromEntries(Object.entries(f).map(([k, i]) => [k, i.value.trim()]));
+      const out = Object.fromEntries(Object.entries(f).map(([k, i]) => [k, i.value.trim()]).filter(([k, x]) => x !== c.specs[k]));
       if (out.produktseite && !/^https?:\/\//i.test(out.produktseite)) { toast("Der Link muss mit https:// beginnen."); return; }
-      if (out.trocknung !== c.specs.trocknung) out.trocknungsdaten = "";
+      if ("trocknung" in out) out.trocknungsdaten = "";
       if (write([D.cardWrite(c, out)])) { toast("Herstellerangaben gespeichert."); go("filament/" + enc(c.id)); }
     } },
     h("div", { class: "card" }, h("h3", {}, "1. Seite im Internet suchen"), h("p", {}, "Google öffnet sich in einem neuen Tab. Diese Seite bleibt offen."),
@@ -685,7 +705,8 @@
       e.preventDefault();
       const title = D.fullTitle(d.vendor.trim(), d.name.trim()), color = d.color.trim(), mat = D.material(title, d.material);
       if (D.sameCard(title, color, mat, c.id)) return toast("Dieses Filament gibt es schon.");
-      if (write([D.cardWrite(c, { material: title, farbe: color, materialart: mat, hersteller: d.vendor.trim(), farbton: d.farbton })])) { toast("Gespeichert."); go("filament/" + enc(c.id)); }
+      const was = { material: c.title, farbe: c.color, materialart: c.material, hersteller: c.vendor, farbton: c.rec?.farbton ?? "" }, now = { material: title, farbe: color, materialart: mat, hersteller: d.vendor.trim(), farbton: d.farbton };
+      if (write([D.cardWrite(c, Object.fromEntries(Object.entries(now).filter(([k, x]) => x !== was[k])))])) { toast("Gespeichert."); go("filament/" + enc(c.id)); }
     } }, basics(d), note("Dein gedrucktes Etikett funktioniert weiter, auch mit neuem Namen."), h("button", { class: "button" }, "Speichern")),
     h("div", { class: "list space" }, row({ name: "Filament entfernen", danger: true, onclick: async () => {
       if (D.projects().some((p) => !p.closed && p.lines.some((l) => l.cardId === c.id))) return toast("Dieses Filament steckt in einem offenen Projekt.");
@@ -733,9 +754,9 @@
     document.body.append(d); d.showModal();
   }
   function pageDry() {
-    head("Trocknung");
+    head("Trocknung"); const map = D.slotMap();
     const all = D.allRolls().map((x) => ({ ...x, last: D.lastDry(x.roll) })).sort((a, b) => a.last.localeCompare(b.last));
-    const line = (x) => row({ hex: x.card.hex, name: x.card.name, sub: [x.card.vendor, x.card.color, x.card.rolls.length > 1 && D.rollName(x.card, x.roll)].filter(Boolean).join(" · "), value: x.last ? de(x.last) : "", href: rollHref(x.card, x.roll) });
+    const line = (x) => row({ hex: x.card.hex, name: x.card.name, sub: [x.card.vendor, x.card.color, x.card.rolls.length > 1 && spot(x.roll, x.key, map)].filter(Boolean).join(" · "), value: x.last ? de(x.last) : "", href: rollHref(x.card, x.roll) });
     const done = all.filter((x) => x.last), never = all.filter((x) => !x.last);
     return all.length ? [note("Tippe auf eine Rolle, um eine Trocknung zu erfassen."), done.length > 0 && group("Zuletzt getrocknet, älteste zuerst", done.map(line)), never.length > 0 && group("Noch nicht erfasst", never.map(line))] : note("Noch keine Rolle im Bestand.");
   }
@@ -757,8 +778,10 @@
     return [p.lines.length ? h("div", { class: "list" }, p.lines.map((l) => {
       const c = cards.find((x) => x.id === l.cardId);
       if (!c) return row({ hex: "", name: l.label, state: "Nicht mehr da", tone: "deep" });
-      const [state, tone] = p.closed ? ["", ""] : ENOUGH[D.enough(c, Number(l.gramm))];
-      return row({ hex: c.hex, level: cardLevel(c), name: c.name, sub: [c.color, l.gramm && l.gramm + " g"].filter(Boolean).join(" · "), value: cardSpot(c, map), state, tone, href: "filament/" + enc(c.id) });
+      // Rollen, die gerade für ein anderes Projekt draußen sind, zählen hier nicht mit.
+      const mine = c.rolls.filter((r) => !r.projekt || r.projekt === p.id || !D.projects().some((q) => q.id === r.projekt)), away = p.closed ? [] : c.rolls.filter((r) => !mine.includes(r));
+      const [state, tone] = p.closed ? ["", ""] : !mine.length && away.length ? ["Nicht verfügbar", "deep"] : ENOUGH[D.enough({ ...c, rolls: mine }, Number(l.gramm))];
+      return row({ hex: c.hex, level: cardLevel(c), name: c.name, sub: [c.color, l.gramm && l.gramm + " g", away.length > 0 && rollCount(away.length) + " in „" + [...new Set(away.map((r) => D.projects().find((q) => q.id === r.projekt).name))].join("“, „") + "“"].filter(Boolean).join(" · "), value: cardSpot(c, map), state, tone, href: "filament/" + enc(c.id) });
     }), !p.closed && row({ name: "Farbe hinzufügen", link: true, onclick: () => go("projekt/" + p.id + "/bearbeiten") })) : note("Noch keine Farbe ausgewählt."),
     !p.closed && (taken.length ? button("Rollen zurücklegen", () => go("projekt/" + p.id + "/zurueck")) : button("Rollen zum Drucker bringen", () => go("projekt/" + p.id + "/holen"))),
     taken.length > 0 && note(rollCount(taken.length) + (taken.length === 1 ? " ist" : " sind") + " gerade herausgenommen."),
@@ -783,13 +806,13 @@
     return h("form", { onsubmit: (e) => {
       e.preventDefault();
       if (!name.value.trim()) return name.focus();
-      const next = { ...(p ?? { id: crypto.randomUUID() }), name: name.value.trim(), lines: [...lines.values()] };
+      const next = { ...(D.projects().find((x) => x.id === p?.id) ?? p ?? { id: crypto.randomUUID() }), name: name.value.trim(), lines: [...lines.values()] };
       if (write([saveProject(next)])) { toast("Projekt gespeichert."); go("projekt/" + next.id); }
     } }, h("div", { class: "card" }, field("Name", name)), h("h2", {}, "Farben"), note("Die Gramm je Farbe stehen nach dem Slicen in Bambu Studio. Du kannst sie auch weglassen."), find, list, h("button", { class: "button sticky" }, "Speichern"));
   }
   function pageTake(p) {
     head("Zum Drucker bringen", "projekt/" + p.id, "", "", p.name);
-    const all = D.allRolls(), map = D.slotMap(all), mine = all.filter((x) => p.lines.some((l) => l.cardId === x.card.id) && !x.roll.projekt).sort((a, b) => D.placeName(a.roll.locationId).localeCompare(D.placeName(b.roll.locationId), "de") || (map.get(a.key) ?? 999) - (map.get(b.key) ?? 999)), picked = new Set();
+    const all = D.allRolls(), map = D.slotMap(all), mine = all.filter((x) => p.lines.some((l) => l.cardId === x.card.id) && !D.projects().some((q) => q.id === x.roll.projekt)).sort((a, b) => D.placeName(a.roll.locationId).localeCompare(D.placeName(b.roll.locationId), "de") || (map.get(a.key) ?? 999) - (map.get(b.key) ?? 999)), picked = new Set();
     // Angebrochene Rollen zuerst, und nur so viele, wie das Projekt voraussichtlich braucht.
     for (const l of p.lines) {
       const c = D.card(l.cardId); if (!c) continue;
@@ -819,14 +842,18 @@
       const answer = await room(add);
       if (answer.startsWith("umlagern:")) return go("umlagern/" + enc(answer.slice(9)));
       if (answer !== "ok") return;
-      const changes = new Map(list.map((x) => { const q = pick.get(x.key); return [x.key, q.rest === "leer" ? emptied(x) : { rest: q.rest || undefined, locationId: q.to, ...(q.to === x.roll.heim && x.roll.heimfach ? { fach: x.roll.heimfach } : {}), heim: undefined, heimfach: undefined, projekt: undefined }]; }));
-      if (!write(D.rollWrites(changes))) return;
-      toast("Rollen zurückgelegt."); go("projekt/" + p.id);
+      // Wer nicht auf den reservierten Platz zurückgeht, bekommt einen neuen festen Platz und braucht ein neues Etikett.
+      const other = list.filter((x) => { const q = pick.get(x.key), at = keptSlot(x); return q.rest !== "leer" && at && at.id !== q.to && !isPrinter(q.to); });
+      if (other.length && !await ask("Neuer fester Platz?", [...other.map((x) => "„" + D.label(x.card) + "“ hat den reservierten Platz " + slotName(x.roll.heim, Number(x.roll.heimfach)) + " und zieht nach „" + D.placeName(pick.get(x.key).to) + "“ um."), "Der alte Platz wird frei und das Etikett stimmt nicht mehr."], [["ja", "Umlagern", ""], ["", "Zurück"]])) return;
+      const moved = commit(D.rollWrites(new Map(list.map((x) => { const q = pick.get(x.key); return [x.key, q.rest === "leer" ? emptied(x) : { rest: q.rest || undefined, ...relocate(x, q.to), projekt: undefined }]; }))));
+      if (!moved) return;
+      const say = () => toast("Rollen zurückgelegt.");
+      say(); go("projekt/" + p.id); await new Promise((ok) => setTimeout(ok)); // erst nach dem Seitenwechsel, der schließt offene Fenster
       for (const id of new Set(list.filter((x) => pick.get(x.key).rest === "leer").map((x) => x.card.id))) {
         const c = D.card(id);
         if (c && !c.rolls.length && await ask("Nachkaufen?", "Von „" + D.label(c) + "“ ist keine Rolle mehr da.", [["ja", "Ja, nachkaufen", ""], ["", "Nein"]])) write([D.buyWrite(id, true)]);
       }
-      render(); remind([...pick.values()].map((q) => q.to));
+      render(); if (!await offerLabels(moved, say)) remind([...pick.values()].map((q) => q.to));
     }
     return [note("Wie viel ist noch auf den Rollen?"), list.map((x) => { const q = pick.get(x.key); return h("div", { class: "card" }, h("div", { class: "row-pick" }, q.pic = spool(x.card.hex, q.rest), h("span", { class: "row-main" }, h("strong", {}, x.card.name + " · " + x.card.color))), segment([["voll", "Voll"], ["angebrochen", "Angebr."], ["fast", "Fast leer"], ["leer", "Leer"]], q.rest, (v) => { q.rest = v; const neu = spool(x.card.hex, v); q.pic.replaceWith(neu); q.pic = neu; }, "Restmenge " + x.card.color), field("Lagerort", select(placeOptions(), q.to, (v) => { q.to = v; }), x.roll.heimfach && "Bisher auf " + (D.slotCode(x.roll.heim, x.roll.heimfach) || "Platz " + x.roll.heimfach))); }), button("Zurücklegen", run)];
   }
@@ -841,7 +868,7 @@
     let ready = null, busy = false, turn = 0;
     // Plätze der Rollen: der Stammplatz zählt, auch wenn die Rolle gerade in einem Projekt ist.
     const spotsOf = (c) => { const map = D.slotMap();
-      return c.rolls.map((r) => r.heim && r.heimfach ? { id: r.heim, nr: Number(r.heimfach) } : { id: r.locationId, nr: map.get(c.id + "|" + r.id) }).map((x, i) => ({ ...x, key: c.id + "|" + c.rolls[i].id })).filter((x) => x.nr).filter((x) => !isPrinter(x.id)).map((x) => ({ ...x, code: D.slotCode(x.id, x.nr) })); };
+      return c.rolls.map((roll) => { const key = c.id + "|" + roll.id, at = fixedSpot({ roll, key }, map); return at && { ...at, key, code: D.slotCode(at.id, at.nr) }; }).filter(Boolean); };
     let spots = [];
     const noCode = h("p", { class: "note", hidden: true }, " ", h("a", { href: "#einstellungen/lagerorte" }, "Kürzel vergeben"));
     const which = h("select", { onchange: () => draw(true) }), whichField = field("Platz auf dem Etikett", which, "Zieht die Rolle um, drucke ein neues Etikett.");
@@ -878,19 +905,20 @@
       if (!same) {
         const found = c ? spotsOf(c) : [], bare = found.find((x) => !x.code); spots = found.filter((x) => x.code);
         noCode.hidden = !bare; if (bare) noCode.firstChild.textContent = "„" + D.placeName(bare.id) + "“ hat noch kein Kürzel. ";
-        which.replaceChildren(...spots.map((x, i) => h("option", { value: i }, x.code + " · " + D.placeName(x.id))), h("option", { value: "ohne" }, "Ohne Platz"));
-        const at = spots.findIndex((x) => x.code === code);
-        which.value = spots.length ? String(Math.max(0, at)) : "ohne"; whichField.hidden = !spots.length;
+        const at = spots.findIndex((x) => x.code === code), open = spots.length > 1 && at < 0 && code !== "ohne";
+        which.replaceChildren(...(open ? [h("option", { value: "?" }, "Bitte wählen")] : []), ...spots.map((x, i) => h("option", { value: i }, x.code + " · " + D.placeName(x.id))), h("option", { value: "ohne" }, "Ohne Platz"));
+        which.value = open ? "?" : !spots.length || (at < 0 && code === "ohne") ? "ohne" : String(Math.max(0, at)); whichField.hidden = !spots.length;
       }
       listDue(); ready = null; print.disabled = share.disabled = true; canvas.hidden = !c; status.textContent = "";
       if (!c) return;
+      if (which.value === "?") { canvas.hidden = true; status.textContent = "Von diesem Filament gibt es mehrere Rollen. Wähle zuerst den Platz."; return; }
       try { const made = await core.render(labelOf(c)); if (me !== turn) return; ready = made; core.show(canvas, made); print.disabled = busy; share.disabled = false; }
       catch { if (me === turn) status.textContent = "Das Etikett konnte nicht erstellt werden. Lade die App neu."; }
     }
     draw(); if (bluetooth) core.remember(() => {});
     const label = h("section", {}, h("h2", {}, "Etikett drucken"), h("div", { class: "card" }, field("Filament", pick), whichField, noCode, canvas, canPrint && field("Anzahl", counter(copies)), canPrint && print, share, status,
       note(bluetooth ? "Schalte den Etikettendrucker ein. Beende vorher alle anderen Programme, die auf ihn zugreifen, zum Beispiel die App des Herstellers auf dem iPhone." : phone ? "Gedruckt wird über den Browser Bluefy. Schalte den Etikettendrucker ein und beende vorher die App des Herstellers." : "Safari darf nicht auf den Etikettendrucker zugreifen. Öffne die App dafür in Chrome.")));
-    const scan = (camera || phone) && h("section", {}, h("h2", {}, "Etikett scannen"), h("div", { class: "card" }, button("Kamera starten", openScanner), h("p", { id: "scan-note", class: "note", role: "status" }), h("label", { class: "button soft" }, "QR-Foto auswählen", h("input", { type: "file", accept: "image/*", hidden: true, onchange: (e) => scanPhoto(e.target.files[0]) }))));
+    const scan = (camera || phone) && h("section", {}, h("h2", {}, "Etikett scannen"), h("div", { class: "card" }, button("Kamera starten", openScanner), h("p", { id: "scan-note", class: "note", role: "status" }), h("label", { class: "button soft" }, "QR-Foto auswählen", h("input", { type: "file", accept: "image/*", onchange: (e) => scanPhoto(e.target.files[0]) }))));
     return wanted ? [label, dueBox] : [scan, dueBox, label];
   }
   const scanner = document.getElementById("filament-scanner"), video = scanner.querySelector("video"), scanText = scanner.querySelector("p");
@@ -986,7 +1014,9 @@
       const count = p ? rolls.filter((x) => x.roll.locationId === p.id).length : 0;
       return placeForm(p, (id) => { render(); remind([id]); }, p && button("Entfernen", async () => {
         if (count) return toast("Lagere zuerst die " + rollCount(count) + " um.");
-        if (await ask("„" + p.name + "“ entfernen?", "Der Lagerort ist leer.", [["ja", "Entfernen", "danger"], ["", "Behalten"]]) && write([[D.PLACES, list.filter((x) => x.id !== p.id)]])) render();
+        const kept = D.allRolls().filter((x) => home(x.roll)?.id === p.id);
+        if (kept.length) return ask("Hier ist noch reserviert", [...kept.map((x) => slotName(p.id, Number(x.roll.heimfach)) + " gehört zu „" + D.label(x.card) + "“."), "Gib " + (kept.length === 1 ? "dieser Rolle" : "diesen Rollen") + " zuerst einen anderen Platz. Danach lässt sich „" + p.name + "“ entfernen."], [["", "Verstanden"]]);
+        if (await ask("„" + p.name + "“ entfernen?", "Der Lagerort ist leer.", [["ja", "Entfernen", "danger"], ["", "Behalten"]]) && write([[D.PLACES, D.places().filter((x) => x.id !== p.id)]])) render();
       }, "plain danger-text"));
     };
     return [note("Ein Platz ist ein Behältnis mit einer Rolle. Aus Kürzel und Nummer wird die Beschriftung, zum Beispiel S01 bis S12. Änderst du ein Kürzel, drucke die Etiketten neu."), list.filter((p) => !p.drucker).map(form), h("h2", {}, "Neuer Lagerort"), form(null)];
@@ -1015,6 +1045,8 @@
     head("Datensicherung", "einstellungen", "", "", "Einstellungen");
     const last = D.text("filament-letzte-sicherung"), status = h("p", { class: "note", role: "status" });
     const undo = localStorage.getItem(D.P + "vorher");
+    const snapshot = () => ({ ...window.FilamentPrivacy.snapshot(D.all()), appVersion: Number(VERSION) });
+    const store = (data, extra, text) => { window.FilamentPrivacy.download(data, "Filament-Bestand-Sicherung " + D.today() + extra + ".json"); D.save([["filament-letzte-sicherung", new Date().toISOString()]]); status.textContent = text; };
     async function load(file) {
       if (!file) return;
       try {
@@ -1032,15 +1064,22 @@
       } catch (e) { status.textContent = e.message; }
     }
     return [note(last ? "Letzte Sicherung: " + new Date(last).toLocaleString("de-DE") : "Auf diesem Gerät wurde noch keine Sicherung erstellt."),
-      button("Sicherung erstellen", () => { window.FilamentPrivacy.download(window.FilamentPrivacy.snapshot(D.all()), "Filament-Bestand-Sicherung " + D.today() + ".json"); D.save([["filament-letzte-sicherung", new Date().toISOString()]]); status.textContent = "Die Sicherung liegt in deinen Downloads."; }),
-      h("label", { class: "button soft" }, "Sicherung einspielen", h("input", { type: "file", accept: ".json,application/json", hidden: true, onchange: (e) => { load(e.target.files[0]); e.target.value = ""; } })), status,
+      button("Sicherung erstellen", () => store(snapshot(), "", "Die Sicherung liegt in deinen Downloads. Sie ist nicht verschlüsselt.")),
+      button("Mit Passwort sichern", async () => {
+        const a = h("input", { type: "password", autocomplete: "new-password" }), b = h("input", { type: "password", autocomplete: "new-password" });
+        if (!await ask("Sicherung schützen", ["Mindestens 15 Zeichen. Ohne dieses Passwort lässt sich die Sicherung nicht mehr öffnen.", field("Passwort", a), field("Passwort wiederholen", b)], [["ja", "Sichern", ""], ["", "Abbrechen"]])) return;
+        if (a.value !== b.value) { status.textContent = "Die beiden Passwörter sind verschieden. Es wurde keine Sicherung erstellt."; return; }
+        status.textContent = "Wird verschlüsselt …";
+        try { store(await window.FilamentPrivacy.encryptBackup(snapshot(), a.value), " geschützt", "Die geschützte Sicherung liegt in deinen Downloads."); } catch (e) { status.textContent = e.message; }
+      }, "soft"),
+      h("label", { class: "button soft" }, "Sicherung einspielen", h("input", { type: "file", accept: ".json,application/json", onchange: (e) => { load(e.target.files[0]); e.target.value = ""; } })), status,
       undo && h("div", { class: "list space" }, row({ name: "Stand vor dem letzten Einspielen zurückholen", link: true, onclick: async () => { if (await ask("Stand zurückholen?", "Der Bestand von vor dem Einspielen kommt zurück.", [["ja", "Zurückholen", ""], ["", "Abbrechen"]]) && D.restore(D.checkBackup(JSON.parse(undo)))) go("bestand"); } }))];
   }
 
   /* ---------- Übernahme aus Bambu Studio ---------- */
   const B = window.Bambu, NEW = "neu";
   let profs = [], pick = {}, printerPick = {};
-  let plate = localStorage.getItem("studio-platte") in D.PLATES ? localStorage.getItem("studio-platte") : "textured";
+  let plate = localStorage.getItem(D.P + "studio-platte") in D.PLATES ? localStorage.getItem(D.P + "studio-platte") : "textured";
   function pageImport() {
     head("Aus Bambu Studio", "einstellungen", "", "", "Einstellungen");
     if (phone) return note("Bambu Studio läuft auf dem Mac. Öffne die Bibliothek dort und starte die Übernahme unter „Einstellungen“. Danach erscheinen die Werte über den Abgleich von selbst auf diesem iPhone.");
@@ -1058,28 +1097,34 @@
       }
       render();
     };
-    const files = (dir) => h("input", { type: "file", multiple: true, hidden: true, ...(dir ? { webkitdirectory: true } : { accept: ".json" }), onchange: (e) => read(e.target.files) });
+    const files = (dir) => h("input", { type: "file", multiple: true, ...(dir ? { webkitdirectory: true } : { accept: ".json" }), onchange: (e) => read(e.target.files) });
     return [h("div", { class: "card" }, h("ol", {}, h("li", {}, "Pfad kopieren: ", h("code", {}, path), " ", button("Kopieren", async () => { try { await navigator.clipboard.writeText(path); toast("Pfad kopiert."); } catch { toast("Kopieren ging nicht. Markiere den Pfad von Hand."); } }, "plain")), h("li", {}, "Auf „Ordner auswählen“ klicken, dort ⇧⌘G drücken, den Pfad einfügen und bestätigen.")),
       h("label", { class: "button" }, "Ordner auswählen", files(true)), h("label", { class: "button soft" }, "Einzelne Dateien", files(false)), note("Die Dateien bleiben auf deinem Mac. Den K-Wert schreibst du in Bambu Studio in die Notizen, zum Beispiel K=0.021, dann kommt er mit."), status), profs.length > 0 && importList()];
   }
   const RANK = { fragen: 0, neu: 1, sicher: 2, bekannt: 3 };
+  // Ein neuer Drucker bekommt die Düse, für die es Profile gibt. Bei mehreren Größen gilt 0,4 mm, sonst die kleinste.
+  const freshSize = (name) => { const all = [...new Set(profs.filter((p) => p.printer === name).map((p) => p.diameter))].sort((a, b) => a - b); return String(all.includes(0.4) ? 0.4 : all[0] ?? 0.4).replace(".", ","); };
+  // Ausgewählte Profile, für die der Drucker keine passende Düse hat.
+  const missed = (targets) => profs.filter((p) => pick[p.base].to && printerPick[p.printer] && !targets.some((t) => t.base === p.base && t.from.has(p)));
+  const missText = (p) => p.printer + " hat keine Düse mit " + String(p.diameter).replace(".", ",") + " mm";
   function importTargets() {
     const res = new Map();
     for (const p of [...profs].sort((a, b) => a.time - b.time)) {
       const to = pick[p.base].to, pid = printerPick[p.printer];
       if (!to || !pid) continue;
-      const printer = pid === NEW ? { id: NEW + p.printer, name: p.printer, fresh: true } : D.printers().find((x) => x.id === pid);
+      const printer = pid === NEW ? { id: NEW + p.printer, name: p.printer, fresh: true, diameter: freshSize(p.printer) } : D.printers().find((x) => x.id === pid);
       if (!printer) continue;
-      for (const n of printer.fresh ? [{ id: "0", position: 0, diameter: "0,4" }] : D.nozzles(printer)) {
+      for (const n of printer.fresh ? [{ id: "0", position: 0, diameter: printer.diameter }] : D.nozzles(printer)) {
         if (Number(String(n.diameter || "0,4").replace(",", ".")) !== p.diameter) continue;
         const card = to === NEW ? NEW + p.base : to, old = printer.fresh || to === NEW ? {} : D.profile(to, printer.id, n.id), next = B.values(p, n.position, plate, old);
-        res.set([card, printer.id, n.id].join("|"), { base: p.base, card, printer, nozzle: n, old, next, changes: Object.keys(next).filter((k) => next[k] !== old[k]) });
+        const slot = [card, printer.id, n.id].join("|");
+        res.set(slot, { from: new Set([...(res.get(slot)?.from ?? []), p]), base: p.base, card, printer, nozzle: n, old, next, changes: Object.keys(next).filter((k) => next[k] !== old[k]) });
       }
     }
     return [...res.values()];
   }
   function importList() {
-    const all = D.cards(), targets = importTargets(), bases = Object.keys(pick).sort((a, b) => RANK[pick[a].kind] - RANK[pick[b].kind] || a.localeCompare(b, "de"));
+    const all = D.cards(), targets = importTargets(), lost = missed(targets), bases = Object.keys(pick).sort((a, b) => RANK[pick[a].kind] - RANK[pick[b].kind] || a.localeCompare(b, "de"));
     const box = h("div");
     const items = bases.map((base) => {
       const q = pick[base], c = all.find((x) => x.id === q.to), hits = targets.filter((t) => t.base === base), d = q.draft;
@@ -1091,11 +1136,12 @@
         field("Filament", select(opts, q.to, (v) => { q.to = v; render(); })),
         q.to === NEW && h("div", { class: "pair" }, field("Name", input({ value: d.name, maxLength: 100, oninput: (e) => { d.name = e.target.value; } })), field("Farbe", input({ value: d.color, maxLength: 60, placeholder: "z. B. Gelb", oninput: (e) => { d.color = e.target.value; } })),
           field("Rollen im Bestand", h("input", { type: "number", min: 0, max: 20, value: d.rolls, oninput: (e) => { d.rolls = Math.min(20, Math.max(0, Math.floor(Number(e.target.value)) || 0)); } })), field("Lagerort", select(placeOptions(undefined, false), d.place, (v) => { d.place = v; }))),
-        hits.map((t) => h("p", { class: "note" }, h("b", {}, t.printer.name + " · " + (t.printer.fresh ? "0,4 mm" : D.nozzleText(t.printer, t.nozzle)) + ": "), !t.changes.length ? "Schon aktuell" : VALUE_ROWS.filter(([k]) => t.changes.includes(k)).map(([k, l, u]) => l + " " + (t.old[k] ? t.old[k] + " → " : "") + t.next[k] + (u ? " " + u : "")).join(" · ") || "Betttemperaturen der Platten")));
+        hits.map((t) => h("p", { class: "note" }, h("b", {}, t.printer.name + " · " + (t.printer.fresh ? t.nozzle.diameter + " mm" : D.nozzleText(t.printer, t.nozzle)) + ": "), !t.changes.length ? "Schon aktuell" : VALUE_ROWS.filter(([k]) => t.changes.includes(k)).map(([k, l, u]) => l + " " + (t.old[k] ? t.old[k] + " → " : "") + t.next[k] + (u ? " " + u : "")).join(" · ") || "Betttemperaturen der Platten")),
+        lost.filter((p) => p.base === base).map((p) => h("p", { class: "note warn" }, "Wird ausgelassen: " + missText(p) + ". Ergänze sie zuerst unter „Drucker und Düsen“.")));
     });
     const waiting = bases.filter((b) => pick[b].kind === "fragen" && !pick[b].to).length;
     const heads = h("div", { class: "card" }, Object.keys(printerPick).map((n) => field("Drucker „" + n + "“", select([["", "Nicht übernehmen"], ...D.printers().map((p) => [p.id, p.name]), [NEW, "Neu anlegen"]], printerPick[n], (v) => { printerPick[n] = v; render(); }))),
-      field("Druckplatte, falls noch keine gewählt ist", select(Object.entries(D.PLATES), plate, (v) => { plate = v; localStorage.setItem("studio-platte", v); render(); })));
+      field("Druckplatte, falls noch keine gewählt ist", select(Object.entries(D.PLATES), plate, (v) => { plate = v; localStorage.setItem(D.P + "studio-platte", v); render(); })));
     box.append(h("h2", {}, profs.length + " Profile gefunden"), heads, ...items, button("Übernehmen", () => saveImport(targets)), waiting ? note(waiting + (waiting === 1 ? " Profil wartet" : " Profile warten") + " noch auf deine Auswahl und bleibt sonst weg.") : "");
     return box;
   }
@@ -1123,18 +1169,21 @@
       links[base] = id; if (p.fid) links["id:" + p.fid] = id;
     }
     if (!Object.values(pick).some((q) => q.to)) return toast("Es ist nichts ausgewählt.");
+    const lost = missed(targets);
+    if (lost.length && !await ask("Nicht alle Druckwerte passen", [...new Set(lost.map((p) => "„" + p.base + "“: " + missText(p) + "."))].concat("Diese Werte werden ausgelassen."), [["ja", "Rest übernehmen", ""], ["", "Zurück"]])) return;
     const answer = await room(add);
     if (answer.startsWith("umlagern:")) return go("umlagern/" + enc(answer.slice(9)));
     if (answer !== "ok") return;
-    for (const t of targets) if (t.printer.fresh && !ids[t.printer.id]) { ids[t.printer.id] = crypto.randomUUID(); printers.push({ id: ids[t.printer.id], name: t.printer.name, diameters: ["0,4"] }); }
+    for (const t of targets) if (t.printer.fresh && !ids[t.printer.id]) { ids[t.printer.id] = crypto.randomUUID(); printers.push({ id: ids[t.printer.id], name: t.printer.name, diameters: [t.printer.diameter] }); }
     if (Object.keys(ids).length) list.push([D.PRINTERS, printers]);
     if (JSON.stringify(recs) !== before) list.push([D.ROLLS, recs]);
     for (const [id, rolls] of stock) list.push([D.STOCK + id, rolls]);
     for (const t of targets) if (t.changes.length) list.push([D.profileKey(made[t.card] ?? t.card, ids[t.printer.id] ?? t.printer.id, t.nozzle.id), { ...t.old, ...t.next }]);
     list.push([D.LINKS, links]);
     if (!write(list)) return;
-    const n = Object.values(pick).filter((q) => q.to).length; profs = []; pick = {};
-    toast(n + (n === 1 ? " Profil" : " Profile") + " übernommen."); go("bestand"); remind(add.keys());
+    const saved = targets.filter((t) => t.changes.length).length, same = targets.length - saved, cards = stock.size, many = (n, one, more) => n > 0 && n + " " + (n === 1 ? one : more);
+    profs = []; pick = {};
+    toast([many(cards, "Filament angelegt", "Filamente angelegt"), many(saved, "Druckprofil gespeichert", "Druckprofile gespeichert"), many(same, "war schon aktuell", "waren schon aktuell"), many(lost.length, "ausgelassen, Düse fehlt", "ausgelassen, Düse fehlt")].filter(Boolean).join(", ") + "."); go("bestand"); remind(add.keys());
   }
 
   /* ---------- Seiten ---------- */
@@ -1176,7 +1225,12 @@
   }
   function render() {
     if (!scanner.hidden) stopScanner();
-    const nodes = [page()].flat(3).filter(Boolean);
+    let nodes;
+    try { nodes = [page()].flat(3).filter(Boolean); }
+    catch (e) { // Notausgang: Die Datensicherung bleibt immer erreichbar.
+      setTimeout(() => { throw e; });
+      head("Das hat nicht geklappt", "", "", ""); nodes = [note("Diese Seite lässt sich mit den gespeicherten Daten nicht anzeigen. Deine Daten sind noch da. Du kannst eine Sicherung einspielen oder den Stand davor zurückholen."), button("Zur Datensicherung", () => go("einstellungen/sicherung"))];
+    }
     view.replaceChildren(...nodes);
     const tab = TABS[location.hash.slice(1).split("/")[0]] ?? 0;
     document.querySelectorAll("#tabbar a").forEach((a, i) => (i === tab ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
@@ -1186,6 +1240,7 @@
   let lastHash = location.hash;
   window.addEventListener("hashchange", () => { document.querySelectorAll("dialog.sheet[open]").forEach((d) => { d.close(); d.remove(); }); if (location.hash.slice(1, 8) !== "anlegen" && location.hash.slice(1, 9) !== "umlagern") draft = null; render(); if (lastHash !== location.hash) window.scrollTo(0, 0); lastHash = location.hash; });
   window.addEventListener("storage", (e) => { if (e.key?.startsWith(D.P + "filament-") && !view.querySelector("form")) render(); });
+  if (!D.probe && "serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("./sw.js").catch(() => {});
   navigator.mediaDevices?.enumerateDevices?.().then((l) => { camera = l.some((d) => d.kind === "videoinput"); if (location.hash === "#scan") render(); }).catch(() => {});
   render();
 })();

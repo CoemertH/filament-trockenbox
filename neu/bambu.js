@@ -36,8 +36,7 @@ window.Bambu = (() => {
     if (bed && bed !== "0") { out.platte = name; out.bett = bed; }
     out.fluss = at("filament_max_volumetric_speed");
     out.flussverhaeltnis = at("filament_flow_ratio");
-    if (String(list(j.enable_pressure_advance)[0]) === "1") out.kWert = D.kValue(at("pressure_advance"));
-    out.kWert = noteK(j) || out.kWert;
+    out.kWert = noteK(j); // Leons Regel: Der K-Wert zählt nur aus der Notiz.
     Object.assign(out, beds);
     for (const k of Object.keys(out)) if (!out[k]) delete out[k];
     return out;

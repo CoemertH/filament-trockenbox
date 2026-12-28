@@ -9,8 +9,20 @@ window.Daten = (() => {
     VARIANTS = "filament-duesenvarianten", PROJECTS = "filament-projektliste", BUY = "filament-nachkaufen", LINKS = "filament-bambu", STOCK = "filament-bestand:";
   const broken = new Set();
 
-  const keys = () => Object.keys(localStorage).filter((k) => k.startsWith(P + "filament-")).map((k) => k.slice(P.length));
-  const text = (k) => localStorage.getItem(P + k);
+  // over: ein nur gedachter Stand im Arbeitsspeicher, zum Vorausrechnen und Prüfen, ohne zu speichern.
+  let over = null;
+  const keys = () => over ? Object.keys(over) : Object.keys(localStorage).filter((k) => k.startsWith(P + "filament-")).map((k) => k.slice(P.length));
+  const text = (k) => (over ? over[k] ?? null : localStorage.getItem(P + k));
+  function within(records, f) {
+    const seen = [...broken]; over = records; broken.clear();
+    try { return f(); } finally { over = null; broken.clear(); seen.forEach((k) => broken.add(k)); }
+  }
+  // Rechnet mit den Änderungen, als wären sie schon gespeichert.
+  function plan(writes, f) {
+    const now = Object.fromEntries(keys().map((k) => [k, text(k)]));
+    for (const [k, v] of writes) v === null ? delete now[k] : (now[k] = typeof v === "string" ? v : JSON.stringify(v));
+    return within(now, f);
+  }
   const isList = (v) => Array.isArray(v) && v.every((x) => x && typeof x === "object" && typeof x.id === "string");
   const isMap = (v) => !!v && typeof v === "object" && !Array.isArray(v);
   function read(k, fallback, ok) {
@@ -61,14 +73,16 @@ window.Daten = (() => {
     } catch { /* alte Angabe unlesbar */ }
     return rec.trocknung ?? "";
   }
+  const str = (v) => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
   function make(id, rec, fixed) {
     const title = (rec?.material ?? fixed.title).trim(), color = (rec?.farbe ?? fixed.color).trim();
-    const vendor = (rec ? rec.hersteller ?? "" : fixed.vendor).trim() || (/^bambu lab\b/i.test(title) ? "Bambu Lab" : /^sunlu\b/i.test(title) ? "SUNLU" : "");
+    const vendor = (rec ? str(rec.hersteller) : fixed.vendor).trim() || (/^bambu lab\b/i.test(title) ? "Bambu Lab" : /^sunlu\b/i.test(title) ? "SUNLU" : "");
     const name = vendor && plain(title).startsWith(plain(vendor) + " ") ? title.slice(vendor.length).trim() : title;
     const specs = {};
-    for (const k of SPECS) specs[k] = (rec ? (k === "trocknung" ? drying(rec) : rec[k]) : fixed.specs[k]) ?? "";
+    for (const k of SPECS) specs[k] = str(rec ? (k === "trocknung" ? drying(rec) : rec[k]) : fixed.specs[k]);
+    for (const k of ["produktseite", "datenblatt"]) if (!/^https?:\/\//i.test(specs[k])) specs[k] = ""; // nur echte Webadressen
     const all = stock(id);
-    return { id, rec, fixed, title, vendor, name, color, material: material(title, rec?.materialart), hex: /^#[0-9a-f]{6}$/i.test(rec?.farbton ?? "") ? rec.farbton : colorHex(color),
+    return { id, rec, fixed, title, vendor, name, color, material: material(title, str(rec?.materialart)), hex: /^#[0-9a-f]{6}$/i.test(str(rec?.farbton)) ? rec.farbton : colorHex(color),
       specs, factory: /^bambu/i.test(vendor), rolls: all.filter((r) => !r.archived), all, bambuId: rec?.bambuId ?? "" };
   }
   function cards() {
@@ -118,8 +132,7 @@ window.Daten = (() => {
   // Alte Rollen kannten nur die Verpackung. Was dort nicht stand, bleibt offen und wird nicht geraten.
   const level = (r) => (LEVELS[r.rest] ? r.rest : r.packaging === "sealed" ? "voll" : r.packaging === "opened" ? "angebrochen" : "");
   const newRoll = (locationId) => ({ id: crypto.randomUUID(), weight: "", packaging: "unknown", locationId, rest: "voll" });
-  const rollName = (c, r) => r.name || "Rolle " + (c.rolls.findIndex((x) => x.id === r.id) + 1);
-  const lastDry = (r) => (Array.isArray(r.drying) ? r.drying : []).reduce((m, d) => (d.date > m ? d.date : m), "");
+  const lastDry = (r) => (Array.isArray(r.drying) ? r.drying : []).reduce((m, d) => (typeof d?.date === "string" && d.date > m ? d.date : m), "");
   // changes: Map von „Karte|Rolle“ auf neue Angaben. undefined entfernt eine Angabe.
   function rollWrites(changes) {
     const byCard = new Map(), moves = (c) => "locationId" in c || "fach" in c || "archived" in c, nr = new Map();
@@ -133,7 +146,7 @@ window.Daten = (() => {
       if (Number.isInteger(wish) && wish >= 1 && wish <= slotCount(now.locationId) && !used.has(wish)) { used.add(wish); nr.set(key, wish); }
       else later.push([key, now.locationId]);
     }
-    for (const [key, id] of later) { const [n] = nextSlots(id, 1, usedIn(id), everyone); if (n) nr.set(key, n); }
+    for (const [key, id] of later) { const [n] = nextSlots(id, 1, usedIn(id), everyone.filter((x) => !moving.some(([k]) => k === x.key))); if (n) nr.set(key, n); }
     for (const [key, change] of changes) {
       const [cid, rid] = key.split("|");
       if (!byCard.has(cid)) byCard.set(cid, stock(cid));
@@ -153,7 +166,7 @@ window.Daten = (() => {
   function buyWrite(id, on) { const m = read(BUY, {}, isMap); on ? (m[id] = today()) : delete m[id]; return [BUY, m]; }
 
   /* ---------- Lagerorte ---------- */
-  const places = () => read(PLACES, [], isList);
+  const places = () => read(PLACES, [], (v) => isList(v) && v.every((p) => typeof p.name === "string"));
   const placeName = (id) => places().find((p) => p.id === id)?.name ?? "Ohne Lagerort";
   // Freie Plätze: null heißt, es wurde keine Zahl angegeben. Negativ heißt überfüllt.
   function free(id, rolls = allRolls()) {
@@ -185,11 +198,11 @@ window.Daten = (() => {
     return { size, at, rest, back };
   }
   const slotMap = (rolls = allRolls()) => new Map(places().flatMap((p) => [...slots(p.id, rolls).at].map(([n, x]) => [x.key, n])));
-  // Nimmt zuerst Plätze, auf die keine Rolle aus einem Projekt zurückkommt.
+  // Reservierte Plätze werden nie von selbst vergeben. Ist sonst nichts frei, bleibt die Rolle ohne Nummer.
   function nextSlots(id, count, used, rolls = allRolls()) {
     const { size, at, back } = slots(id, rolls), out = [];
     used ??= new Set(at.keys());
-    for (const spare of [true, false]) for (let n = 1; n <= size && out.length < count; n++) if (!used.has(n) && (!spare || !back.has(n))) { used.add(n); out.push(n); }
+    for (let n = 1; n <= size && out.length < count; n++) if (!used.has(n) && !back.has(n)) { used.add(n); out.push(n); }
     return out;
   }
   function newRolls(id, count, used) { const nr = nextSlots(id, count, used); return Array.from({ length: count }, (_, i) => ({ ...newRoll(id), ...(nr[i] ? { fach: nr[i] } : {}) })); }
@@ -205,7 +218,7 @@ window.Daten = (() => {
   const ownPrinters = () => read(PRINTERS, [], (v) => isList(v) && v.every((p) => typeof p.name === "string" && Array.isArray(p.diameters)));
   function printers(all = false) {
     const m = metaAll(), hasOld = keys().some((k) => k.startsWith("filament-x2d:"));
-    const list = [...(meta("__setup").legacyX2d || m.x2d || hasOld ? [X2D] : []), ...ownPrinters()].map((p) => ({ ...p, name: meta(p.id).name ?? p.name, archived: !!meta(p.id).archived }));
+    const list = [...(meta("__setup").legacyX2d || m.x2d || hasOld ? [X2D] : []), ...ownPrinters()].map((p) => ({ ...p, name: str(meta(p.id).name) || p.name, archived: !!meta(p.id).archived }));
     return all ? list : list.filter((p) => !p.archived);
   }
   function rawNozzles(p, all) {
@@ -240,14 +253,15 @@ window.Daten = (() => {
     if (c.factory) return "bereit";
     const have = profiles(c.id).filter((x) => hasValues(x.values));
     if (!have.length) return "profil";
-    return have.some((x) => x.values.kalibriert === "ja") ? "bereit" : "kalibrieren";
+    const done = have.filter((x) => x.values.kalibriert === "ja").length;
+    return done === have.length ? "bereit" : done ? "teil" : "kalibrieren";
   }
 
   /* ---------- Bambu-Verknüpfung ---------- */
   const links = () => read(LINKS, {}, isMap);
 
   /* ---------- Projekte ---------- */
-  const projects = () => read(PROJECTS, [], (v) => isList(v) && v.every((p) => typeof p.name === "string" && Array.isArray(p.lines)));
+  const projects = () => read(PROJECTS, [], (v) => isList(v) && v.every((p) => typeof p.name === "string" && Array.isArray(p.lines) && p.lines.every((l) => isMap(l) && typeof l.cardId === "string")));
   function grams(c, r) {
     const m = /(\d+(?:[.,]\d+)?)\s*(kg|g)?/i.exec(c.specs.gewicht), n = m ? parseFloat(m[1].replace(",", ".")) * (/kg/i.test(m[2] ?? "") ? 1000 : 1) : 0;
     const f = (n >= 50 ? n : 1000) / 1000;
@@ -275,6 +289,20 @@ window.Daten = (() => {
       }
       out[k] = v;
     }
+    // Probe im Arbeitsspeicher: Lässt sich der ganze Bestand daraus aufbauen? Erst dann darf er den jetzigen ersetzen.
+    const bad = () => Error("Die Sicherung enthält ungültige Angaben. Es wurde nichts geändert.");
+    const twice = (l) => new Set(l.map((x) => x.id)).size !== l.length;
+    let fine = false;
+    try {
+      fine = within(out, () => {
+        const all = cards(); projects(); links(); read(BUY, {}, isMap); metaAll(); slotMap();
+        if ([records(), places(), ownPrinters(), projects(), ...all.map((c) => c.all)].some(twice)) return false;
+        for (const c of all) { label(c); state(c); for (const r of c.all) { level(r); lastDry(r); if (r.locationId != null && typeof r.locationId !== "string") return false; } }
+        for (const p of printers(true)) nozzles(p, true).forEach((n) => nozzleText(p, n));
+        return broken.size === 0;
+      });
+    } catch { /* unten */ }
+    if (!fine) throw bad();
     return out;
   }
   function restore(records) {
@@ -284,8 +312,8 @@ window.Daten = (() => {
     return save([...Object.keys(now).filter((k) => !(k in records)).map((k) => [k, null]), ...Object.entries(records)]);
   }
 
-  return { probe, P, save, read, text, keys, plain, today, COLORS, MATERIALS, colorHex, material, records, cardOf, cards, card, label, shortCode, fromCode, sameCard, fullTitle, cardWrite, removeCard,
-    ROLLS, STOCK, PLACES, PRINTERS, PROJECTS, LINKS, stock, LEVELS, level, newRoll, newRolls, slots, slotMap, slotCount, CODE, placeCode, slotCode, suggestCode, rollName, lastDry, rollWrites, allRolls, buy, buyWrite, places, placeName, free, freeText,
+  return { probe, P, plan, save, read, text, keys, plain, today, COLORS, MATERIALS, colorHex, material, records, cardOf, cards, card, label, shortCode, fromCode, sameCard, fullTitle, cardWrite, removeCard,
+    ROLLS, STOCK, PLACES, PRINTERS, PROJECTS, LINKS, stock, LEVELS, level, newRoll, newRolls, slots, slotMap, slotCount, CODE, placeCode, slotCode, suggestCode, lastDry, rollWrites, allRolls, buy, buyWrite, places, placeName, free, freeText,
     PLATES, plateKey, meta, metaWrite, ownPrinters, printers, rawNozzles, nozzles, nozzleText, profileKey, profile, profiles, hasValues, kValue, state, links, projects, enough, all, checkBackup, restore,
     broken: () => broken.size > 0 };
 })();
