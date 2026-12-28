@@ -13,7 +13,7 @@ window.Probe = (() => {
   // Beispieldaten, damit man sofort alles ausprobieren kann. Die Mengen und Plätze sind erfunden.
   function sample() {
     const D = window.Daten, a = "00000000-0000-4000-8000-000000000001", b = "00000000-0000-4000-8000-000000000002", rest = ["voll", "angebrochen", "voll", "fast"];
-    const out = { "filament-lagerorte": [{ id: a, name: "Schrank", platz: "14" }, { id: b, name: "Bambu Lab X2D", platz: "4", drucker: "x2d" }], "filament-drucker-meta": { __setup: '{"legacyX2d":true}' } };
+    const out = { "filament-lagerorte": [{ id: a, name: "Schrank", kuerzel: "S", platz: "14" }, { id: b, name: "Bambu Lab X2D", kuerzel: "D", platz: "4", drucker: "x2d" }], "filament-drucker-meta": { __setup: '{"legacyX2d":true}' } };
     window.FilamentKarten.forEach((c, i) => { out[D.STOCK + c.id] = [{ ...D.newRoll(a), rest: rest[i % 4], fach: i + 1 }]; });
     out[D.PROJECTS] = [{ id: "00000000-0000-4000-8000-000000000003", name: "Beispiel: Stadtmodell", lines: window.FilamentKarten.filter((c) => /^sunlu-pla/.test(c.id)).map((c) => ({ cardId: c.id, label: c.title + " · " + c.color, gramm: "150" })) }];
     return Object.fromEntries(Object.entries(out).map(([k, v]) => [k, JSON.stringify(v)]));

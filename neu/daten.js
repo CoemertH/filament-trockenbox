@@ -161,6 +161,15 @@ window.Daten = (() => {
     return Number.isInteger(n) ? n - rolls.filter((x) => x.roll.locationId === id).length : null;
   }
   // Nummerierte Plätze: 1 bis zur Zahl, die beim Lagerort steht. Ohne Zahl gibt es keine Nummern.
+  // Kürzel des Lagerorts mit laufender Nummer, zum Beispiel S01. Ohne Kürzel gibt es nur die Nummer.
+  const CODE = /^[A-ZÄÖÜ0-9]{1,4}$/;
+  const placeCode = (id) => { const k = places().find((p) => p.id === id)?.kuerzel; return typeof k === "string" && CODE.test(k) ? k : ""; };
+  const slotCode = (id, nr) => { const k = placeCode(id); return k ? k + (/\d$/.test(k) ? "-" : "") + String(nr).padStart(2, "0") : ""; };
+  function suggestCode(name, except) {
+    const used = new Set(places().filter((p) => p.id !== except).map((p) => p.kuerzel)), t = name.toUpperCase().replace(/[^A-ZÄÖÜ]/g, "") || "L";
+    const list = [t[0], ...[...t.slice(1)].map((x) => t[0] + x), ...Array.from({ length: 99 }, (_, i) => t[0] + (i + 2))];
+    return list.find((x) => !used.has(x)) ?? "";
+  }
   const slotCount = (id) => { const n = parseInt(places().find((p) => p.id === id)?.platz, 10); return n > 0 ? n : 0; };
   // Belegung eines Lagerorts. Doppelte oder zu hohe Nummern gelten als „ohne Nummer“.
   function slots(id, rolls = allRolls()) {
@@ -272,7 +281,7 @@ window.Daten = (() => {
   }
 
   return { probe, P, save, read, text, keys, plain, today, COLORS, MATERIALS, colorHex, material, records, cardOf, cards, card, label, shortCode, fromCode, sameCard, fullTitle, cardWrite, removeCard,
-    ROLLS, STOCK, PLACES, PRINTERS, PROJECTS, LINKS, stock, LEVELS, level, newRoll, newRolls, slots, slotMap, slotCount, rollName, lastDry, rollWrites, allRolls, buy, buyWrite, places, placeName, free, freeText,
+    ROLLS, STOCK, PLACES, PRINTERS, PROJECTS, LINKS, stock, LEVELS, level, newRoll, newRolls, slots, slotMap, slotCount, CODE, placeCode, slotCode, suggestCode, rollName, lastDry, rollWrites, allRolls, buy, buyWrite, places, placeName, free, freeText,
     PLATES, plateKey, meta, metaWrite, ownPrinters, printers, rawNozzles, nozzles, nozzleText, profileKey, profile, profiles, hasValues, kValue, state, links, projects, enough, all, checkBackup, restore,
     broken: () => broken.size > 0 };
 })();

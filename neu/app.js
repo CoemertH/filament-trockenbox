@@ -21,10 +21,10 @@
   const go = (hash, replace) => { if (location.hash === "#" + hash) return render(); history[replace ? "replaceState" : "pushState"](null, "", "#" + hash); window.dispatchEvent(new Event("hashchange")); };
   const enc = encodeURIComponent, de = (d) => d.split("-").reverse().join(".");
   // Die Wicklung der gezeichneten Spule ist so dick wie die Restmenge.
-  const spool = (hex, level) => h("span", { class: "spool" + (hex ? "" : " spool-open") + (level === "fast" || level === "angebrochen" ? " spool-" + level : ""), style: hex ? "--c:" + hex : "", "aria-hidden": "true" });
-  const cardLevel = (c) => { const l = c.rolls.map((r) => D.level(r)); return ["voll", "", "angebrochen", "fast"].find((x) => l.includes(x)); };
-  const spot = (r, key, map = D.slotMap()) => D.placeName(r.locationId) + (map.has(key) ? " · Platz " + map.get(key) : "");
-  const cardSpot = (c, map) => { if (!c.rolls.length) return ""; const one = c.rolls.every((r) => r.locationId === c.rolls[0].locationId), nr = c.rolls.map((r) => map.get(c.id + "|" + r.id)); return one && nr.every(Boolean) ? D.placeName(c.rolls[0].locationId).replace(/^Bambu Lab /, "") + " " + nr.sort((a, b) => a - b).join(", ") : rollCount(c.rolls.length); };
+  const spool = (hex, level) => h("span", { class: "spool" + (hex ? "" : " spool-open") + (["fast", "angebrochen", "leer"].includes(level) ? " spool-" + level : ""), style: hex ? "--c:" + hex : "", "aria-hidden": "true" });
+  const cardLevel = (c) => { if (!c.rolls.length) return "leer"; const l = c.rolls.map((r) => D.level(r)); return ["voll", "", "angebrochen", "fast"].find((x) => l.includes(x)); };
+  const spot = (r, key, map = D.slotMap()) => D.placeName(r.locationId) + (map.has(key) ? " · " + (D.slotCode(r.locationId, map.get(key)) || "Platz " + map.get(key)) : "");
+  const cardSpot = (c, map) => { if (!c.rolls.length) return ""; const one = c.rolls.every((r) => r.locationId === c.rolls[0].locationId), nr = c.rolls.map((r) => map.get(c.id + "|" + r.id)); return one && nr.every(Boolean) ? D.placeCode(c.rolls[0].locationId) ? nr.sort((a, b) => a - b).map((n) => D.slotCode(c.rolls[0].locationId, n)).join(", ") : D.placeName(c.rolls[0].locationId).replace(/^Bambu Lab /, "") + " " + nr.sort((a, b) => a - b).join(", ") : rollCount(c.rolls.length); };
   const group = (head, ...rows) => h("section", {}, head && h("h2", {}, head), h("div", { class: "list" }, ...rows));
   // Eine Zeile sieht überall gleich aus: Farbe, Name, Zusatz, rechts Wert und Zustand.
   function row({ hex, level, name, sub, value, state, tone, href, onclick, link, danger }) {
@@ -98,7 +98,7 @@
   }
   const placeOptions = (none = "Ohne Lagerort") => { const r = D.allRolls(); return [["", none], ...D.places().map((p) => { const f = D.free(p.id, r); return [p.id, p.name + (f === null ? "" : " (" + D.freeText(f) + ")")]; })]; };
   const NEWPLACE = "neu:ort";
-  const defaultPlace = () => { const p = D.places(); if (p.length < 2) return p[0]?.id ?? ""; const r = D.allRolls(); return p.map((x) => [x.id, D.free(x.id, r) ?? -1]).sort((a, b) => b[1] - a[1])[0][0]; };
+  const defaultPlace = () => { const every = D.places(), shelf = every.filter((x) => !x.drucker), p = shelf.length ? shelf : every; if (p.length < 2) return p[0]?.id ?? ""; const r = D.allRolls(); return p.map((x) => [x.id, D.free(x.id, r) ?? -1]).sort((a, b) => b[1] - a[1])[0][0]; };
 
   /* ---------- Bestand ---------- */
   const rollCount = (n) => n + (n === 1 ? " Rolle" : " Rollen");
@@ -111,8 +111,15 @@
     return ["Druckbereit", "good"];
   }
   const cardRow = (c, map) => { const [state, tone] = badge(c); return row({ hex: c.hex, level: cardLevel(c), name: c.name, sub: [c.vendor, c.color].filter(Boolean).join(" · "), value: cardSpot(c, map), state, tone, href: "filament/" + enc(c.id) }); };
-  let query = "", filter = "", only = "";
-  const stockTabs = (on) => segment([["f", "Nach Filament"], ["l", "Nach Lagerort"]], on, (v) => go(v === "f" ? "bestand" : "bestand/lagerort", true), "Ansicht");
+  let stockView = "bestand", query = "", filter = "", only = "";
+  const stockTabs = (on) => segment([["l", "Nach Lagerort"], ["f", "Nach Filament"]], on, (v) => go(v === "f" ? "bestand/filament" : "bestand/lagerort", true), "Ansicht");
+  // Was bei den Lagerorten noch fehlt, steht in beiden Ansichten oben.
+  function placeHints() {
+    const all = D.places(), open = all.filter((p) => p.platz === undefined), bare = all.filter((p) => !D.placeCode(p.id)), names = (l) => l.map((p) => p.name).join(", ");
+    if (!all.length) return group("", row({ name: "Lagerort einrichten", sub: "Dann weißt du immer, wo eine Rolle liegt", href: "einstellungen/lagerorte" }));
+    if (open.length) return group("", row({ name: "Wie viele Rollen passen hinein?", sub: names(open) + ": Platz und Kürzel angeben", href: "einstellungen/lagerorte" }));
+    return bare.length > 0 && group("", row({ name: "Kürzel vergeben", sub: names(bare) + ": steht dann auf den Etiketten, zum Beispiel S01", href: "einstellungen/lagerorte" }));
+  }
   function pageStock() {
     head("Bestand", "", "anlegen", "Filament anlegen");
     const all = D.cards(), map = D.slotMap();
@@ -125,7 +132,7 @@
       const w = D.plain(query).split(/\s+/).filter(Boolean);
       const hits = all.filter((c) => (!filter || badge(c)[0] === filter) && (!only || c.material === only) && w.every((x) => D.plain([c.title, c.vendor, c.color, c.material, ...c.rolls.map((r) => D.placeName(r.locationId))].join(" ")).includes(x)));
       const have = hits.filter((c) => c.rolls.length), none = hits.filter((c) => !c.rolls.length);
-      results.replaceChildren(...[have.length && group("", have.map((c) => cardRow(c, map))), none.length && group("Ohne Rolle", none.map((c) => cardRow(c, map))), !hits.length && note("Nichts gefunden.")].filter(Boolean));
+      results.replaceChildren(...[have.length && group("", have.map((c) => cardRow(c, map))), none.length && group("Leer", none.map((c) => cardRow(c, map))), !hits.length && note("Nichts gefunden.")].filter(Boolean));
       for (const b of chips.children) b.setAttribute("aria-pressed", String(b.dataset.value === filter));
     }
     if (counts.size > 1) chips.append(...["", ...counts.keys()].map((s) => h("button", { type: "button", "data-value": s, onclick: () => { filter = s; draw(); } }, s || "Alle")));
@@ -135,20 +142,19 @@
     const kind = select([["", "Alle Materialien"], ...kinds.map((m) => [m, m])], only, (v) => { only = v; draw(); });
     kind.setAttribute("aria-label", "Nach Material filtern"); kind.className = "search";
     draw();
-    const open = D.places().filter((p) => p.platz === undefined);
     return [stockTabs("f"), kinds.length > 1 ? h("div", { class: "find" }, search, kind) : search, chips.children.length ? chips : null,
-      !D.places().length && group("", row({ name: "Lagerort einrichten", sub: "Dann weißt du immer, wo eine Rolle liegt", href: "einstellungen/lagerorte" })),
-      open.length > 0 && group("", row({ name: "Wie viele Rollen passen hinein?", sub: open.map((p) => p.name).join(", ") + ": Platz angeben", href: "einstellungen/lagerorte" })), results];
+      placeHints(), results];
   }
   /* ---------- Einrichtung: erst Lagerort, dann Drucker, dann Filament ---------- */
   let morePlaces = false, noPrinter = false;
+  const room2 = (p) => (p.platz ? p.platz + (p.platz === "1" ? " Platz" : " Plätze") : "Keine Grenze");
   function pageWelcome() {
     const places = D.places(), printers = D.printers();
     const step = !places.length || morePlaces ? 1 : !printers.length && !noPrinter ? 2 : 3;
     head(["", "Wo lagerst du?", "Womit druckst du?", "Dein erstes Filament"][step]);
     const bar = h("div", { class: "steps", role: "img", "aria-label": "Schritt " + step + " von 3" }, [1, 2, 3].map((n) => h("span", { class: n <= step ? "on" : "" }))), line = h("p", { class: "note" }, "Schritt " + step + " von 3");
     if (step === 1) return [bar, line, note("Zum Beispiel ein Schrank. Mit der Zahl der Plätze bekommt jeder Platz eine Nummer, und du siehst, wann er voll ist."), placeForm(null, () => { morePlaces = false; render(); }), morePlaces && button("Weiter ohne weiteren Lagerort", () => { morePlaces = false; render(); }, "plain")];
-    const done = group("Schon eingerichtet", places.map((p) => row({ name: p.name, value: p.platz ? p.platz + " Plätze" : "Keine Grenze" })), printers.map((p) => row({ name: p.name, value: nozzleSum(p) })),
+    const done = group("Schon eingerichtet", places.filter((p) => !printers.some((x) => x.id === p.drucker)).map((p) => row({ name: p.name, sub: "Lagerort · " + D.placeCode(p.id), value: room2(p) })), printers.map((p) => row({ name: p.name, sub: "Drucker · " + nozzleSum(p), value: printerPlace(p.id) ? room2(printerPlace(p.id)) : "" })),
       step === 2 && row({ name: "Weiteren Lagerort anlegen", link: true, onclick: () => { morePlaces = true; render(); } }));
     if (step === 2) return [bar, line, printerForm(render), button("Später einrichten", () => { noPrinter = true; render(); }, "plain"), done];
     return [bar, line, note("Alles bereit. Lege jetzt dein erstes Filament an."), button("Filament anlegen", () => go("anlegen")), done];
@@ -156,13 +162,20 @@
   // Formular für einen Lagerort. Ohne p wird ein neuer angelegt.
   function placeForm(p, done, extra) {
     const name = input({ value: p?.name ?? "", required: true, maxLength: 60, placeholder: "z. B. Schrank" }), n = h("input", { type: "number", min: 1, max: 999, step: 1, inputmode: "numeric", value: p?.platz ?? "", placeholder: "z. B. 12" });
+    let own = !!D.placeCode(p?.id);
+    const sign = input({ value: D.placeCode(p?.id) || (p ? D.suggestCode(p.name, p.id) : ""), required: true, maxLength: 4, autocapitalize: "characters", spellcheck: false, class: "sign", placeholder: "z. B. S", oninput: () => { own = !!sign.value; sign.value = sign.value.toUpperCase(); hint(); } });
+    const example = h("small"), hint = () => { const k = sign.value.trim(); example.textContent = k ? "Auf dem Etikett: " + k + (/\d$/.test(k) ? "-" : "") + "01" : "Steht auf dem Etikett"; };
+    name.addEventListener("input", () => { if (!own) { sign.value = name.value.trim() ? D.suggestCode(name.value, p?.id) : ""; hint(); } }); hint();
     return h("form", { class: "card", onsubmit: (e) => {
       e.preventDefault();
       const list = D.places(), t = name.value.trim(); if (!t) return name.focus();
       if (list.some((x) => x.id !== p?.id && D.plain(x.name) === D.plain(t))) return toast("Diesen Lagerort gibt es schon.");
-      const next = { ...(p ?? { id: crypto.randomUUID() }), name: t, platz: n.value };
+      const k = sign.value.trim().toUpperCase();
+      if (!D.CODE.test(k)) { toast("Das Kürzel darf nur Buchstaben und Zahlen haben."); return sign.focus(); }
+      const twin = list.find((x) => x.id !== p?.id && x.kuerzel === k); if (twin) { toast("Das Kürzel " + k + " hat schon „" + twin.name + "“."); return sign.focus(); }
+      const next = { ...(p ?? { id: crypto.randomUUID() }), name: t, kuerzel: k, platz: n.value };
       if (write([[D.PLACES, p ? list.map((x) => (x.id === p.id ? next : x)) : [...list, next]]])) { toast("„" + t + "“ gespeichert."); done(next.id); }
-    } }, h("div", { class: "pair pair-wide" }, field("Name", name), field("Platz für Rollen", n)), h("div", { class: "actions" }, h("button", { class: "button" + (p ? " soft" : "") }, p ? "Speichern" : "Lagerort anlegen"), extra));
+    } }, field("Name", name), h("div", { class: "pair" }, h("label", { class: "field" }, h("span", {}, "Kürzel"), sign, example), field("Platz für Rollen", counter(n))), h("div", { class: "actions" }, h("button", { class: "button" + (p ? " soft" : "") }, p ? "Speichern" : "Lagerort anlegen"), extra));
   }
   // Neuer Lagerort mitten in einem anderen Formular. Liefert seine Kennung oder "".
   function askPlace() {
@@ -179,7 +192,7 @@
   const printerPlace = (id) => D.places().find((p) => p.drucker === id);
   function printerPlaceWrite(id, name, platz) {
     const list = D.places(), i = list.findIndex((p) => p.drucker === id), same = list.findIndex((p) => !p.drucker && D.plain(p.name) === D.plain(name)), at = i >= 0 ? i : same;
-    if (at >= 0) list[at] = { ...list[at], name, platz, drucker: id }; else list.push({ id: crypto.randomUUID(), name, platz, drucker: id });
+    if (at >= 0) list[at] = { ...list[at], name, kuerzel: list[at].kuerzel || D.suggestCode("Drucker", list[at].id), platz, drucker: id }; else list.push({ id: crypto.randomUUID(), name, kuerzel: D.suggestCode("Drucker"), platz, drucker: id });
     return [D.PLACES, list];
   }
   const slotInput = (v) => h("input", { type: "number", min: 1, max: 99, step: 1, inputmode: "numeric", value: v ?? "", placeholder: "z. B. 4" });
@@ -196,7 +209,7 @@
       if (slots.value) list.push(printerPlaceWrite(id, t, slots.value));
       if (write(list)) { toast("Drucker angelegt."); done(); }
     } }, field("Name", name), h("div", { class: "pair" }, field("Düse", dia), h("div", { class: "field" }, h("span", {}, "Anzahl gleicher Düsen"), stepper(1, 1, 12, (n) => { count = n; twoRow.hidden = n > 1; side.hidden = n > 1 || !two.checked; }))), twoRow, side,
-      field("Plätze für Rollen am Drucker", slots, "Zum Beispiel 4 bei einem AMS. Der Drucker erscheint dann mit seinen Plätzen unter „Nach Lagerort“."), h("button", { class: "button" }, "Drucker anlegen"));
+      field("Plätze für Rollen am Drucker", counter(slots), "Zum Beispiel 4 bei einem AMS. Der Drucker erscheint dann mit seinen Plätzen unter „Nach Lagerort“."), h("button", { class: "button" }, "Drucker anlegen"));
   }
   // Lagerorte als Regal mit nummerierten Plätzen. board: große Fläche zum Verschieben mit dem Finger.
   function shelves(board) {
@@ -206,8 +219,8 @@
     const block = (id, name) => {
       const here = rolls.filter((x) => (x.roll.locationId || "") === id), left = id ? D.free(id, rolls) : null, grid = D.slotCount(id) ? D.slots(id, rolls) : null, away = id ? rolls.filter((x) => x.roll.heim === id).length : 0;
       if (!id && !here.length) return;
-      const tile = (n, x) => h(board ? "button" : "a", { class: "slot", "data-key": x.key, "data-nr": n || null, draggable: "false", ...(board ? { type: "button" } : { href: "#" + rollHref(x.card, x.roll) }), "aria-label": (n ? "Platz " + n + ": " : "Ohne Nummer: ") + D.label(x.card) }, h("b", {}, n || "–"), spool(x.card.hex, D.level(x.roll)), h("strong", {}, x.card.color), h("small", {}, x.card.name));
-      const empty = (n, back) => h(board ? "button" : "div", { class: "slot slot-empty", "data-nr": n, ...(board ? { type: "button", "aria-label": "Platz " + n + ", frei" } : {}) }, h("b", {}, n), spool(""), h("small", {}, back ? back.card.color + " im Projekt" : "frei"));
+      const tile = (n, x) => h(board ? "button" : "a", { class: "slot", "data-key": x.key, "data-nr": n || null, draggable: "false", ...(board ? { type: "button" } : { href: "#" + rollHref(x.card, x.roll) }), "aria-label": (n ? "Platz " + n + ": " : "Ohne Nummer: ") + D.label(x.card) }, h("b", {}, n ? D.slotCode(id, n) || n : "–"), spool(x.card.hex, D.level(x.roll)), h("strong", {}, x.card.color), h("small", {}, x.card.name));
+      const empty = (n, back) => h(board ? "button" : "div", { class: "slot slot-empty", "data-nr": n, ...(board ? { type: "button", "aria-label": "Platz " + n + ", frei" } : {}) }, h("b", {}, D.slotCode(id, n) || n), spool(""), h("small", {}, back ? back.card.color + " im Projekt" : "frei"));
       const top = [h("span", { class: "row-main" }, h("strong", {}, name), left < 0 ? h("small", {}, "Überfüllt, bitte umlagern") : away > 0 && h("small", {}, away === 1 ? "1 Rolle kommt aus einem Projekt zurück" : away + " Rollen kommen aus Projekten zurück")), h("span", { class: "row-side place-free" }, D.freeText(left))];
       const loose = grid ? grid.rest : here;
       blocks.push(h("div", { class: "list place" + (left < 0 ? " place-over" : ""), "data-place": id, style: "--n:" + Math.max(3, (grid?.size ?? 0) + (board ? loose.length : 0)) }, here.length && !board ? h("a", { class: "row row-go place-head", draggable: "false", href: "#umlagern/" + enc(id || "ohne"), "aria-label": name + ", Rollen umlagern" }, top) : h("div", { class: "row place-head" }, top),
@@ -287,9 +300,11 @@
   }
   function pagePlaces() {
     head("Bestand", "", "anlegen", "Filament anlegen");
-    const any = D.allRolls().length > 0, some = D.places().length > 0;
-    return [stockTabs("l"), any && some && (phone ? button("Rollen verschieben", () => go("bestand/verschieben"), "soft") : note("Ziehe eine Rolle mit der Maus auf einen anderen Platz. Ist er belegt, tauschen die beiden Rollen.")),
-      some || any ? shelves(false) : note("Noch kein Lagerort angelegt."), group("", row({ name: "Lagerorte verwalten", href: "einstellungen/lagerorte" }))];
+    const gone = D.cards().filter((c) => !c.rolls.length), any = D.allRolls().length > 0, some = D.places().length > 0;
+    return [stockTabs("l"), placeHints(), any && some && (phone ? button("Rollen verschieben", () => go("bestand/verschieben"), "soft") : note("Ziehe eine Rolle mit der Maus auf einen anderen Platz. Ist er belegt, tauschen die beiden Rollen.")),
+      (some || any) && shelves(false),
+      // Leere Filamente bleiben mit ihrer Farbe sichtbar.
+      gone.length > 0 && group("Leer", gone.map((c) => cardRow(c, new Map()))), group("", row({ name: "Lagerorte verwalten", href: "einstellungen/lagerorte" }))];
   }
   function pageBoard() {
     head("Rollen verschieben", "bestand/lagerort", "", "", "Fertig");
@@ -322,7 +337,7 @@
   const rollHref = (c, r) => "filament/" + enc(c.id) + "/rolle/" + enc(r.id);
   const STATE = { bereit: "Kalibriert", kalibrieren: "Steht aus", profil: "Profil fehlt" };
   function pageCard(c) {
-    head("", "bestand", "", "", "Bestand");
+    head("", stockView, "", "", "Bestand");
     const [state, tone] = badge(c), printer = D.printers()[0], used = D.profiles(c.id).filter((x) => D.hasValues(x.values));
     const specs = ["druck", "druckbett", "trocknung"].filter((k) => c.specs[k]).length;
     return [h("div", { class: "list" }, h("div", { class: "row hero" }, spool(c.hex, cardLevel(c)), h("span", { class: "row-main" }, h("h1", {}, c.name), h("small", {}, [c.vendor, c.color].filter(Boolean).join(" · "))), h("span", { class: "row-side" }, h("em", { class: tone }, state)))),
@@ -411,6 +426,17 @@
     set(0);
     return h("div", { class: "stepper" }, out, less, more);
   }
+  // Zahl eintippen oder mit großen Tasten einstellen. Gedrückt halten zählt weiter.
+  function counter(inp) {
+    const set = (d) => { inp.value = Math.min(Number(inp.max), Math.max(Number(inp.min), (Math.round(Number(inp.value)) || 0) + d)); inp.dispatchEvent(new Event("input")); };
+    const key = (d, text, name) => {
+      let timer = 0, held = false; const stop = () => clearTimeout(timer);
+      const go = () => { if (!b.isConnected) return; held = true; set(d); timer = setTimeout(go, 90); };
+      const b = h("button", { type: "button", "aria-label": name, onclick: () => { if (!held) set(d); held = false; }, onpointerdown: () => { held = false; stop(); timer = setTimeout(go, 450); }, onpointerup: stop, onpointerleave: stop, onpointercancel: stop, oncontextmenu: (e) => e.preventDefault() }, text);
+      return b;
+    };
+    return h("div", { class: "stepper counter" }, inp, key(-1, "−", "Weniger"), key(1, "+", "Mehr"));
+  }
   const blank = () => ({ vendor: "", name: "", material: "", color: "", farbton: "", count: 1, place: defaultPlace() });
   let draft = null, draftFor = "";
   function pageCreate(cid) {
@@ -463,7 +489,7 @@
     } }, basics(d), note("Dein gedrucktes Etikett funktioniert weiter, auch mit neuem Namen."), h("button", { class: "button" }, "Speichern")),
     h("div", { class: "list space" }, row({ name: "Filament entfernen", danger: true, onclick: async () => {
       if (D.projects().some((p) => !p.closed && p.lines.some((l) => l.cardId === c.id))) return toast("Dieses Filament steckt in einem offenen Projekt.");
-      const a = await ask(D.label(c) + " entfernen?", "Rollen, Druckwerte und Trocknungen werden auf allen deinen Geräten gelöscht. Ist nur die Rolle leer, brauchst du das nicht: Stelle sie auf „aufgebraucht“.", [["ja", "Endgültig entfernen", "danger"], ["", "Behalten"]], true);
+      const a = await ask(D.label(c) + " entfernen?", "Rollen, Druckwerte und Trocknungen werden auf allen deinen Geräten gelöscht. Ist nur die Rolle leer, brauchst du das nicht: Stelle sie auf „Leer“.", [["ja", "Endgültig entfernen", "danger"], ["", "Behalten"]], true);
       if (a && (D.removeCard(c.id) || failed())) { toast("Filament entfernt."); go("bestand"); }
     } }))];
   }
@@ -482,11 +508,11 @@
     });
     // Ein belegter Platz tauscht einfach mit dieser Rolle.
     const grid = D.slots(r.locationId ?? ""), mine = [...grid.at].find(([, x]) => x.key === key)?.[0];
-    const number = grid.size > 0 && select([...(mine ? [] : [["", "Ohne Nummer"]]), ...Array.from({ length: grid.size }, (_, i) => [String(i + 1), "Platz " + (i + 1) + (i + 1 === mine ? "" : grid.at.has(i + 1) ? " (tauschen mit " + [grid.at.get(i + 1).card.name, grid.at.get(i + 1).card.color].join(" ") + ")" : " (frei)")])], String(mine ?? ""), (v) => {
+    const number = grid.size > 0 && select([...(mine ? [] : [["", "Ohne Nummer"]]), ...Array.from({ length: grid.size }, (_, i) => [String(i + 1), (D.slotCode(r.locationId, i + 1) || "Platz " + (i + 1)) + (i + 1 === mine ? "" : grid.at.has(i + 1) ? " (tauschen mit " + [grid.at.get(i + 1).card.name, grid.at.get(i + 1).card.color].join(" ") + ")" : " (frei)")])], String(mine ?? ""), (v) => {
       const n = Number(v), other = grid.at.get(n), todo = new Map([[key, { fach: n }]]);
       if (!n) return;
       if (other) todo.set(other.key, { fach: mine });
-      if (write(D.rollWrites(todo))) { toast(other ? "Plätze getauscht." : "Liegt jetzt auf Platz " + n + "."); render(); }
+      if (write(D.rollWrites(todo))) { toast(other ? "Plätze getauscht." : "Liegt jetzt auf " + (D.slotCode(r.locationId, n) || "Platz " + n) + "."); render(); }
     });
     return h("div", { class: number ? "pair pair-wide" : "" }, field("Lagerort", place), number && field("Platz", number));
   }
@@ -506,12 +532,11 @@
       remind([r.locationId]);
     }
     return [h("div", { class: "list" }, row({ hex: c.hex, level: D.level(r), name: c.name, sub: [c.vendor, c.color].filter(Boolean).join(" · ") })),
-      h("section", {}, h("h2", {}, "Restmenge"), segment(Object.entries(D.LEVELS), D.level(r), (v) => { if (change({ rest: v })) { toast("Restmenge gespeichert."); remind([r.locationId]); } }, "Restmenge")),
+      h("section", {}, h("h2", {}, "Restmenge"), segment([["voll", "Voll"], ["angebrochen", "Angebr."], ["fast", "Fast leer"], ["leer", "Leer"]], D.level(r), (v) => { if (v === "leer") return empty(); if (change({ rest: v })) { document.querySelector("#view .spool")?.replaceWith(spool(c.hex, v)); toast("Restmenge gespeichert."); remind([r.locationId]); } }, "Restmenge")),
       h("div", { class: "card" }, placeFields(c, r)),
       project && group("", row({ name: "Projekt", value: project.name, href: "projekt/" + project.id })),
       group("Trocknung", row({ name: "Zuletzt getrocknet", value: last ? de(last) : "Noch nicht" }), row({ name: "Empfehlung", value: [rec.temperature && rec.temperature + " °C", rec.hours && rec.hours + " Std."].filter(Boolean).join(" · ") || "Keine Angabe" })),
-      button("Trocknung erfassen", () => dry(c, r, rec), "soft"),
-      h("div", { class: "list space" }, row({ name: "Rolle ist aufgebraucht", danger: true, onclick: empty }))];
+      button("Trocknung erfassen", () => dry(c, r, rec), "soft")];
   }
   function dry(c, r, rec) {
     const last = (Array.isArray(r.drying) ? r.drying : []).at(-1) ?? D.allRolls().flatMap((x) => x.roll.drying ?? []).at(-1);
@@ -623,7 +648,7 @@
       }
       render(); remind([...pick.values()].map((q) => q.to));
     }
-    return [note("Wie viel ist noch auf den Rollen?"), list.map((x) => { const q = pick.get(x.key); return h("div", { class: "card" }, h("div", { class: "row-pick" }, spool(x.card.hex), h("span", { class: "row-main" }, h("strong", {}, x.card.name + " · " + x.card.color))), segment([["voll", "Voll"], ["angebrochen", "Angebr."], ["fast", "Fast leer"], ["leer", "Leer"]], q.rest, (v) => { q.rest = v; }, "Restmenge " + x.card.color), field("Lagerort", select(placeOptions(), q.to, (v) => { q.to = v; }), x.roll.heimfach && "Bisher auf Platz " + x.roll.heimfach)); }), button("Zurücklegen", run)];
+    return [note("Wie viel ist noch auf den Rollen?"), list.map((x) => { const q = pick.get(x.key); return h("div", { class: "card" }, h("div", { class: "row-pick" }, q.pic = spool(x.card.hex, q.rest), h("span", { class: "row-main" }, h("strong", {}, x.card.name + " · " + x.card.color))), segment([["voll", "Voll"], ["angebrochen", "Angebr."], ["fast", "Fast leer"], ["leer", "Leer"]], q.rest, (v) => { q.rest = v; const neu = spool(x.card.hex, v); q.pic.replaceWith(neu); q.pic = neu; }, "Restmenge " + x.card.color), field("Lagerort", select(placeOptions(), q.to, (v) => { q.to = v; }), x.roll.heimfach && "Bisher auf Platz " + x.roll.heimfach)); }), button("Zurücklegen", run)];
   }
 
   /* ---------- Scannen und Drucken ---------- */
@@ -636,10 +661,11 @@
     let ready = null, busy = false, turn = 0;
     // Plätze der Rollen: der Stammplatz zählt, auch wenn die Rolle gerade in einem Projekt ist.
     const spotsOf = (c) => { const map = D.slotMap(), printer = (id) => !!D.places().find((p) => p.id === id)?.drucker;
-      return c.rolls.map((r) => r.heim && r.heimfach ? { id: r.heim, nr: Number(r.heimfach) } : { id: r.locationId, nr: map.get(c.id + "|" + r.id) }).filter((x) => x.nr).sort((a, b) => printer(a.id) - printer(b.id)); };
+      return c.rolls.map((r) => r.heim && r.heimfach ? { id: r.heim, nr: Number(r.heimfach) } : { id: r.locationId, nr: map.get(c.id + "|" + r.id) }).filter((x) => x.nr).map((x) => ({ ...x, code: D.slotCode(x.id, x.nr) })).sort((a, b) => printer(a.id) - printer(b.id)); };
     let spots = [];
+    const noCode = h("p", { class: "note", hidden: true }, " ", h("a", { href: "#einstellungen/lagerorte" }, "Kürzel vergeben"));
     const which = h("select", { onchange: () => draw(true) }), whichField = field("Platz auf dem Etikett", which, "Zieht die Rolle um, drucke ein neues Etikett.");
-    const labelOf = (c) => { const bits = c.fixed?.bits ?? ""; return { title: c.title, color: c.color, bits, short: bits ? "" : D.shortCode(c.id), ...(spots[which.value] ? { place: D.placeName(spots[which.value].id).replace(/^Bambu Lab /, ""), nr: spots[which.value].nr } : {}) }; };
+    const labelOf = (c) => { const bits = c.fixed?.bits ?? ""; return { title: c.title, color: c.color, bits, short: bits ? "" : D.shortCode(c.id), ...(spots[which.value]?.code ? { platz: spots[which.value].code } : {}) }; };
     const print = button("Etikett drucken", async () => {
       if (!ready || busy) return;
       const n = copies.value = core.number(copies.value);
@@ -661,8 +687,9 @@
     async function draw(same) {
       const me = ++turn, c = all.find((x) => x.id === pick.value);
       if (!same) {
-        spots = c ? spotsOf(c) : [];
-        which.replaceChildren(...spots.map((x, i) => h("option", { value: i }, D.placeName(x.id) + " · Platz " + x.nr)), h("option", { value: "ohne" }, "Ohne Platznummer"));
+        const found = c ? spotsOf(c) : [], bare = found.find((x) => !x.code); spots = found.filter((x) => x.code);
+        noCode.hidden = !bare; if (bare) noCode.firstChild.textContent = "„" + D.placeName(bare.id) + "“ hat noch kein Kürzel. ";
+        which.replaceChildren(...spots.map((x, i) => h("option", { value: i }, x.code + " · " + D.placeName(x.id))), h("option", { value: "ohne" }, "Ohne Platz"));
         which.value = spots.length ? "0" : "ohne"; whichField.hidden = !spots.length;
       }
       ready = null; print.disabled = share.disabled = true; canvas.hidden = !c; status.textContent = "";
@@ -671,7 +698,7 @@
       catch { if (me === turn) status.textContent = "Das Etikett konnte nicht erstellt werden. Lade die App neu."; }
     }
     draw(); if (bluetooth) core.remember(() => {});
-    const label = h("section", {}, h("h2", {}, "Etikett drucken"), h("div", { class: "card" }, field("Filament", pick), whichField, canvas, canPrint && field("Anzahl", copies), canPrint && print, share, status,
+    const label = h("section", {}, h("h2", {}, "Etikett drucken"), h("div", { class: "card" }, field("Filament", pick), whichField, noCode, canvas, canPrint && field("Anzahl", counter(copies)), canPrint && print, share, status,
       note(bluetooth ? "Schalte den Nelko P21 ein und beende die Nelko-App auf dem iPhone." : phone ? "Gedruckt wird über den Browser Bluefy. Beende vorher die Nelko-App." : "Safari darf nicht auf den Etikettendrucker zugreifen. Öffne die App dafür in Chrome.")));
     const scan = (camera || phone) && h("section", {}, h("h2", {}, "Etikett scannen"), h("div", { class: "card" }, button("Kamera starten", openScanner), h("p", { id: "scan-note", class: "note", role: "status" }), h("label", { class: "button soft" }, "QR-Foto auswählen", h("input", { type: "file", accept: "image/*", hidden: true, onchange: (e) => scanPhoto(e.target.files[0]) }))));
     return wanted ? label : [scan, label];
@@ -748,7 +775,7 @@
         if (await ask("„" + p.name + "“ entfernen?", "Der Lagerort ist leer.", [["ja", "Entfernen", "danger"], ["", "Behalten"]]) && write([[D.PLACES, list.filter((x) => x.id !== p.id)]])) render();
       }, "plain danger-text"));
     };
-    return [note("Ein Platz ist ein Behältnis mit einer Rolle. Mit einer Zahl bekommt jeder Platz eine Nummer, zum Beispiel 1 bis 12."), list.map(form), h("h2", {}, "Neuer Lagerort"), form(null)];
+    return [note("Ein Platz ist ein Behältnis mit einer Rolle. Aus Kürzel und Nummer wird die Beschriftung, zum Beispiel S01 bis S12. Änderst du ein Kürzel, drucke die Etiketten neu."), list.map(form), h("h2", {}, "Neuer Lagerort"), form(null)];
   }
   function pagePrinters() {
     head("Drucker und Düsen", "einstellungen", "", "", "Einstellungen");
@@ -764,7 +791,7 @@
         h("div", { class: "row" }, addSize),
         row({ name: "Plätze für Rollen", value: printerPlace(p.id)?.platz || "Angeben", onclick: async () => {
           const i = slotInput(printerPlace(p.id)?.platz);
-          if (await ask("Plätze für Rollen", [field(p.name, i, "Zum Beispiel 4 bei einem AMS.")], [["ja", "Speichern", ""], ["", "Abbrechen"]]) && Number(i.value) > 0 && write([printerPlaceWrite(p.id, p.name, String(Math.floor(Number(i.value))))])) { render(); remind([printerPlace(p.id).id]); }
+          if (await ask("Plätze für Rollen", [field(p.name, counter(i), "Zum Beispiel 4 bei einem AMS.")], [["ja", "Speichern", ""], ["", "Abbrechen"]]) && Number(i.value) > 0 && write([printerPlaceWrite(p.id, p.name, String(Math.floor(Number(i.value))))])) { render(); remind([printerPlace(p.id).id]); }
         } }), row({ name: "Umbenennen", link: true, onclick: async () => { const i = input({ value: p.name, maxLength: 80 }); if (await ask("Drucker umbenennen", [field("Name", i)], [["ja", "Speichern", ""], ["", "Abbrechen"]]) && i.value.trim() && write([D.metaWrite(p.id, { name: i.value.trim() }), ...(printerPlace(p.id) ? [printerPlaceWrite(p.id, i.value.trim(), printerPlace(p.id).platz)] : [])])) render(); } }),
         row({ name: "Drucker entfernen", danger: true, onclick: async () => { const at = printerPlace(p.id); if (at && D.allRolls().some((x) => x.roll.locationId === at.id)) return toast("Am Drucker liegen noch Rollen. Lagere sie zuerst um."); if (await ask(p.name + " entfernen?", "Die Druckwerte bleiben gespeichert. Du kannst den Drucker später zurückholen.", [["ja", "Entfernen", "danger"], ["", "Behalten"]]) && write([D.metaWrite(p.id, { archived: true }), ...(at ? [[D.PLACES, D.places().filter((x) => x.id !== at.id)]] : [])])) render(); } })));
     }), all.some((p) => p.archived) && group("Entfernt", all.filter((p) => p.archived).map((p) => row({ name: p.name + " zurückholen", link: true, onclick: () => { if (write([D.metaWrite(p.id, { archived: false })])) render(); } }))),
@@ -907,7 +934,7 @@
     const r = location.hash.slice(1).split("/").map((s) => { try { return decodeURIComponent(s); } catch { return s; } });
     const missing = () => { head("Nicht gefunden", "bestand", "", "", "Bestand"); return note("Diesen Eintrag gibt es nicht mehr."); };
     switch (r[0]) {
-      case "": case "bestand": return r[1] === "lagerort" ? pagePlaces() : r[1] === "verschieben" ? pageBoard() : pageStock();
+      case "": case "bestand": return r[1] === "verschieben" ? pageBoard() : r[1] === "filament" ? (stockView = "bestand/filament", pageStock()) : (stockView = "bestand", D.cards().length ? pagePlaces() : pageStock());
       case "umlagern": return pageMove(r[1] ?? "");
       case "anlegen": return r[1] && !D.card(r[1]) ? missing() : pageCreate(r[1]);
       case "filament": {

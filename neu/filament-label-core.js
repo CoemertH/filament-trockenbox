@@ -34,16 +34,16 @@ window.FilamentLabel = (() => {
     }
     return lines;
   }
-  function fit(g, text, big, small, count) {
+  function fit(g, text, big, small, count, width = TEXT_W) {
     for (let size = big; size >= small; size--) {
       g.font = font(size);
-      const lines = wrap(g, text, TEXT_W);
-      if (lines.length <= count && lines.every((l) => g.measureText(l).width <= TEXT_W)) return { size, lines };
+      const lines = wrap(g, text, width);
+      if (lines.length <= count && lines.every((l) => g.measureText(l).width <= width)) return { size, lines };
     }
     g.font = font(small);
-    const lines = wrap(g, text, TEXT_W).slice(0, count).map((l) => {
-      if (g.measureText(l).width <= TEXT_W) return l;
-      while (l && g.measureText(l + "…").width > TEXT_W) l = l.slice(0, -1);
+    const lines = wrap(g, text, width).slice(0, count).map((l) => {
+      if (g.measureText(l).width <= width) return l;
+      while (l && g.measureText(l + "…").width > width) l = l.slice(0, -1);
       return l + "…";
     });
     return { size: small, lines };
@@ -55,33 +55,32 @@ window.FilamentLabel = (() => {
     g.fillStyle = "#fff"; g.fillRect(0, 0, W, H); g.fillStyle = "#000"; g.textBaseline = "alphabetic";
     const dot = Math.floor(90 / qr.n), side = dot * qr.n, y0 = Math.floor((H - side) / 2), x0 = 12 + Math.floor((87 - side) / 2);
     for (let r = 0; r < qr.n; r++) for (let k = 0; k < qr.n; k++) if (qr.dark(r, k)) g.fillRect(x0 + k * dot, y0 + r * dot, dot, dot);
-    // Mit Platznummer: unten ein schwarzer Streifen mit Lagerort und großer Nummer, der Text rückt nach oben.
-    const strip = label.nr ? 32 : 0, room = H - strip;
-    let name = fit(g, label.title, 21, 14, strip ? 1 : 2);
-    if (strip && name.lines[0].endsWith("…") || strip && name.size < 16) name = fit(g, label.title, 15, 13, 2);
-    const color = fit(g, label.color, strip ? 24 : 26, 14, strip || name.lines.length > 1 ? 1 : 2);
-    const step = (b) => Math.round(b.size * 1.12), total = step(name) * name.lines.length + 6 + step(color) * color.lines.length;
-    let y = Math.max(0, Math.round((room - total) / 2));
-    for (const b of [name, color]) { g.font = font(b.size); for (const l of b.lines) { g.fillText(l, TEXT_X, y + Math.round(b.size * 0.88)); y += step(b); } y += 6; }
-    if (strip) {
-      const top = H - strip + 2;
-      g.fillRect(TEXT_X - 4, top, W - TEXT_X, strip - 4); g.fillStyle = "#fff";
-      g.font = font(27); const nr = String(label.nr), wide = g.measureText(nr).width;
-      g.fillText(nr, W - 10 - wide, top + 24);
-      let size = 19, t = label.place; const max = W - TEXT_X - 22 - wide;
-      for (g.font = font(size); size > 13 && g.measureText(t).width > max; g.font = font(size)) size--;
-      if (g.measureText(t).width > max) { while (t && g.measureText(t + "…").width > max) t = t.slice(0, -1); t += "…"; }
-      g.fillText(t, TEXT_X + 2, top + 21); g.fillStyle = "#000";
+    // Mit Platz: Hersteller, Art und Farbe wie immer, unten rechts das Kürzel mit Nummer in einem schwarzen Feld.
+    let box = 0, big = 28;
+    if (label.platz) { for (g.font = font(big); g.measureText(label.platz).width > 92; g.font = font(big)) big--; box = Math.ceil(g.measureText(label.platz).width) + 14; }
+    // Lieber eine etwas kleinere Zeile als ein einzelnes Wort in der zweiten.
+    const single = fit(g, label.title, 21, 17, 1), name = box && single.lines[0] === label.title.trim().split(/\s+/).join(" ") ? single : fit(g, label.title, 21, 14, 2), color = fit(g, label.color, 26, 14, box || name.lines.length > 1 ? 1 : 2, box ? TEXT_W - box - 6 : TEXT_W);
+    const step = (b) => Math.round(b.size * 1.12);
+    if (box) {
+      const top = H - 38;
+      let y = Math.max(2, Math.round((top - step(name) * name.lines.length) / 2));
+      g.font = font(name.size); for (const l of name.lines) { g.fillText(l, TEXT_X, y + Math.round(name.size * 0.88)); y += step(name); }
+      g.font = font(color.size); g.fillText(color.lines[0], TEXT_X, top + 17 + Math.round(color.size * 0.36));
+      g.fillRect(W - 6 - box, top, box, 34); g.fillStyle = "#fff"; g.font = font(big); g.fillText(label.platz, W - 6 - box + 7, top + 17 + Math.round(big * 0.36)); g.fillStyle = "#000";
+    } else {
+      const total = step(name) * name.lines.length + 6 + step(color) * color.lines.length;
+      let y = Math.round((H - total) / 2);
+      for (const b of [name, color]) { g.font = font(b.size); for (const l of b.lines) { g.fillText(l, TEXT_X, y + Math.round(b.size * 0.88)); y += step(b); } y += 6; }
     }
     // Der Thermodrucker kennt nur Schwarz und Weiß.
     const px = g.getImageData(0, 0, W, H), black = new Uint8Array(W * H);
     for (let i = 0; i < black.length; i++) { black[i] = px.data[i * 4] < 150 ? 1 : 0; px.data.fill(black[i] ? 0 : 255, i * 4, i * 4 + 3); px.data[i * 4 + 3] = 255; }
     g.putImageData(px, 0, 0);
-    const big = document.createElement("canvas"); big.width = W * 4; big.height = H * 4;
-    const bg = big.getContext("2d"); bg.imageSmoothingEnabled = false; bg.drawImage(c, 0, 0, W * 4, H * 4);
-    const blob = await new Promise((r) => big.toBlob(r, "image/png"));
+    const large = document.createElement("canvas"); large.width = W * 4; large.height = H * 4;
+    const bg = large.getContext("2d"); bg.imageSmoothingEnabled = false; bg.drawImage(c, 0, 0, W * 4, H * 4);
+    const blob = await new Promise((r) => large.toBlob(r, "image/png"));
     const file = new File([blob], "Etikett " + (label.title + " " + label.color).replace(/[\\/:*?"<>|]+/g, "-") + ".png", { type: "image/png" });
-    return { label, black, big, file };
+    return { label, black, big: large, file };
   }
 
   function show(canvas, made) {
@@ -253,8 +252,8 @@ window.FilamentLabel = (() => {
     const o = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Uint8Array.from(atob(s.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0))));
     const str = (v, max) => typeof v === "string" && v.length <= max;
     if (!str(o.title, 200) || !o.title || !str(o.color, 200) || !o.color || !str(o.bits, 300) || !/^e[a-f0-9]{11}$|^$/.test(o.short) || !o.bits === !o.short) throw Error();
-    if (o.nr !== undefined && (!Number.isInteger(o.nr) || o.nr < 1 || o.nr > 999 || !str(o.place, 200))) throw Error();
-    return { label: { title: o.title, color: o.color, bits: o.bits, short: o.short, ...(o.nr ? { place: o.place, nr: o.nr } : {}) }, copies: number(o.copies) };
+    if (o.platz !== undefined && !(str(o.platz, 9) && /^[A-ZÄÖÜ0-9-]+$/.test(o.platz))) throw Error();
+    return { label: { title: o.title, color: o.color, bits: o.bits, short: o.short, ...(o.platz ? { platz: o.platz } : {}) }, copies: number(o.copies) };
   };
   return { remember, render, show, print, number, pack, unpack };
 })();
