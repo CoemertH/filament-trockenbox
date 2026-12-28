@@ -211,7 +211,7 @@ window.Daten = (() => {
   }
   function nozzleText(p, n) {
     const own = meta(p.id).nozzleNames?.[String(n.position)];
-    const name = own || (shared(p) ? "Alle Düsen" : p.id === "x2d" ? ["Hauptdüse", "Nebendüse"][n.position] ?? "Düse " + (n.position + 1) : rawNozzles(p).length === 1 ? "Düse" : "Düse " + (n.position + 1));
+    const name = own || (shared(p) ? "Alle Düsen" : p.id === "x2d" || rawNozzles(p, true).length === 2 ? ["Hauptdüse", "Nebendüse"][n.position] ?? "Düse " + (n.position + 1) : rawNozzles(p).length === 1 ? "Düse" : "Düse " + (n.position + 1));
     return name + " · " + (n.diameter || "0,4") + " mm";
   }
   const profileKey = (cid, pid, nid) => (pid === "x2d" && (nid === "0" || nid === "1") ? "filament-x2d:" + cid + (nid === "1" ? ":secondary" : "") : "filament-druckprofil:" + pid + ":" + nid + ":" + cid);

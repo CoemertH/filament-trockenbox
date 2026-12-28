@@ -97,6 +97,7 @@
     }
   }
   const placeOptions = (none = "Ohne Lagerort") => { const r = D.allRolls(); return [["", none], ...D.places().map((p) => { const f = D.free(p.id, r); return [p.id, p.name + (f === null ? "" : " (" + D.freeText(f) + ")")]; })]; };
+  const NEWPLACE = "neu:ort";
   const defaultPlace = () => { const p = D.places(); if (p.length < 2) return p[0]?.id ?? ""; const r = D.allRolls(); return p.map((x) => [x.id, D.free(x.id, r) ?? -1]).sort((a, b) => b[1] - a[1])[0][0]; };
 
   /* ---------- Bestand ---------- */
@@ -132,15 +133,52 @@
     draw();
     const open = D.places().filter((p) => p.platz === undefined);
     return [stockTabs("f"), search, chips.children.length ? chips : null,
+      !D.places().length && group("", row({ name: "Lagerort einrichten", sub: "Dann weißt du immer, wo eine Rolle liegt", href: "einstellungen/lagerorte" })),
       open.length > 0 && group("", row({ name: "Wie viele Rollen passen hinein?", sub: open.map((p) => p.name).join(", ") + ": Platz angeben", href: "einstellungen/lagerorte" })), results];
   }
+  /* ---------- Einrichtung: erst Lagerort, dann Drucker, dann Filament ---------- */
+  let morePlaces = false, noPrinter = false;
   function pageWelcome() {
-    const steps = [];
-    if (D.probe) steps.push(row({ name: "Kopie deines Bestands laden", sub: "Zum Ausprobieren, dein echter Bestand bleibt unberührt", href: "einstellungen/kopie" }));
-    if (!D.places().length) steps.push(row({ name: "Lagerorte einrichten", sub: "Zum Beispiel ein Schrank und wie viele Rollen hineinpassen", href: "einstellungen/lagerorte" }));
-    if (!D.printers().length) steps.push(row({ name: "Drucker einrichten", href: "einstellungen/drucker" }));
-    steps.push(row({ name: "Erstes Filament anlegen", href: "anlegen" }));
-    return [note("Noch ist nichts angelegt. So fängst du an:"), group("", steps)];
+    const places = D.places(), printers = D.printers();
+    const step = !places.length || morePlaces ? 1 : !printers.length && !noPrinter ? 2 : 3;
+    head(["", "Wo lagerst du?", "Womit druckst du?", "Dein erstes Filament"][step]);
+    const bar = h("div", { class: "steps", role: "img", "aria-label": "Schritt " + step + " von 3" }, [1, 2, 3].map((n) => h("span", { class: n <= step ? "on" : "" }))), line = h("p", { class: "note" }, "Schritt " + step + " von 3");
+    if (step === 1) return [bar, line, note("Zum Beispiel ein Schrank. Mit der Zahl der Plätze bekommt jeder Platz eine Nummer, und du siehst, wann er voll ist."), placeForm(null, () => { morePlaces = false; render(); }), morePlaces && button("Weiter ohne weiteren Lagerort", () => { morePlaces = false; render(); }, "plain")];
+    const done = group("Schon eingerichtet", places.map((p) => row({ name: p.name, value: p.platz ? p.platz + " Plätze" : "Keine Grenze" })), printers.map((p) => row({ name: p.name, value: D.nozzles(p).map((n) => (n.diameter || "0,4") + " mm").join(", ") })),
+      step === 2 && row({ name: "Weiteren Lagerort anlegen", link: true, onclick: () => { morePlaces = true; render(); } }));
+    if (step === 2) return [bar, line, printerForm(render), button("Später einrichten", () => { noPrinter = true; render(); }, "plain"), done];
+    return [bar, line, note("Alles bereit. Lege jetzt dein erstes Filament an."), button("Filament anlegen", () => go("anlegen")), done];
+  }
+  // Formular für einen Lagerort. Ohne p wird ein neuer angelegt.
+  function placeForm(p, done, extra) {
+    const name = input({ value: p?.name ?? "", required: true, maxLength: 60, placeholder: "z. B. Schrank" }), n = h("input", { type: "number", min: 1, max: 999, step: 1, inputmode: "numeric", value: p?.platz ?? "", placeholder: "z. B. 12" });
+    return h("form", { class: "card", onsubmit: (e) => {
+      e.preventDefault();
+      const list = D.places(), t = name.value.trim(); if (!t) return name.focus();
+      if (list.some((x) => x.id !== p?.id && D.plain(x.name) === D.plain(t))) return toast("Diesen Lagerort gibt es schon.");
+      const next = { ...(p ?? { id: crypto.randomUUID() }), name: t, platz: n.value };
+      if (write([[D.PLACES, p ? list.map((x) => (x.id === p.id ? next : x)) : [...list, next]]])) { toast("„" + t + "“ gespeichert."); done(next.id); }
+    } }, h("div", { class: "pair pair-wide" }, field("Name", name), field("Platz für Rollen", n)), h("div", { class: "actions" }, h("button", { class: "button" + (p ? " soft" : "") }, p ? "Speichern" : "Lagerort anlegen"), extra));
+  }
+  // Neuer Lagerort mitten in einem anderen Formular. Liefert seine Kennung oder "".
+  function askPlace() {
+    return new Promise((ok) => {
+      const d = h("dialog", { class: "sheet", "aria-label": "Neuer Lagerort" }), close = (id) => { d.close(); d.remove(); ok(id); };
+      d.append(h("h2", {}, "Neuer Lagerort"), placeForm(null, close), button("Abbrechen", () => close(""), "soft"));
+      d.addEventListener("cancel", (e) => { e.preventDefault(); close(""); });
+      document.body.append(d); d.showModal();
+    });
+  }
+  const SIZES = ["0,2", "0,4", "0,6", "0,8"].map((x) => [x, x + " mm"]);
+  function printerForm(done) {
+    const name = input({ required: true, maxLength: 80, placeholder: "z. B. Bambu Lab X2D" }), dia = select(SIZES, "0,4"), dia2 = select(SIZES, "0,4"), side = field("Nebendüse", dia2);
+    side.hidden = true;
+    const two = h("input", { type: "checkbox", onchange: () => { side.hidden = !two.checked; } });
+    return h("form", { class: "card", onsubmit: (e) => {
+      e.preventDefault(); const t = name.value.trim(); if (!t) return name.focus();
+      if (D.printers(true).some((p) => D.plain(p.name) === D.plain(t))) return toast("Diesen Drucker gibt es schon.");
+      if (write([[D.PRINTERS, [...D.ownPrinters(), { id: crypto.randomUUID(), name: t, diameters: two.checked ? [dia.value, dia2.value] : [dia.value] }]]])) { toast("Drucker angelegt."); done(); }
+    } }, field("Name", name), field("Düse", dia), h("label", { class: "row-pick" }, two, h("span", { class: "row-main" }, h("strong", {}, "Nebendüse einrichten"), h("small", {}, "Nur wenn dein Drucker eine zweite Düse hat, zum Beispiel der X2D. Sie bekommt eigene Druckwerte."))), side, h("button", { class: "button" }, "Drucker anlegen"));
   }
   function pagePlaces() {
     head("Bestand", "", "anlegen", "Filament anlegen");
@@ -195,11 +233,11 @@
   const STATE = { bereit: "Kalibriert", kalibrieren: "Steht aus", profil: "Profil fehlt" };
   function pageCard(c) {
     head("", "bestand", "", "", "Bestand");
-    const map = D.slotMap(), [state, tone] = badge(c), printer = D.printers()[0], used = D.profiles(c.id).filter((x) => D.hasValues(x.values));
+    const [state, tone] = badge(c), printer = D.printers()[0], used = D.profiles(c.id).filter((x) => D.hasValues(x.values));
     const specs = ["druck", "druckbett", "trocknung"].filter((k) => c.specs[k]).length;
     return [h("div", { class: "list" }, h("div", { class: "row hero" }, spool(c.hex, cardLevel(c)), h("span", { class: "row-main" }, h("h1", {}, c.name), h("small", {}, [c.vendor, c.color].filter(Boolean).join(" · "))), h("span", { class: "row-side" }, h("em", { class: tone }, state)))),
       button("Etikett drucken", () => go("etikett/" + enc(c.id))),
-      group("Rollen", c.rolls.map((r) => row({ name: spot(r, c.id + "|" + r.id, map), sub: D.rollName(c, r), value: D.LEVELS[D.level(r)] ?? "Menge offen", href: rollHref(c, r) })),
+      group("Rollen", c.rolls.map((r) => [row({ name: D.rollName(c, r), sub: "Restmenge, Trocknung, aufgebraucht", value: D.LEVELS[D.level(r)] ?? "Menge offen", href: rollHref(c, r) }), h("div", { class: "row-fields" }, placeFields(c, r))]),
         !c.rolls.length && row({ name: "Keine Rolle im Bestand", state: D.buy(c.id) ? "Nachkaufen" : "", tone: "warn" }),
         row({ name: c.rolls.length ? "Weitere Rolle anlegen" : "Neue Rolle anlegen", link: true, onclick: () => go("anlegen/" + enc(c.id)) }),
         !c.rolls.length && row({ name: D.buy(c.id) ? "Nicht mehr nachkaufen" : "Zum Nachkaufen markieren", link: true, onclick: () => { if (write([D.buyWrite(c.id, !D.buy(c.id))])) render(); } })),
@@ -283,7 +321,8 @@
     if (!draft || draftFor !== (cid ?? "")) { draft = blank(); draftFor = cid ?? ""; }
     if (draft.place && !D.places().some((p) => p.id === draft.place)) draft.place = defaultPlace();
     head(c ? "Neue Rolle" : "Neues Filament", c ? "filament/" + enc(cid) : "bestand", "", "", "Abbrechen");
-    const place = select(placeOptions(D.places().length ? "Ohne Lagerort" : "Noch kein Lagerort angelegt"), draft.place, (v) => { draft.place = v; });
+    if (!D.places().length && !draft.anywhere) return [note("Lege zuerst fest, wo die Rolle liegen soll. Danach geht es mit dem Filament weiter."), placeForm(null, (id) => { draft.place = id; render(); }), button("Ohne Lagerort weitermachen", () => { draft.anywhere = true; render(); }, "plain")];
+    const place = select([...placeOptions(), [NEWPLACE, "Neuer Lagerort …"]], draft.place, async (v) => { if (v === NEWPLACE) { draft.place = await askPlace() || draft.place; render(); } else draft.place = v; });
     async function run(e) {
       e.preventDefault();
       const d = draft, title = c ? "" : D.fullTitle(d.vendor.trim(), d.name.trim()), color = d.color.trim();
@@ -333,11 +372,11 @@
   }
 
   /* ---------- Rolle ---------- */
-  function pageRoll(c, r) {
-    head(D.rollName(c, r), "filament/" + enc(c.id), "", "", c.name);
-    const key = c.id + "|" + r.id, change = (x) => write(D.rollWrites(new Map([[key, x]]))), rec = window.Hersteller.drying(c.specs.trocknung), last = D.lastDry(r);
-    const project = r.projekt && D.projects().find((p) => p.id === r.projekt);
-    const place = select(placeOptions(), r.locationId ?? "", async (to) => {
+  // Lagerort und Platznummer einer Rolle. Steht auf der Filamentkarte und auf der Rollenseite.
+  function placeFields(c, r) {
+    const key = c.id + "|" + r.id, change = (x) => write(D.rollWrites(new Map([[key, x]])));
+    const place = select([...placeOptions().map(([v, t]) => [v, v && v === r.locationId ? D.placeName(v) : t]), [NEWPLACE, "Neuer Lagerort …"]], r.locationId ?? "", async (to) => {
+      if (to === NEWPLACE) { to = await askPlace(); if (!to) { place.value = r.locationId ?? ""; return; } }
       const from = r.locationId ?? "", answer = await room(new Map([[to, 1]]), true);
       const target = answer.startsWith("nach:") ? answer.slice(5) : to;
       if (answer.startsWith("umlagern:")) return go("umlagern/" + enc(answer.slice(9)));
@@ -352,6 +391,12 @@
       if (other) todo.set(other.key, { fach: mine });
       if (write(D.rollWrites(todo))) { toast(other ? "Plätze getauscht." : "Liegt jetzt auf Platz " + n + "."); render(); }
     });
+    return h("div", { class: number ? "pair pair-wide" : "" }, field("Lagerort", place), number && field("Platz", number));
+  }
+  function pageRoll(c, r) {
+    head(D.rollName(c, r), "filament/" + enc(c.id), "", "", c.name);
+    const key = c.id + "|" + r.id, change = (x) => write(D.rollWrites(new Map([[key, x]]))), rec = window.Hersteller.drying(c.specs.trocknung), last = D.lastDry(r);
+    const project = r.projekt && D.projects().find((p) => p.id === r.projekt);
     async function empty() {
       if (!change({ archived: true, heim: undefined, heimfach: undefined, projekt: undefined })) return;
       const undo = () => { if (write([...D.rollWrites(new Map([[key, { archived: undefined, fach: r.fach, heim: r.heim, heimfach: r.heimfach, projekt: r.projekt }]])), D.buyWrite(c.id, false)])) render(); };
@@ -365,7 +410,7 @@
     }
     return [h("div", { class: "list" }, row({ hex: c.hex, level: D.level(r), name: c.name, sub: [c.vendor, c.color].filter(Boolean).join(" · ") })),
       h("section", {}, h("h2", {}, "Restmenge"), segment(Object.entries(D.LEVELS), D.level(r), (v) => { if (change({ rest: v })) { toast("Restmenge gespeichert."); remind([r.locationId]); } }, "Restmenge")),
-      h("div", { class: "card" }, field("Lagerort", place), number && field("Platz", number)),
+      h("div", { class: "card" }, placeFields(c, r)),
       project && group("", row({ name: "Projekt", value: project.name, href: "projekt/" + project.id })),
       group("Trocknung", row({ name: "Zuletzt getrocknet", value: last ? de(last) : "Noch nicht" }), row({ name: "Empfehlung", value: [rec.temperature && rec.temperature + " °C", rec.hours && rec.hours + " Std."].filter(Boolean).join(" · ") || "Keine Angabe" })),
       button("Trocknung erfassen", () => dry(c, r, rec), "soft"),
@@ -590,28 +635,20 @@
     head("Lagerorte", "einstellungen", "", "", "Einstellungen");
     const list = D.places(), rolls = D.allRolls();
     const form = (p) => {
-      const name = input({ value: p?.name ?? "", required: true, maxLength: 60, placeholder: "z. B. Wohnzimmerschrank" }), n = h("input", { type: "number", min: 1, max: 999, step: 1, inputmode: "numeric", value: p?.platz ?? "", placeholder: "keine Grenze" }), count = p ? rolls.filter((x) => x.roll.locationId === p.id).length : 0;
-      return h("form", { class: "card", onsubmit: (e) => {
-        e.preventDefault();
-        const t = name.value.trim(); if (!t) return name.focus();
-        if (list.some((x) => x.id !== p?.id && D.plain(x.name) === D.plain(t))) return toast("Diesen Lagerort gibt es schon.");
-        const next = { ...(p ?? { id: crypto.randomUUID() }), name: t, platz: n.value };
-        if (write([[D.PLACES, p ? list.map((x) => (x.id === p.id ? next : x)) : [...list, next]]])) { toast("„" + t + "“ gespeichert."); render(); remind([next.id]); }
-      } }, h("div", { class: "pair pair-wide" }, field("Name", name), field("Platz für Rollen", n)), h("div", { class: "actions" }, h("button", { class: "button" + (p ? " soft" : "") }, p ? "Speichern" : "Lagerort anlegen"),
-        p && button("Entfernen", async () => {
-          if (count) return toast("Lagere zuerst die " + rollCount(count) + " um.");
-          if (await ask("„" + p.name + "“ entfernen?", "Der Lagerort ist leer.", [["ja", "Entfernen", "danger"], ["", "Behalten"]]) && write([[D.PLACES, list.filter((x) => x.id !== p.id)]])) render();
-        }, "plain danger-text")));
+      const count = p ? rolls.filter((x) => x.roll.locationId === p.id).length : 0;
+      return placeForm(p, (id) => { render(); remind([id]); }, p && button("Entfernen", async () => {
+        if (count) return toast("Lagere zuerst die " + rollCount(count) + " um.");
+        if (await ask("„" + p.name + "“ entfernen?", "Der Lagerort ist leer.", [["ja", "Entfernen", "danger"], ["", "Behalten"]]) && write([[D.PLACES, list.filter((x) => x.id !== p.id)]])) render();
+      }, "plain danger-text"));
     };
     return [note("Ein Platz ist ein Behältnis mit einer Rolle. Mit einer Zahl bekommt jeder Platz eine Nummer, zum Beispiel 1 bis 12."), list.map(form), h("h2", {}, "Neuer Lagerort"), form(null)];
   }
   function pagePrinters() {
     head("Drucker und Düsen", "einstellungen", "", "", "Einstellungen");
-    const all = D.printers(true), name = input({ required: true, maxLength: 80, placeholder: "z. B. Bambu Lab A1" }), dia = select(["0,2", "0,4", "0,6", "0,8"].map((x) => [x, x + " mm"]), "0,4");
-    const sizes = ["0,2", "0,4", "0,6", "0,8"];
+    const all = D.printers(true);
     return [all.filter((p) => !p.archived).map((p) => {
       const list = D.rawNozzles(p, true), shown = list.filter((n) => !n.hidden), m = D.meta(p.id);
-      const addSize = select([["", "Düse hinzufügen"], ...sizes.map((x) => [x, x + " mm"])], "", (v) => {
+      const addSize = select([["", list.length === 1 ? "Nebendüse hinzufügen" : "Düse hinzufügen"], ...SIZES], "", (v) => {
         if (!v) return;
         const hidden = list.find((n) => n.hidden && (n.diameter || "0,4") === v);
         if (write([D.metaWrite(p.id, hidden ? { hiddenNozzles: (m.hiddenNozzles ?? []).filter((x) => x !== hidden.id) } : { extraPositions: [...(m.extraPositions ?? []), v] })])) render();
@@ -620,7 +657,7 @@
         h("div", { class: "row" }, addSize), row({ name: "Umbenennen", link: true, onclick: async () => { const i = input({ value: p.name, maxLength: 80 }); if (await ask("Drucker umbenennen", [field("Name", i)], [["ja", "Speichern", ""], ["", "Abbrechen"]]) && i.value.trim() && write([D.metaWrite(p.id, { name: i.value.trim() })])) render(); } }),
         row({ name: "Drucker entfernen", danger: true, onclick: async () => { if (await ask(p.name + " entfernen?", "Die Druckwerte bleiben gespeichert. Du kannst den Drucker später zurückholen.", [["ja", "Entfernen", "danger"], ["", "Behalten"]]) && write([D.metaWrite(p.id, { archived: true })])) render(); } })));
     }), all.some((p) => p.archived) && group("Entfernt", all.filter((p) => p.archived).map((p) => row({ name: p.name + " zurückholen", link: true, onclick: () => { if (write([D.metaWrite(p.id, { archived: false })])) render(); } }))),
-    h("form", { onsubmit: (e) => { e.preventDefault(); if (name.value.trim() && write([[D.PRINTERS, [...D.ownPrinters(), { id: crypto.randomUUID(), name: name.value.trim(), diameters: [dia.value] }]]])) { toast("Drucker angelegt."); render(); } } }, h("h2", {}, "Neuer Drucker"), h("div", { class: "card" }, field("Name", name), field("Düse", dia), h("button", { class: "button" }, "Drucker anlegen")))];
+    h("section", {}, h("h2", {}, "Neuer Drucker"), printerForm(render))];
   }
   function pageBackup() {
     head("Datensicherung", "einstellungen", "", "", "Einstellungen");
