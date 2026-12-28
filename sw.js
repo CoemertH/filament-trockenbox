@@ -1,7 +1,7 @@
 // Hält die App offline verfügbar. Online gilt immer die neueste Fassung.
-const CACHE = "filament-39";
-const FILES = ["./", "./index.html", "./filament.css?v=37", "./ios.css?v=37", "./filament-config.js?v=38", "./filament-privacy.js?v=36",
-  "./filament-merge.js?v=37", "./filament-sync.js?v=37", "./filament-runtime.js?v=39", "./filament-shell.js?v=37",
+const CACHE = "filament-40";
+const FILES = ["./", "./index.html", "./filament.css?v=37", "./ios.css?v=40", "./filament-config.js?v=38", "./filament-privacy.js?v=36",
+  "./filament-merge.js?v=37", "./filament-sync.js?v=37", "./filament-runtime.js?v=40", "./filament-studio.js?v=40", "./filament-shell.js?v=40",
   "./filament-qrcode.js", "./filament-jsqr.js", "./manifest.webmanifest", "./icon-180.png", "./icon-192.png"];
 self.addEventListener("install", (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener("activate", (e) => e.waitUntil(caches.keys()

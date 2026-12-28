@@ -1,0 +1,194 @@
+// Übernimmt kalibrierte Druckwerte aus Bambu Studio und entfernt Filamente.
+(function () {
+  "use strict";
+  const app = window.FilamentIntern, page = document.getElementById("studio-import");
+  if (!app || !page) return;
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
+  const read = (k, fallback) => { try { return JSON.parse(localStorage.getItem(k)) ?? fallback; } catch { return fallback; } };
+
+  /* ---------- Profile lesen ---------- */
+  const PLATES = {
+    textured: ["textured_plate_temp", "Texturierte PEI-Platte"],
+    smooth: ["hot_plate_temp", "Glatte PEI-Platte"],
+    supertack: ["supertack_plate_temp", "Cool Plate SuperTack"]
+  };
+  const LABELS = { duese: ["Düse", " °C"], platte: ["Platte", ""], bett: ["Bett", " °C"], fluss: ["Volumenstrom", " mm³/s"], flussverhaeltnis: ["Fluss", ""], kWert: ["K-Wert", ""] };
+  const plain = (s) => String(s).toLocaleLowerCase("de").replace(/ß/g, "ss").normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
+  const words = (s) => plain(s).replace(/\+/g, " + ").split(/[^a-z0-9+]+/).filter(Boolean);
+  const list = (v) => (v === undefined ? [] : [].concat(v));
+  const number = (v) => (Number.isFinite(parseFloat(v)) && parseFloat(v) > 0 ? String(parseFloat(v)).replace(".", ",") : "");
+  const COLORS = { black: "schwarz", white: "weiss", red: "rot", green: "grun", blue: "blau", orange: "orange", grey: "grau", gray: "grau", yellow: "gelb", brown: "braun", purple: "lila", violett: "lila", pink: "rosa", silver: "silber", gold: "gold", navy: "marineblau", marine: "marineblau", turquoise: "turkis" };
+  const COLOR_WORDS = new Set([...Object.values(COLORS), "klein", "hell", "dunkel", "anthrazit", "elfenbein", "transparent"]);
+  const colorsOf = (s) => new Set(words(s).map((w) => COLORS[w] || w).filter((w) => COLOR_WORDS.has(w)));
+  const equal = (a, b) => a.size === b.size && [...a].every((x) => b.has(x));
+
+  function parse(text, time) {
+    let j;
+    try { j = JSON.parse(text); } catch { return null; }
+    const name = j && typeof j.name === "string" ? j.name : "", m = /^(.*?)\s*@\s*(.*?)\s+(\d+(?:\.\d+)?)\s*nozzle/i.exec(name);
+    if (!m || !list(j.nozzle_temperature).length) return null;
+    return { base: m[1].trim(), printer: m[2].trim(), diameter: Number(m[3]), type: String(list(j.filament_type)[0] || ""), vendor: String(list(j.filament_vendor)[0] || ""), data: j, time };
+  }
+  const printerName = (s) => words(s).filter((w) => !["bambu", "lab", "bbl"].includes(w)).join("");
+
+  function valuesOf(profile, position, plate) {
+    const j = profile.data, variants = list(j.filament_extruder_variant);
+    let i = variants.indexOf(position ? "Bowden Standard" : "Direct Drive Standard");
+    if (i < 0) i = Math.max(0, variants.indexOf("Direct Drive Standard"));
+    const at = (k) => number(list(j[k])[i] ?? list(j[k])[0]);
+    const out = {}, bed = at(PLATES[plate][0]);
+    out.duese = at("nozzle_temperature");
+    if (bed) { out.platte = PLATES[plate][1]; out.bett = bed; }
+    out.fluss = at("filament_max_volumetric_speed");
+    out.flussverhaeltnis = at("filament_flow_ratio");
+    // Ohne eingeschaltete Funktion steht hier nur ein Platzhalter.
+    if (String(list(j.enable_pressure_advance)[0]) === "1") out.kWert = at("pressure_advance");
+    for (const k of Object.keys(out)) if (!out[k]) delete out[k];
+    return out;
+  }
+
+  /* ---------- Zuordnen ---------- */
+  function cards() {
+    return [...document.querySelectorAll("#cards>article[id]")]
+      .filter((c) => c.hasAttribute("data-local") || c.dataset.recordedStock === "true")
+      .map((c) => ({ id: c.id, title: c.querySelector("h2").textContent, color: c.dataset.color || "", material: c.dataset.material || "" }))
+      .map((c) => ({ ...c, label: c.title + " · " + c.color }))
+      .sort((a, b) => a.label.localeCompare(b.label, "de"));
+  }
+  function guess(profile, all) {
+    const w = words(profile.base), plus = w.includes("+"), matt = w.some((x) => /^matte?$/.test(x)), colors = colorsOf(profile.base);
+    const material = plain(profile.type) + (plus ? "+" : "");
+    const vendors = ["sunlu", "bambu"], vendor = vendors.find((v) => plain(profile.vendor + " " + profile.base).includes(v));
+    const hits = all.filter((c) => {
+      const t = words(c.title), other = vendors.find((v) => t.includes(v));
+      return plain(c.material) === material && colors.size && equal(colorsOf(c.color), colors) &&
+        t.some((x) => /^matte?$/.test(x)) === matt && !(vendor && other && vendor !== other);
+    });
+    return hits.length === 1 ? hits[0].id : "";
+  }
+
+  let profiles = [], choice = {}, printerChoice = {}, plate = "textured";
+  const NEW = "neu";
+  function defaults() {
+    const all = cards(), saved = read("studio-zuordnung", {}), printers = app.printers(true);
+    choice = {}; printerChoice = {};
+    for (const p of profiles) {
+      if (!(p.base in choice)) choice[p.base] = p.base in saved && (!saved[p.base] || all.some((c) => c.id === saved[p.base])) ? saved[p.base] : guess(p, all);
+      if (!(p.printer in printerChoice)) {
+        const hit = printers.filter((x) => printerName(x.name) === printerName(p.printer)).sort((a, b) => a.archived - b.archived)[0];
+        printerChoice[p.printer] = !hit ? NEW : hit.archived ? "" : hit.id;
+      }
+    }
+  }
+  function targets() {
+    const out = new Map(), printers = app.printers();
+    for (const p of [...profiles].sort((a, b) => a.time - b.time)) {
+      const card = choice[p.base], pid = printerChoice[p.printer];
+      if (!card || !pid) continue;
+      const printer = pid === NEW ? { id: NEW + p.printer, name: p.printer, fresh: true } : printers.find((x) => x.id === pid);
+      if (!printer) continue;
+      const nozzles = printer.fresh ? [{ id: "0", position: 0, diameter: "0,4" }] : app.nozzles(printer);
+      for (const n of nozzles) {
+        if (Number(String(n.diameter || "0,4").replace(",", ".")) !== p.diameter) continue;
+        const old = printer.fresh ? {} : app.profile(card, printer.id, n.id), next = valuesOf(p, n.position, plate);
+        const changes = Object.keys(LABELS).filter((k) => next[k] && next[k] !== (old[k] ?? ""));
+        out.set([card, printer.id, n.id].join("|"), { base: p.base, card, printer, nozzle: n, old, next, changes });
+      }
+    }
+    return [...out.values()];
+  }
+
+  /* ---------- Anzeige ---------- */
+  const status = $("studio-status"), result = $("studio-result");
+  function select(label, options, value, onchange) {
+    const l = el("label", label), s = el("select");
+    for (const [v, t] of options) s.add(new Option(t, v));
+    s.value = value; s.onchange = () => { onchange(s.value); render(); };
+    l.append(s); return l;
+  }
+  function render() {
+    result.replaceChildren();
+    if (!profiles.length) return;
+    const all = cards(), found = targets(), head = el("div", "", "work-panel fields");
+    head.append(select("Druckplatte", Object.entries(PLATES).map(([k, v]) => [k, v[1]]), plate, (v) => { plate = v; localStorage.setItem("studio-platte", v); }));
+    for (const name of Object.keys(printerChoice).sort())
+      head.append(select("Drucker „" + name + "“", [["", "Nicht übernehmen"], ...app.printers().map((p) => [p.id, p.name]), [NEW, "Neu anlegen"]], printerChoice[name], (v) => { printerChoice[name] = v; }));
+    result.append(head);
+    const groups = Object.keys(choice).sort((a, b) => !choice[a] - !choice[b] || a.localeCompare(b, "de"));
+    for (const base of groups) {
+      const box = el("article", "", "studio-row");
+      box.append(el("strong", base), select("Filamentkarte", [["", "Nicht übernehmen"], ...all.map((c) => [c.id, c.label])], choice[base], (v) => { choice[base] = v; }));
+      const rows = found.filter((t) => t.base === base);
+      for (const t of rows) {
+        const p = el("p", "", "studio-values");
+        p.append(el("b", t.printer.name + " · " + (t.printer.fresh ? "0,4 mm" : app.nozzleLabel(t.printer, t.nozzle.position) + (t.nozzle.diameter ? " " + t.nozzle.diameter + " mm" : ""))));
+        const text = t.changes.map((k) => LABELS[k][0] + " " + (t.old[k] ? t.old[k] + " → " : "") + t.next[k] + LABELS[k][1]).join(" · ");
+        p.append(el("span", text || "Schon aktuell"));
+        box.append(p);
+      }
+      if (choice[base] && !rows.length) box.append(el("p", "Für die gewählten Drucker und Düsen gibt es hier kein Profil.", "action-note"));
+      result.append(box);
+    }
+    const open = found.filter((t) => t.changes.length), cardsHit = new Set(open.map((t) => t.card)).size;
+    const go = el("button", open.length ? "Werte für " + cardsHit + (cardsHit === 1 ? " Filament" : " Filamente") + " übernehmen" : "Alles ist schon aktuell", "action-primary");
+    go.type = "button"; go.id = "studio-save"; go.disabled = !open.length; go.onclick = () => save(open, cardsHit);
+    result.append(go);
+  }
+  function save(open, count) {
+    const writes = [], ids = {}, own = app.printers(true).filter((p) => p.id !== "x2d").map(({ id, name, diameters }) => ({ id, name, diameters }));
+    for (const t of open) if (t.printer.fresh && !ids[t.printer.id]) {
+      ids[t.printer.id] = crypto.randomUUID();
+      own.push({ id: ids[t.printer.id], name: t.printer.name, diameters: ["0,4"] });
+    }
+    if (Object.keys(ids).length) writes.push(["filament-drucker", JSON.stringify(own)]);
+    for (const t of open) writes.push([app.key(t.card, ids[t.printer.id] || t.printer.id, t.nozzle.id), JSON.stringify({ ...t.old, ...t.next })]);
+    if (!app.save(writes)) { status.textContent = "Die Werte konnten nicht gespeichert werden. Es wurde nichts geändert."; return; }
+    localStorage.setItem("studio-zuordnung", JSON.stringify({ ...read("studio-zuordnung", {}), ...choice }));
+    sessionStorage.setItem("studio-fertig", "Fertig. Die Werte für " + count + (count === 1 ? " Filament" : " Filamente") + " sind übernommen und kommen über den Abgleich auch auf deine anderen Geräte.");
+    location.reload();
+  }
+
+  async function load(files) {
+    const json = [...files].filter((f) => /\.json$/i.test(f.name) && (!f.webkitRelativePath || /(^|\/)filament\//.test(f.webkitRelativePath)));
+    status.textContent = "Profile werden gelesen …";
+    const seen = await Promise.all(json.map(async (f) => parse(await f.text(), f.lastModified)));
+    profiles = seen.filter(Boolean);
+    status.textContent = profiles.length
+      ? profiles.length + " Profile gefunden. Prüfe die Zuordnung. Gespeichert wird erst, wenn du unten bestätigst."
+      : "Hier liegen keine eigenen Filamentprofile. Wähle den Ordner „user“ von Bambu Studio.";
+    defaults(); render();
+  }
+  if (PLATES[localStorage.getItem("studio-platte")]) plate = localStorage.getItem("studio-platte");
+  $("studio-folder").onchange = $("studio-files").onchange = (e) => { load(e.target.files); };
+  $("studio-pick").onclick = () => { $("studio-folder").value = ""; $("studio-folder").click(); };
+  $("studio-pick-files").onclick = () => { $("studio-files").value = ""; $("studio-files").click(); };
+  $("studio-copy").onclick = async () => {
+    try { await navigator.clipboard.writeText($("studio-path").textContent); status.textContent = "Pfad kopiert."; }
+    catch { status.textContent = "Kopieren ging nicht. Markiere den Pfad und kopiere ihn von Hand."; }
+  };
+  const phone = /iPhone|iPad|Android/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform));
+  $("studio-mac").hidden = phone; $("studio-phone").hidden = !phone;
+  const done = sessionStorage.getItem("studio-fertig");
+  if (done) { status.textContent = done; sessionStorage.removeItem("studio-fertig"); }
+
+  /* ---------- Filament entfernen ---------- */
+  const remove = $("filament-remove");
+  remove.onclick = () => {
+    const id = app.editing(), card = id && document.getElementById(id);
+    if (!card) return;
+    const note = $("filament-remove-status"), label = card.querySelector("h2").textContent + " · " + card.dataset.color;
+    if (app.inProject(id)) { note.textContent = "Dieses Filament ist in einem offenen Projekt eingeplant. Schließe zuerst das Projekt ab."; return; }
+    if (!confirm(label + " entfernen?\n\nRollen, Druckwerte und Trocknungen dieses Filaments werden auf allen deinen Geräten gelöscht. Das lässt sich nur mit einer Datensicherung rückgängig machen.")) return;
+    if (!app.removeCard(id)) { note.textContent = "Das Filament konnte nicht entfernt werden."; return; }
+    location.hash = "filament-bestand"; location.reload();
+  };
+
+  function view() {
+    page.hidden = location.hash !== "#studio-import";
+    $("filament-remove-box").hidden = !app.editing();
+    if (!app.editing()) $("filament-remove-status").textContent = "";
+  }
+  document.addEventListener("filament-view", view);
+  view();
+})();

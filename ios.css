@@ -198,3 +198,15 @@ summary.compact-location-heading>.compact-meta,summary.compact-section-heading>.
 @media(prefers-color-scheme:dark){#inventory-tabs a[aria-current=page]{background:#5b5b60!important}}
 
 .privacy-page h1{font-size:2rem;line-height:1.2}.privacy-page h2{margin-top:1.6rem}.privacy-page .legal-footer{display:flex;padding:1rem 0}
+
+/* Fassung 40 */
+#menu-settings{display:none!important}
+.studio-link{grid-column:1/-1}
+#studio-mac ol{margin:0 0 1rem;padding-left:1.3rem;display:grid;gap:.7rem}
+#studio-mac code{overflow-wrap:anywhere;font-size:.85rem;background:var(--fill);padding:.1rem .3rem;border-radius:.3rem}
+#studio-result{display:grid;gap:.75rem}
+.studio-row{padding:1rem;display:grid;gap:.6rem}
+.studio-values{margin:0;font-size:.9rem}.studio-values b{display:block;font-weight:600}.studio-values span{color:var(--muted)}
+.removed-printer{display:flex;align-items:center;justify-content:space-between;gap:.75rem;padding:.4rem 0}
+.compact-printer .action-danger{margin-top:.75rem}
+#filament-remove-box{margin:1.5rem 0 0}

@@ -4,7 +4,7 @@
   const tabs = [...document.querySelectorAll("#tabbar a")], add = document.getElementById("quick-add");
   function tabOf(r) {
     if (!r) return "home";
-    if (/^(einstellungen|meine-drucker|datensicherung)/.test(r)) return "settings";
+    if (/^(einstellungen|meine-drucker|datensicherung|studio-import)/.test(r)) return "settings";
     if (/^projekt/.test(r)) return "project";
     if (/^(filament-scannen|scan-)/.test(r)) return "scan";
     if (/^trocknung/.test(r)) return "drying";

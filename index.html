@@ -17,7 +17,7 @@
 <link rel="apple-touch-icon" href="./icon-180.png">
 <link rel="icon" type="image/png" href="./icon-192.png">
 <link rel="stylesheet" href="./filament.css?v=37">
-<link rel="stylesheet" href="./ios.css?v=37">
+<link rel="stylesheet" href="./ios.css?v=40">
 </head>
 <body>
 <main>
@@ -245,6 +245,10 @@
 </p>
 </form>
 <nav class="action-grid" aria-label="Verwaltung">
+<a class="action-card action-secondary studio-link" href="#studio-import">
+<strong>Aus Bambu Studio übernehmen</strong>
+<small>Kalibrierte Druckwerte vom Mac einlesen</small>
+</a>
 <a class="action-card action-secondary" href="#meine-drucker">
 <strong>Meine Drucker</strong>
 <small>Drucker und Düsen verwalten</small>
@@ -339,7 +343,30 @@
 <p id="status" role="status">
 </p>
 </form>
+<div id="filament-remove-box" hidden>
+<button id="filament-remove" type="button" class="action-danger">Filament entfernen</button>
+<p id="filament-remove-status" role="status"></p>
+</div>
 </details>
+<section id="studio-import" aria-labelledby="page-title" hidden>
+<p>Hier holst du deine kalibrierten Werte aus Bambu Studio in die App: Düsentemperatur, Bett, Volumenstrom und Flussverhältnis.</p>
+<div id="studio-phone" class="work-panel" hidden>
+<p>Bambu Studio läuft auf dem Mac. Öffne die App deshalb dort und starte die Übernahme unter „Einstellungen“. Danach erscheinen die Werte über den Abgleich von selbst auf diesem Gerät.</p>
+</div>
+<div id="studio-mac" class="work-panel">
+<ol>
+<li>Kopiere den Pfad: <code id="studio-path">~/Library/Application Support/BambuStudio/user</code> <button id="studio-copy" type="button" class="action-secondary">Pfad kopieren</button></li>
+<li>Klicke auf „Ordner auswählen“. Drücke dort <kbd>⇧⌘G</kbd>, füge den Pfad mit <kbd>⌘V</kbd> ein und drücke <kbd>↩</kbd>. Bestätige dann den Ordner.</li>
+</ol>
+<button id="studio-pick" type="button" class="action-primary">Ordner auswählen</button>
+<button id="studio-pick-files" type="button" class="action-secondary">Einzelne Dateien</button>
+<input id="studio-folder" type="file" webkitdirectory multiple hidden>
+<input id="studio-files" type="file" accept=".json" multiple hidden>
+<p class="action-note">Der Browser spricht vielleicht von „Hochladen“. Die Dateien bleiben aber auf deinem Mac, nur die Werte kommen in die App. Den K-Wert speichert Bambu im Drucker und nicht im Profil. Ihn trägst du weiter selbst ein.</p>
+</div>
+<p id="studio-status" role="status"></p>
+<div id="studio-result"></div>
+</section>
 <section id="meine-drucker" aria-labelledby="page-title" hidden>
 <div id="printer-list">
 </div>
@@ -943,7 +970,8 @@
 <script src="./filament-privacy.js?v=36"></script>
 <script src="./filament-merge.js?v=37"></script>
 <script src="./filament-sync.js?v=37"></script>
-<script src="./filament-runtime.js?v=39"></script>
-<script src="./filament-shell.js?v=37"></script>
+<script src="./filament-runtime.js?v=40"></script>
+<script src="./filament-studio.js?v=40"></script>
+<script src="./filament-shell.js?v=40"></script>
 </body>
 </html>
