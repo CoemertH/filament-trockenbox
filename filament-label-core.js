@@ -84,7 +84,29 @@ window.FilamentLabel = (() => {
   const limit = (promise, ms) => Promise.race([promise, wait(ms).then(() => { throw Error("Zeit abgelaufen"); })]);
   // Ein schon erlaubter Drucker lässt sich ohne Liste wieder verbinden, auch wenn er noch „blau“ und darum in der Liste unsichtbar ist.
   // Bluefy nennt nicht immer den Namen und braucht nach dem Start einen Moment. Diese Seite fragt nur nach dem P21, darum gilt dort jedes gemerkte Gerät.
+  let knownNote = () => {};
+  // Scheitert das direkte Verbinden zweimal hintereinander, kommt gleich die Liste, damit niemand umsonst wartet.
+  const failures = (n) => { try { if (n === undefined) return Number(localStorage.getItem("etikett-direkt-52")) || 0; localStorage.setItem("etikett-direkt-52", n); } catch { return 0; } };
+  // Nach einem Neustart kennt das iPhone den Drucker erst wieder, wenn es ihn gehört hat. Darum erst lauschen, dann verbinden.
+  function listen(device) {
+    if (!device.watchAdvertisements) return;
+    const stop = new AbortController();
+    device.heard = new Promise((done) => device.addEventListener("advertisementreceived", () => done(true), { once: true }));
+    device.quiet = () => stop.abort();
+    try { Promise.resolve(device.watchAdvertisements({ signal: stop.signal })).catch((e) => { device.deaf = e?.message || String(e); }); } catch (e) { device.deaf = e?.message || String(e); }
+  }
+  async function direct(device) {
+    let heard = "ohne Suche";
+    if (device.heard) {
+      heard = await Promise.race([device.heard.then(() => "gehört"), wait(6000).then(() => "nicht gehört" + (device.deaf ? ": " + device.deaf : ""))]);
+      device.quiet();
+    }
+    try { return await limit(device.gatt.connect(), 6000); }
+    catch (e) { throw Error(heard + ", " + (e?.message || e)); }
+  }
   const remember = async (tell) => {
+    knownNote = tell;
+    if (failures() > 1) return tell("Drucker bitte aus der Liste wählen.");
     if (!bluetooth?.getDevices) return tell("Dieser Browser merkt sich den Drucker nicht.");
     let note = "";
     for (const pause of [0, 700, 1500, 3000]) {
@@ -93,7 +115,7 @@ window.FilamentLabel = (() => {
       try {
         const all = await limit(bluetooth.getDevices(), 3000);
         known = all.find((d) => /^P21/.test(d.name ?? "")) ?? (bluefy ? all.find((d) => !d.name) : null) ?? null;
-        if (known) return tell("Drucker gemerkt.");
+        if (known) { listen(known); return tell("Drucker gemerkt."); }
         note = "Noch kein Drucker gemerkt (" + all.length + ").";
       } catch (e) { note = "Drucker nicht gemerkt (" + (e.message || e) + ")."; }
       tell(note);
@@ -111,9 +133,14 @@ window.FilamentLabel = (() => {
     if (link?.device.gatt.connected) return link;
     let device = link?.device, server;
     if (!device && known) {
-      say("Verbinde mit dem Etikettendrucker …");
-      try { server = await limit(known.gatt.connect(), 10000); device = known; }
-      catch { try { known.gatt.disconnect(); } catch { /* war nicht verbunden */ } known = null; throw fault("Der gemerkte Drucker meldet sich nicht. Ist er an? Drücke noch einmal, dann kannst du ihn aus der Liste wählen."); }
+      say("Verbinde mit dem gemerkten Drucker …");
+      try { server = await direct(known); device = known; failures(0); }
+      catch (e) {
+        try { known.gatt.disconnect(); } catch { /* war nicht verbunden */ }
+        known = null; failures(failures() + 1); knownNote("Direkt verbinden ging nicht (" + (e?.message || e) + ").");
+        if (!bluefy) throw fault("Der gemerkte Drucker meldet sich nicht. Ist er an? Drücke noch einmal, dann kannst du ihn aus der Liste wählen.");
+        say("Wähle in der Liste den Drucker „P21“ aus."); // Bluefy zeigt die Liste auch ohne neues Tippen
+      }
     }
     device ??= await pick();
     say("Verbinde mit dem Etikettendrucker …");
