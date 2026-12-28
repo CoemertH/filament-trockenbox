@@ -49,16 +49,46 @@ window.Daten = (() => {
     }
   }
 
+  const str = (v) => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
   const plain = (s) => String(s ?? "").toLocaleLowerCase("de").replace(/ß/g, "ss").normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
   const today = (d = new Date()) => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
   const COLORS = { Schwarz: "#131313", Weiß: "#ffffff", Rot: "#d23936", Grün: "#38a55a", Orange: "#f88733", Blau: "#355fe6", "Klein-Blau": "#1729ab", Grau: "#9b9ea0", Beige: "#f7e6de", Marineblau: "#0078bf", Gelb: "#f4d542", Rosa: "#e884ae", Lila: "#8d58c8", Türkis: "#23a99e", Braun: "#87583e", Silber: "#b9c3cc", Gold: "#d6ad4a" };
-  const MATERIALS = ["PLA", "PLA+", "PETG", "ABS", "ASA", "TPU", "TPE", "PA", "PC", "PVA", "HIPS", "PP", "PCTG", "PET", "Stützmaterial"];
+  // Gängige Materialien, die üblichsten zuerst. Dahinter andere Schreibweisen.
+  const MATERIALS = ["PLA", "PLA+", "PETG", "TPU", "ABS", "ASA", "PLA-CF", "PETG-CF", "PCTG", "PC", "PA", "PA-CF", "PET", "PET-CF", "PP", "TPE", "PVA", "HIPS", "Stützmaterial"];
+  const MATERIAL_ALIAS = { plaplus: "PLA+", petg: "PETG", nylon: "PA", polyamid: "PA", polycarbonat: "PC", support: "Stützmaterial", nyloncf: "PA-CF", pacf: "PA-CF", pahtcf: "PA-CF" };
+  const short = (s) => plain(s).replace(/[^a-z0-9+]/g, "");
+  // Gängige Marken in ihrer richtigen Schreibweise. Dahinter Schreibweisen, die nicht nur um ein Zeichen abweichen.
+  const VENDORS = { "Bambu Lab": "bambu bambulabs bamboo bamboolab bamboolabs bbl", SUNLU: "", eSUN: "isun esan isan", GEEETECH: "geetech", Anycubic: "", Prusament: "prusa prusaresearch prusapolymers", Polymaker: "",
+    ELEGOO: "", Creality: "", JAYO: "", Overture: "", Eryone: "", Kingroon: "", TINMORRY: "", Flashforge: "", QIDI: "qiditech", Hatchbox: "", "Amazon Basics": "amazon", "3DJAKE": "", Extrudr: "extruder", "Das Filament": "", "Material 4 Print": "m4p", Fiberlogy: "",
+    Fillamentum: "", AzureFilm: "", colorFabb: "", Spectrum: "spectrumfilaments", Recreus: "" };
+  const BRANDS = new Map(Object.entries(VENDORS).flatMap(([name, other]) => [short(name), ...other.split(" ").filter(Boolean)].map((k) => [k, name])));
+  // Genau ein Zeichen anders, zu viel oder zu wenig.
+  function near(a, b) {
+    if (Math.abs(a.length - b.length) > 1) return false;
+    let i = 0; while (i < a.length && a[i] === b[i]) i++;
+    return a.slice(i + 1) === b.slice(i + 1) || a.slice(i) === b.slice(i + 1) || a.slice(i + 1) === b.slice(i);
+  }
+  // „Bamboo Lab“, „bambulab“ und „Bambu“ sind dieselbe Marke. Unbekanntes bleibt, wie es eingegeben wurde.
+  function vendorName(text) {
+    const t = str(text).trim(), k = short(t), bare = k.replace(/filaments?$/, "");
+    const hit = BRANDS.get(k) ?? BRANDS.get(bare);
+    if (hit || k.length < 5) return hit ?? t;
+    const close = [...new Set([...BRANDS].filter(([b]) => b.length >= 5 && near(b, k)).map(([, name]) => name))];
+    return close.length === 1 ? close[0] : t;
+  }
+  // Marke am Anfang eines Namens, zum Beispiel „Bambu PLA Matte“. Liefert [Marke, so geschrieben] oder nichts.
+  function brandIn(title) {
+    const w = str(title).trim().split(/\s+/);
+    for (const n of [3, 2, 1]) { const raw = w.slice(0, n).join(" "), hit = w.length > n && BRANDS.get(short(raw)); if (hit) return [hit, raw]; }
+    return ["", ""];
+  }
   const colorHex = (name) => COLORS[Object.keys(COLORS).find((c) => plain(c) === plain(String(name).trim()))] ?? "";
   function material(title, given = "") {
     const g = given.trim();
-    if (g) return MATERIALS.find((m) => m.toLowerCase() === g.toLowerCase()) ?? g.toUpperCase();
+    if (g) return MATERIALS.find((m) => short(m) === short(g)) ?? MATERIAL_ALIAS[short(g)] ?? g.toUpperCase();
     if (/stützmaterial/i.test(title)) return "Stützmaterial";
     if (/\bPLA\+/i.test(title)) return "PLA+";
+    const cf = /\b(PLA|PETG|PA|PET)[\s-]?CF\b/i.exec(title); if (cf) return cf[1].toUpperCase() + "-CF";
     return title.match(/\b(PCTG|PETG|PLA|ABS|ASA|TPU|TPE|PVA|HIPS|PP|PET|PC|PA)(?=$|[\W\d])/i)?.[0].toUpperCase() ?? "Sonstige";
   }
 
@@ -73,11 +103,12 @@ window.Daten = (() => {
     } catch { /* alte Angabe unlesbar */ }
     return rec.trocknung ?? "";
   }
-  const str = (v) => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
   function make(id, rec, fixed) {
-    const title = (rec?.material ?? fixed.title).trim(), color = (rec?.farbe ?? fixed.color).trim();
-    const vendor = (rec ? str(rec.hersteller) : fixed.vendor).trim() || (/^bambu lab\b/i.test(title) ? "Bambu Lab" : /^sunlu\b/i.test(title) ? "SUNLU" : "");
-    const name = vendor && plain(title).startsWith(plain(vendor) + " ") ? title.slice(vendor.length).trim() : title;
+    let title = (rec?.material ?? fixed.title).trim(); const color = (rec?.farbe ?? fixed.color).trim();
+    const given = (rec ? str(rec.hersteller) : fixed.vendor).trim(), [brand, written] = brandIn(title), vendor = vendorName(given) || brand;
+    const front = [vendor, given, brand === vendor ? written : ""].find((x) => x && plain(title).startsWith(plain(x) + " "));
+    const name = front ? title.slice(front.length).trim() : title;
+    if (front && front !== vendor && plain(front) !== plain(vendor)) title = vendor + " " + name;
     const specs = {};
     for (const k of SPECS) specs[k] = str(rec ? (k === "trocknung" ? drying(rec) : rec[k]) : fixed.specs[k]);
     for (const k of ["produktseite", "datenblatt"]) if (!/^https?:\/\//i.test(specs[k])) specs[k] = ""; // nur echte Webadressen
@@ -312,7 +343,7 @@ window.Daten = (() => {
     return save([...Object.keys(now).filter((k) => !(k in records)).map((k) => [k, null]), ...Object.entries(records)]);
   }
 
-  return { probe, P, plan, save, read, text, keys, plain, today, COLORS, MATERIALS, colorHex, material, records, cardOf, cards, card, label, shortCode, fromCode, sameCard, fullTitle, cardWrite, removeCard,
+  return { probe, P, plan, save, read, text, keys, plain, today, COLORS, MATERIALS, VENDORS: Object.keys(VENDORS), vendorName, brandIn, colorHex, material, records, cardOf, cards, card, label, shortCode, fromCode, sameCard, fullTitle, cardWrite, removeCard,
     ROLLS, STOCK, PLACES, PRINTERS, PROJECTS, LINKS, stock, LEVELS, level, newRoll, newRolls, slots, slotMap, slotCount, CODE, placeCode, slotCode, suggestCode, lastDry, rollWrites, allRolls, buy, buyWrite, places, placeName, free, freeText,
     PLATES, plateKey, meta, metaWrite, ownPrinters, printers, rawNozzles, nozzles, nozzleText, profileKey, profile, profiles, hasValues, kValue, state, links, projects, enough, all, checkBackup, restore,
     broken: () => broken.size > 0 };

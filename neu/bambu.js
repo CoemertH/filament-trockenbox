@@ -49,7 +49,7 @@ window.Bambu = (() => {
     const l = D.links(), known = all.find((c) => p.fid && c.bambuId === p.fid)?.id ?? l["id:" + p.fid] ?? l[p.base];
     if (known && all.some((c) => c.id === known)) return { kind: "bekannt", id: known, near: [] };
     const w = words(p.base), colors = colorsOf(p.base), type = plain(typeOf(p)), matt = w.includes("matt");
-    const vendor = ["sunlu", "bambu"].find((v) => plain(p.vendor + " " + p.base).includes(v)) ?? plain(p.vendor);
+    const vendor = plain(D.brandIn(p.base)[0]) || (["sunlu", "bambu"].find((v) => plain(p.vendor + " " + p.base).includes(v)) ?? plain(D.vendorName(p.vendor)));
     const near = [], exact = [];
     for (const c of all) {
       const cv = plain(c.vendor), t = words(c.title), cc = colorsOf(c.color);

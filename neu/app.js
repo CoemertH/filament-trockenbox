@@ -114,7 +114,7 @@
     return ["Druckbereit", "good"];
   }
   const cardRow = (c, map) => { const [state, tone] = badge(c); return row({ hex: c.hex, level: cardLevel(c), name: c.name, sub: [c.vendor, c.color].filter(Boolean).join(" · "), value: cardSpot(c, map), state, tone, href: "filament/" + enc(c.id) }); };
-  let stockView = "bestand", query = "", filter = "", only = "";
+  let stockView = "bestand", query = "", filter = "", only = "", maker = "";
   const stockTabs = (on) => segment([["l", "Nach Lagerort"], ["f", "Nach Filament"]], on, (v) => go(v === "f" ? "bestand/filament" : "bestand/lagerort", true), "Ansicht");
   // Was bei den Lagerorten noch fehlt, steht in beiden Ansichten oben.
   function placeHints() {
@@ -133,7 +133,7 @@
     if (filter && !counts.has(filter)) filter = "";
     function draw() {
       const w = D.plain(query).split(/\s+/).filter(Boolean);
-      const hits = all.filter((c) => (!filter || badge(c)[0] === filter) && (!only || c.material === only) && w.every((x) => D.plain([c.title, c.vendor, c.color, c.material, ...c.rolls.map((r) => D.placeName(r.locationId))].join(" ")).includes(x)));
+      const hits = all.filter((c) => (!filter || badge(c)[0] === filter) && (!only || c.material === only) && (!maker || (c.vendor || "-") === maker) && w.every((x) => D.plain([c.title, c.vendor, c.color, c.material, ...c.rolls.map((r) => D.placeName(r.locationId))].join(" ")).includes(x)));
       const have = hits.filter((c) => c.rolls.length), none = hits.filter((c) => !c.rolls.length);
       results.replaceChildren(...[have.length && group("", have.map((c) => cardRow(c, map))), none.length && group("Leer", none.map((c) => cardRow(c, map))), !hits.length && note("Nichts gefunden.")].filter(Boolean));
       for (const b of chips.children) b.setAttribute("aria-pressed", String(b.dataset.value === filter));
@@ -144,8 +144,12 @@
     if (!kinds.includes(only)) only = "";
     const kind = select([["", "Alle Materialien"], ...kinds.map((m) => [m, m])], only, (v) => { only = v; draw(); });
     kind.setAttribute("aria-label", "Nach Material filtern"); kind.className = "search";
+    const vendors = [...new Set(all.map((c) => c.vendor || "-"))].sort((a, b) => (a === "-") - (b === "-") || a.localeCompare(b, "de", { sensitivity: "base" }));
+    if (!vendors.includes(maker)) maker = "";
+    const by = select([["", "Alle Hersteller"], ...vendors.map((v) => [v, v === "-" ? "Ohne Hersteller" : v])], maker, (v) => { maker = v; draw(); });
+    by.setAttribute("aria-label", "Nach Hersteller filtern"); by.className = "search";
     draw();
-    return [stockTabs("f"), kinds.length > 1 ? h("div", { class: "find" }, search, kind) : search, chips.children.length ? chips : null,
+    return [stockTabs("f"), kinds.length > 1 || vendors.length > 1 ? h("div", { class: "find" }, search, vendors.length > 1 && by, kinds.length > 1 && kind) : search, chips.children.length ? chips : null,
       placeHints(), results];
   }
   /* ---------- Einrichtung: erst Lagerort, dann Drucker, dann Filament ---------- */
@@ -540,7 +544,7 @@
     head("", stockView, "", "", "Bestand");
     const [state, tone] = badge(c), printer = D.printers()[0], used = D.profiles(c.id).filter((x) => D.hasValues(x.values)), v = used[0]?.values, many = c.rolls.length > 1, empty = !c.rolls.length;
     const specs = ["druck", "druckbett", "trocknung"].filter((k) => c.specs[k]).length, place = (x) => spot(x, c.id + "|" + x.id), others = many ? c.rolls.filter((x) => x !== r) : [];
-    return [h("div", { class: "list" }, h("div", { class: "row hero" }, spool(c.hex, r ? D.level(r) : cardLevel(c)), h("span", { class: "row-main" }, h("h1", {}, c.name), h("small", {}, [c.vendor, c.color].filter(Boolean).join(" · "))), h("span", { class: "row-side" }, h("em", { class: tone }, state)))),
+    return [h("div", { class: "list" }, h("div", { class: "row hero" }, spool(c.hex, r ? D.level(r) : cardLevel(c)), h("span", { class: "row-main" }, h("h1", {}, c.name), h("small", {}, [c.vendor, c.color].filter(Boolean).join(" · "), calDot(c))), h("span", { class: "row-side" }, h("em", { class: tone }, state)))),
       empty && note("Dieses Filament ist leer. Druckwerte und Angaben bleiben gespeichert."),
       empty && lastEmpty(c) && button("Leere Rolle zurückholen", () => bringBack(c)),
       empty && button("Neue Rolle anlegen", () => go("anlegen/" + enc(c.id)), lastEmpty(c) ? "soft" : ""),
@@ -560,6 +564,8 @@
         empty && row({ name: D.buy(c.id) ? "Nicht mehr nachkaufen" : "Zum Nachkaufen markieren", link: true, onclick: () => { if (write([D.buyWrite(c.id, !D.buy(c.id))])) render(); } }))];
   }
   // Bambu Lab gilt immer als kalibriert. Bei allen anderen setzt die Person den Haken selbst, je Düse mit Werten.
+  // Ampel: grün heißt kalibriert, gelb heißt noch nicht oder nicht auf allen benutzten Düsen.
+  function calDot(c) { const on = D.state(c) === "bereit", text = on ? "Kalibriert" : "Nicht kalibriert"; return h("i", { class: "cal-dot" + (on ? " on" : ""), role: "img", "aria-label": text, title: text }); }
   const calRow = () => row({ name: "Kalibrierung", value: "Kalibriert" });
   function calSwitch(c, x) {
     return segment([["", "Steht aus"], ["ja", "Kalibriert"]], x.values.kalibriert === "ja" ? "ja" : "", (k) => {
@@ -630,23 +636,32 @@
     h("div", { class: "card maker-check" }, h("h3", {}, "3. Prüfen und speichern"), Object.keys(LABEL).map(line), note("Das sind Empfehlungen. Deine Druckwerte aus Bambu Studio ändern sich dadurch nicht."), h("button", { class: "button" }, "Speichern")));
   }
   const colorList = () => h("datalist", { id: "colors" }, Object.keys(D.COLORS).map((m) => h("option", { value: m })));
-  const vendorList = () => h("datalist", { id: "vendors" }, [...new Set(["Bambu Lab", "SUNLU", ...D.cards().map((c) => c.vendor)])].filter(Boolean).map((m) => h("option", { value: m })));
   // Felder für Hersteller, Name, Material und Farbe. Werden beim Anlegen und Bearbeiten gleich benutzt.
   function basics(d) {
     const tone = h("input", { type: "color", "aria-label": "Farbton", value: d.farbton || D.colorHex(d.color) || "#9b9ea0", oninput: () => { d.farbton = tone.value; } });
     const bind = (k, props, after) => input({ value: d[k], ...props, oninput: (e) => { d[k] = e.target.value; after?.(); } });
-    // Wenige übliche Materialien zur Auswahl, dazu alles, was schon im Bestand ist.
-    const known = [...new Set(["PLA", "PLA+", "PETG", "TPU", "ABS", "ASA", ...D.cards().map((c) => c.material).filter((m) => m !== "Sonstige"), ...(d.material && d.material !== "Sonstige" ? [d.material] : [])])], OTHER = "anderes";
+    // Marken: erst die aus dem Bestand, dann die übrigen gängigen. Eine andere Marke lässt sich eintippen.
+    const NONE = "ohne", MORE = "andere", mine = [...new Set([...D.cards().map((c) => c.vendor), d.vendor])].filter(Boolean).sort((a, b) => a.localeCompare(b, "de", { sensitivity: "base" })), rest = D.VENDORS.filter((v) => !mine.includes(v)).sort((a, b) => a.localeCompare(b, "de", { sensitivity: "base" }));
+    const brand = field("Welche Marke?", input({ maxLength: 80, placeholder: "z. B. Winkle", oninput: (e) => { d.vendor = e.target.value; } })); brand.hidden = true;
+    const maker = select([["", "Bitte auswählen"]], "", (v) => {
+      const box = brand.querySelector("input"); brand.hidden = v !== MORE; box.required = v === MORE; box.value = "";
+      d.vendor = v === MORE || v === NONE ? "" : v; d.noVendor = v === NONE;
+    });
+    const options = (l) => l.map((v) => h("option", { value: v }, v));
+    maker.append(...(mine.length ? [h("optgroup", { label: "In deinem Bestand" }, options(mine)), h("optgroup", { label: "Weitere Marken" }, options(rest))] : options(rest)), h("option", { value: MORE }, "Andere Marke …"), h("option", { value: NONE }, "Ohne Angabe"));
+    maker.setAttribute("aria-label", "Hersteller"); maker.required = true; maker.value = d.vendor || (d.fixed || d.noVendor ? NONE : "");
+    // Gängige Materialien zur Auswahl, dazu alles, was schon im Bestand ist.
+    const known = [...new Set([...D.MATERIALS, ...D.cards().map((c) => c.material).filter((m) => m !== "Sonstige"), ...(d.material && d.material !== "Sonstige" ? [d.material] : [])])], OTHER = "anderes";
     const free = field("Welches Material?", bind("material", { maxLength: 40, placeholder: "z. B. PCTG" })); free.hidden = true;
     let own = "", chosen = !!d.fixed;
     const mat = select([["", "Bitte auswählen"], ...known.map((m) => [m, m]), [OTHER, "Anderes …"]], d.material, (v) => {
       chosen = true; free.hidden = v !== OTHER; d.material = v === OTHER ? "" : v; free.querySelector("input").value = ""; free.querySelector("input").required = v === OTHER;
       if (v && v !== OTHER && (!d.name || d.name === own)) { own = d.name = v; name.value = v; }
     });
-    mat.required = true;
+    mat.setAttribute("aria-label", "Material"); mat.required = true;
     const name = bind("name", { required: true, maxLength: 100, placeholder: "z. B. PETG HF" }, () => { const m = D.material(d.name); if (!chosen && known.includes(m)) { d.material = m; mat.value = m; } });
-    return h("div", { class: "card" }, vendorList(), colorList(),
-      field("Hersteller", bind("vendor", { list: "vendors", maxLength: 80, placeholder: "z. B. SUNLU" })),
+    return h("div", { class: "card" }, colorList(),
+      field("Hersteller", maker), brand,
       field("Material", mat), free, field("Name", name),
       h("div", { class: "color-line" }, field("Farbe", bind("color", { list: "colors", required: true, maxLength: 60, placeholder: "z. B. Gelb" }, () => { const x = D.colorHex(d.color); if (x) { tone.value = x; d.farbton = ""; } })), tone));
   }
@@ -680,7 +695,7 @@
     const pick = placePicker(s, { must: !!c, paint: () => { draft.place = s.to; draft.nr = s.nr; ok.disabled = !s.ready; } });
     async function run(e) {
       e.preventDefault();
-      const d = draft, title = c ? "" : D.fullTitle(d.vendor.trim(), d.name.trim()), color = d.color.trim();
+      const d = draft, vendor = D.vendorName(d.vendor), title = c ? "" : D.fullTitle(vendor, d.name.trim()), color = d.color.trim();
       let card = c;
       if (!c) {
         const twin = D.sameCard(title, color, D.material(title, d.material));
@@ -698,7 +713,7 @@
       if (d.count === 1 && d.nr && isFree(d.place, d.nr)) rolls[0].fach = d.nr;
       let id = card?.id;
       if (!card) {
-        const rec = { id: crypto.randomUUID(), material: title, farbe: color, materialart: D.material(title, d.material), hersteller: d.vendor.trim(), farbton: d.farbton };
+        const rec = { id: crypto.randomUUID(), material: title, farbe: color, materialart: D.material(title, d.material), hersteller: vendor, farbton: d.farbton };
         id = D.cardOf(rec); list.push([D.ROLLS, [...D.records(), rec]]);
       }
       list.push([D.STOCK + id, [...D.stock(id), ...rolls]]);
@@ -716,9 +731,9 @@
     const d = { vendor: c.vendor, name: c.name, material: c.material, color: c.color, farbton: c.rec?.farbton ?? "", fixed: true };
     return [h("form", { onsubmit: (e) => {
       e.preventDefault();
-      const title = D.fullTitle(d.vendor.trim(), d.name.trim()), color = d.color.trim(), mat = D.material(title, d.material);
+      const vendor = D.vendorName(d.vendor), title = D.fullTitle(vendor, d.name.trim()), color = d.color.trim(), mat = D.material(title, d.material);
       if (D.sameCard(title, color, mat, c.id)) return toast("Dieses Filament gibt es schon.");
-      const was = { material: c.title, farbe: c.color, materialart: c.material, hersteller: c.vendor, farbton: c.rec?.farbton ?? "" }, now = { material: title, farbe: color, materialart: mat, hersteller: d.vendor.trim(), farbton: d.farbton };
+      const was = { material: c.title, farbe: c.color, materialart: c.material, hersteller: c.vendor, farbton: c.rec?.farbton ?? "" }, now = { material: title, farbe: color, materialart: mat, hersteller: vendor, farbton: d.farbton };
       if (write([D.cardWrite(c, Object.fromEntries(Object.entries(now).filter(([k, x]) => x !== was[k])))])) { toast("Gespeichert."); go("filament/" + enc(c.id)); }
     } }, basics(d), note("Dein gedrucktes Etikett funktioniert weiter, auch mit neuem Namen."), h("button", { class: "button" }, "Speichern")),
     h("div", { class: "list space" }, row({ name: "Filament entfernen", danger: true, onclick: async () => {
@@ -1169,7 +1184,7 @@
         const mat = B.typeOf(p), key = D.plain([name, color, mat].join("|")), twin = D.sameCard(name, color, mat);
         id = twin?.id ?? made[key];
         if (!id) {
-          const rec = { id: crypto.randomUUID(), material: name, farbe: color, materialart: mat, hersteller: p.vendor, farbton: q.draft.farbton };
+          const rec = { id: crypto.randomUUID(), material: name, farbe: color, materialart: mat, hersteller: D.brandIn(name)[0] || D.vendorName(p.vendor), farbton: q.draft.farbton };
           recs.push(rec); id = made[key] = D.cardOf(rec);
           const n = q.draft.rolls; if (!used.has(q.draft.place)) used.set(q.draft.place, new Set(D.slots(q.draft.place).at.keys()));
           stock.set(id, D.newRolls(q.draft.place, n, used.get(q.draft.place)));
