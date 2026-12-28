@@ -260,3 +260,5 @@ button.cal-choice[data-value=ja][aria-pressed=true]{color:var(--tint)}
 #label-status:empty{display:none}
 .label-link{margin:.5rem 0}
 #scan-view .action-grid[hidden],.role-shortcuts a[hidden]{display:none}
+#cards>article>.card-edit{display:none!important}
+.studio-row .fields{margin:0}.studio-row .studio-new{color:var(--tint);font-weight:600;margin:0}

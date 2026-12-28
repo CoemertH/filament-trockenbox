@@ -22,12 +22,13 @@
   const colorsOf = (s) => new Set(words(s).map((w) => COLORS[w] || w).filter((w) => COLOR_WORDS.has(w)));
   const equal = (a, b) => a.size === b.size && [...a].every((x) => b.has(x));
 
+  const GERMAN = { weiss: "Weiß", grun: "Grün", turkis: "Türkis" };
   function parse(text, time) {
     let j;
     try { j = JSON.parse(text); } catch { return null; }
     const name = j && typeof j.name === "string" ? j.name : "", m = /^(.*?)\s*@\s*(.*?)\s+(\d+(?:\.\d+)?)\s*nozzle/i.exec(name);
     if (!m || !list(j.nozzle_temperature).length) return null;
-    return { base: m[1].trim(), printer: m[2].trim(), diameter: Number(m[3]), type: String(list(j.filament_type)[0] || ""), vendor: String(list(j.filament_vendor)[0] || ""), data: j, time };
+    return { base: m[1].trim(), printer: m[2].trim(), diameter: Number(m[3]), type: String(list(j.filament_type)[0] || ""), vendor: String(list(j.filament_vendor)[0] || ""), fid: /^P[0-9a-f]{7}$/i.test(j.filament_id) ? j.filament_id : "", data: j, time };
   }
   const printerName = (s) => words(s).filter((w) => !["bambu", "lab", "bbl"].includes(w)).join("");
 
@@ -79,16 +80,43 @@
       return plain(c.material) === material && colors.size && equal(colorsOf(c.color), colors) &&
         t.some((x) => /^matte?$/.test(x)) === matt && !(vendor && other && vendor !== other);
     });
-    return hits.length === 1 ? hits[0].id : "";
+    return hits.length === 1 ? hits[0].id : hits.length ? "" : NEW;
+  }
+  // Aus „SUNLU PETG Rot Matte HF“ wird Name „SUNLU PETG Matt HF“ und Farbe „Rot“.
+  function suggest(p) {
+    const name = [], color = [];
+    for (const w of p.base.replace(/\s+\+/g, "+").split(/\s+/)) {
+      const k = COLORS[plain(w)] || plain(w);
+      if (COLOR_WORDS.has(k)) color.push(GERMAN[k] || k[0].toUpperCase() + k.slice(1)); else name.push(/^matte$/i.test(w) ? "Matt" : w);
+    }
+    return { name: name.join(" ").replace(/^Bambu (?!Lab)/i, "Bambu Lab "), color: color.join(" "), rolls: "1" };
+  }
+  const typeOf = (p) => app.material(p.base, p.type + (words(p.base).includes("+") && !p.type.includes("+") ? "+" : ""));
+  // Gleiches Filament, auch wenn die Wörter anders sortiert sind.
+  const twin = (title, color, material) => [words(title).map((w) => (w === "matte" ? "matt" : w)).sort().join(" "), [...words(color)].sort().join(" "), plain(material)].join("|");
+  const first = (base) => profiles.find((p) => p.base === base);
+  // Wohin gehen die Werte? Eine vorhandene Karte, eine neue Karte oder nirgendwohin.
+  function goal(base) {
+    if (choice[base] !== NEW) return choice[base];
+    const d = draft[base];
+    if (!d.name.trim() || !d.color.trim()) return "";
+    const key = twin(d.name, d.color, typeOf(first(base)));
+    return cards().find((c) => twin(c.title, c.color, c.material) === key)?.id || NEW + ":" + key;
   }
 
-  let profiles = [], choice = {}, printerChoice = {}, plate = "textured";
+  let profiles = [], choice = {}, printerChoice = {}, plate = "textured", draft = {};
   const NEW = "neu";
   function defaults() {
     const all = cards(), saved = read("studio-zuordnung", {}), printers = app.printers(true);
-    choice = {}; printerChoice = {};
+    choice = {}; printerChoice = {}; draft = {};
+    // Die feste Bambu-Kennung zählt zuerst, dann die gemerkte Zuordnung. Der Name ist nur die letzte Hilfe.
+    const byId = new Map(app.rolls().filter((r) => r.bambuId).map((r) => [r.bambuId, app.cardOf(r)])), there = (id) => all.some((c) => c.id === id);
     for (const p of profiles) {
-      if (!(p.base in choice)) choice[p.base] = p.base in saved && (!saved[p.base] || all.some((c) => c.id === saved[p.base])) ? saved[p.base] : guess(p, all);
+      if (!(p.base in choice)) {
+        const known = [byId.get(p.fid), saved["id:" + p.fid], saved[p.base]];
+        choice[p.base] = known.find((id) => id && there(id)) ?? (known.includes("") ? "" : guess(p, all));
+        draft[p.base] = suggest(p);
+      }
       if (!(p.printer in printerChoice)) {
         const hit = printers.filter((x) => printerName(x.name) === printerName(p.printer)).sort((a, b) => a.archived - b.archived)[0];
         printerChoice[p.printer] = !hit ? NEW : hit.archived ? "" : hit.id;
@@ -98,14 +126,14 @@
   function targets() {
     const out = new Map(), printers = app.printers();
     for (const p of [...profiles].sort((a, b) => a.time - b.time)) {
-      const card = choice[p.base], pid = printerChoice[p.printer];
+      const card = goal(p.base), pid = printerChoice[p.printer];
       if (!card || !pid) continue;
       const printer = pid === NEW ? { id: NEW + p.printer, name: p.printer, fresh: true } : printers.find((x) => x.id === pid);
       if (!printer) continue;
       const nozzles = printer.fresh ? [{ id: "0", position: 0, diameter: "0,4" }] : app.nozzles(printer);
       for (const n of nozzles) {
         if (Number(String(n.diameter || "0,4").replace(",", ".")) !== p.diameter) continue;
-        const old = printer.fresh ? {} : app.profile(card, printer.id, n.id), next = valuesOf(p, n.position, plate, old);
+        const old = printer.fresh || card.startsWith(NEW + ":") ? {} : app.profile(card, printer.id, n.id), next = valuesOf(p, n.position, plate, old);
         const changes = Object.keys(LABELS).filter((k) => next[k] && next[k] !== (old[k] ?? ""));
         if (Object.keys(next).some((k) => k.startsWith("bett:") && next[k] !== old[k])) changes.push("betten");
         out.set([card, printer.id, n.id].join("|"), { base: p.base, card, printer, nozzle: n, old, next, changes });
@@ -130,11 +158,22 @@
     for (const name of Object.keys(printerChoice).sort())
       head.append(select("Drucker „" + name + "“", [["", "Nicht übernehmen"], ...app.printers().map((p) => [p.id, p.name]), [NEW, "Neu anlegen"]], printerChoice[name], (v) => { printerChoice[name] = v; }));
     result.append(head);
-    const groups = Object.keys(choice).sort((a, b) => !choice[a] - !choice[b] || a.localeCompare(b, "de"));
+    const rank = (b) => (choice[b] === NEW ? 0 : choice[b] ? 1 : 2);
+    const groups = Object.keys(choice).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b, "de"));
     for (const base of groups) {
       const box = el("article", "", "studio-row");
-      box.append(el("strong", base), select("Filamentkarte", [["", "Nicht übernehmen"], ...all.map((c) => [c.id, c.label])], choice[base], (v) => { choice[base] = v; }));
-      const rows = found.filter((t) => t.base === base);
+      box.append(el("strong", base), select("Filamentkarte", [["", "Nicht übernehmen"], [NEW, "Neues Filament anlegen"], ...all.map((c) => [c.id, c.label])], choice[base], (v) => { choice[base] = v; }));
+      const to = goal(base), rows = found.filter((t) => t.base === base);
+      if (choice[base] === NEW) {
+        const fields = el("div", "", "fields"), d = draft[base];
+        for (const [k, label, type] of [["name", "Filamentname", "text"], ["color", "Farbe", "text"], ["rolls", "Rollen im Bestand", "number"]]) {
+          const l = el("label", label), i = el("input"); i.type = type; i.value = d[k]; i.dataset.field = k;
+          if (type === "number") { i.min = 0; i.max = 20; i.step = 1; } else i.maxLength = k === "name" ? 100 : 60;
+          i.onchange = () => { d[k] = i.value; render(); }; l.append(i); fields.append(l);
+        }
+        const same = Object.keys(choice).filter((b) => b !== base && goal(b) === to), card = all.find((c) => c.id === to);
+        box.append(el("p", !to ? "Trage Name und Farbe ein." : card ? "Gibt es schon als „" + card.label + "“. Die Werte kommen auf diese Karte." : same.length ? "Wird mit „" + same.join("“, „") + "“ zu einem neuen Filament zusammengefasst." : "Neu: wird in der Bibliothek angelegt.", "studio-new"), fields);
+      }
       for (const t of rows) {
         const p = el("p", "", "studio-values");
         p.append(el("b", t.printer.name + " · " + (t.printer.fresh ? "0,4 mm" : app.nozzleLabel(t.printer, t.nozzle))));
@@ -142,12 +181,12 @@
         p.append(el("span", text || "Schon aktuell"));
         box.append(p);
       }
-      if (choice[base] && !rows.length) box.append(el("p", "Für die gewählten Drucker und Düsen gibt es hier kein Profil.", "action-note"));
+      if (to && !rows.length) box.append(el("p", found.some((t) => t.card === to) ? "Für dieses Filament gibt es ein neueres Profil. Dessen Werte gelten." : "Für die gewählten Drucker und Düsen gibt es hier kein Profil.", "action-note"));
       result.append(box);
     }
-    const open = found.filter((t) => t.changes.length), cardsHit = new Set(open.map((t) => t.card)).size;
-    const go = el("button", open.length ? "Werte für " + cardsHit + (cardsHit === 1 ? " Filament" : " Filamente") + " übernehmen" : "Alles ist schon aktuell", "action-primary");
-    go.type = "button"; go.id = "studio-save"; go.disabled = !open.length; go.onclick = () => save(open, cardsHit);
+    const open = found.filter((t) => t.changes.length), fresh = new Set(groups.map(goal).filter((g) => g.startsWith(NEW + ":"))), cardsHit = new Set([...open.map((t) => t.card), ...fresh]).size;
+    const go = el("button", cardsHit ? cardsHit + (cardsHit === 1 ? " Filament" : " Filamente") + " übernehmen" + (fresh.size ? ", davon " + fresh.size + " neu" : "") : "Alles ist schon aktuell", "action-primary");
+    go.type = "button"; go.id = "studio-save"; go.disabled = !cardsHit; go.onclick = () => save(open, cardsHit);
     result.append(go);
   }
   function save(open, count) {
@@ -157,10 +196,26 @@
       own.push({ id: ids[t.printer.id], name: t.printer.name, diameters: ["0,4"] });
     }
     if (Object.keys(ids).length) writes.push(["filament-drucker", JSON.stringify(own)]);
-    for (const t of open) writes.push([app.key(t.card, ids[t.printer.id] || t.printer.id, t.nozzle.id), JSON.stringify({ ...t.old, ...t.next })]);
+    // Neue Karten anlegen und bei eigenen Karten die Bambu-Kennung merken.
+    const made = {}, rolls = app.rolls(), before = JSON.stringify(rolls), links = {};
+    for (const base of Object.keys(choice)) {
+      const p = first(base), to = goal(base);
+      if (to.startsWith(NEW + ":") && !made[to]) {
+        const d = draft[base], id = crypto.randomUUID(), shade = String(list(p.data.default_filament_colour)[0] || "");
+        made[to] = "eigene-rolle-" + id;
+        rolls.push({ id, material: d.name.trim(), farbe: d.color.trim(), materialart: typeOf(p), hersteller: p.vendor, farbton: /^#[0-9a-f]{6}$/i.test(shade) ? shade : "", ...(p.fid && { bambuId: p.fid }) });
+        const count = Math.min(20, Math.max(0, Math.floor(Number(d.rolls)) || 0));
+        if (count) writes.push(["filament-bestand:" + made[to], JSON.stringify(Array.from({ length: count }, () => ({ id: crypto.randomUUID(), weight: "", packaging: "unknown" })))]);
+      }
+      const card = made[to] || to, own = card && rolls.find((r) => app.cardOf(r) === card);
+      if (own && p.fid && !own.bambuId) own.bambuId = p.fid;
+      links[base] = card; if (p.fid) links["id:" + p.fid] = card;
+    }
+    if (JSON.stringify(rolls) !== before) writes.push([app.rollsKey, JSON.stringify(rolls)]);
+    for (const t of open) writes.push([app.key(made[t.card] || t.card, ids[t.printer.id] || t.printer.id, t.nozzle.id), JSON.stringify({ ...t.old, ...t.next })]);
     if (!app.save(writes)) { status.textContent = "Die Werte konnten nicht gespeichert werden. Es wurde nichts geändert."; return; }
-    localStorage.setItem("studio-zuordnung", JSON.stringify({ ...read("studio-zuordnung", {}), ...choice }));
-    sessionStorage.setItem("studio-fertig", "Fertig. Die Werte für " + count + (count === 1 ? " Filament" : " Filamente") + " sind übernommen und kommen über den Abgleich auch auf deine anderen Geräte.");
+    localStorage.setItem("studio-zuordnung", JSON.stringify({ ...read("studio-zuordnung", {}), ...links }));
+    sessionStorage.setItem("studio-fertig", "Fertig. " + count + (count === 1 ? " Filament ist" : " Filamente sind") + " übernommen" + (Object.keys(made).length ? ", davon " + Object.keys(made).length + " neu angelegt" : "") + ". Die Werte kommen über den Abgleich auch auf deine anderen Geräte.");
     location.reload();
   }
 
