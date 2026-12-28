@@ -548,15 +548,26 @@
       others.length > 0 && group(r ? "Weitere Rollen" : "Rollen", others.map((x) => row({ hex: c.hex, level: D.level(x), name: place(x), value: D.LEVELS[D.level(x)] ?? "Menge offen", href: rollHref(c, x) }))),
       button("Etikett drucken", () => go("etikett/" + enc(c.id) + (r ? "/" + enc(labelCode({ card: c, roll: r, key: c.id + "|" + r.id }) || "ohne") : "")), empty ? "soft" : ""),
       group("Zum Drucken",
-        v ? VALUE_ROWS.filter(([k]) => v[k] && ["duese", "platte", "bett", "kWert"].includes(k)).map(([k, l, u]) => row({ name: l, value: (k === "kWert" ? D.kValue(v[k]) : v[k]) + (u ? " " + u : "") })) : [["druck", "Düse"], ["druckbett", "Druckbett"]].filter(([k]) => c.specs[k]).map(([k, l]) => row({ name: l, sub: "Laut Hersteller: " + c.specs[k] })),
-        row({ name: v ? "Alle Druckwerte" : "Druckwerte", value: v ? used[0].printer.name.replace(/^Bambu Lab /, "") + " · " + (used[0].nozzle.diameter || "0,4") + " mm" : c.factory ? "Bambu-Standardprofil" : printer ? "Profil fehlt" : "Kein Drucker", href: "filament/" + enc(c.id) + "/druckwerte" }),
-        !c.factory && v && row({ name: "Kalibrierung", value: v.kalibriert === "ja" ? "Kalibriert" : "Steht aus", href: "filament/" + enc(c.id) + "/druckwerte" })),
+        v ? VALUE_ROWS.filter(([k]) => v[k] && ["duese", "platte", "bett", "kWert"].includes(k)).map(([k, l, u]) => row({ name: l, value: (k === "kWert" ? D.kValue(v[k]) : v[k]) + (u ? " " + u : "") })) : c.factory ? [] : [["druck", "Düse"], ["druckbett", "Druckbett"]].filter(([k]) => c.specs[k]).map(([k, l]) => row({ name: l, sub: "Laut Hersteller: " + c.specs[k] })),
+        row({ name: v ? "Alle Druckwerte" : "Druckwerte", value: v ? used[0].printer.name.replace(/^Bambu Lab /, "") + " · " + (used[0].nozzle.diameter || "0,4") + " mm" : c.factory ? "Standardwert" : printer ? "Profil fehlt" : "Kein Drucker", href: "filament/" + enc(c.id) + "/druckwerte" }),
+        calibration(c)),
       group("Filament",
         row({ name: "Herstellerangaben", value: specs === 3 ? "" : specs ? "Teilweise" : "Ergänzen", href: "filament/" + enc(c.id) + "/hersteller" }),
         row({ name: "Filament bearbeiten", href: "filament/" + enc(c.id) + "/bearbeiten" }),
         !empty && row({ name: "Weitere Rolle anlegen", link: true, onclick: () => go("anlegen/" + enc(c.id)) }),
         !empty && lastEmpty(c) && row({ name: "Leere Rolle zurückholen", link: true, onclick: () => bringBack(c) }),
         empty && row({ name: D.buy(c.id) ? "Nicht mehr nachkaufen" : "Zum Nachkaufen markieren", link: true, onclick: () => { if (write([D.buyWrite(c.id, !D.buy(c.id))])) render(); } }))];
+  }
+  // Bambu Lab gilt immer als kalibriert. Bei allen anderen setzt die Person den Haken selbst, je Düse mit Werten.
+  function calibration(c) {
+    if (c.factory) return row({ name: "Kalibriert", sub: "Ab Werk", value: "✓" });
+    const all = D.profiles(c.id), used = all.filter((x) => D.hasValues(x.values) || x.values.kalibriert === "ja"), list = used.length ? used : all.slice(0, 1);
+    return list.map((x) => h("label", { class: "row row-check" }, h("span", { class: "row-main" }, h("strong", {}, "Kalibriert"), h("small", {}, x.printer.name.replace(/^Bambu Lab /, "") + " · " + D.nozzleText(x.printer, x.nozzle))),
+      h("input", { type: "checkbox", checked: x.values.kalibriert === "ja", onchange: (e) => {
+        const on = e.target.checked;
+        if (write([[x.key, { ...D.profile(c.id, x.printer.id, x.nozzle.id), kalibriert: on ? "ja" : "" }]])) toast(on ? "Als kalibriert gemerkt." : "Kalibrierung steht aus.");
+        render();
+      } })));
   }
   const VALUE_ROWS = [["duese", "Düse", "°C"], ["platte", "Druckplatte", ""], ["bett", "Druckbett", "°C"], ["flussverhaeltnis", "Flussverhältnis", ""], ["kWert", "K-Wert", ""], ["fluss", "Volumenstrom", "mm³/s"]];
   let chosen = "";
@@ -588,10 +599,10 @@
         note(now.printer.name + " · " + D.nozzleText(now.printer, now.nozzle)), h("div", { class: "card" }, VALUE_ROWS.map(([k, l, u]) => field(l + (u ? " (" + u + ")" : ""), f[k])), field("Notizen", f.notiz)), h("button", { class: "button" }, "Speichern"));
     }
     const bed = v[D.plateKey(v.platte)];
-    return [pick, has ? group("", VALUE_ROWS.filter(([k]) => v[k]).map(([k, l, u]) => row({ name: l, value: (k === "kWert" ? D.kValue(v[k]) : v[k]) + (u ? " " + u : "") })), bed === "0" && row({ name: "Diese Platte ist im Profil nicht vorgesehen", state: "Prüfen", tone: "warn" })) : note(c.factory ? "Für dieses Filament hat Bambu Studio schon ein Standardprofil. Eigene Werte brauchst du nur, wenn du davon abweichst." : "Hier fehlen noch Werte. Lege das Profil in Bambu Studio an und übernimm es am Mac unter „Einstellungen“."),
+    return [pick, has ? group("", VALUE_ROWS.filter(([k]) => v[k]).map(([k, l, u]) => row({ name: l, value: (k === "kWert" ? D.kValue(v[k]) : v[k]) + (u ? " " + u : "") })), bed === "0" && row({ name: "Diese Platte ist im Profil nicht vorgesehen", state: "Prüfen", tone: "warn" })) : note(c.factory ? "Standardwert. Bambu Lab ist ab Werk kalibriert, du musst nichts eintragen." : "Hier fehlen noch Werte. Lege das Profil in Bambu Studio an und übernimm es am Mac unter „Einstellungen“."),
       v.notiz && group("Notizen", h("p", { class: "row pre" }, v.notiz)),
-      has && !c.factory && h("section", {}, h("h2", {}, "Kalibrierung"), segment([["", "Steht aus"], ["ja", "Kalibriert"]], v.kalibriert === "ja" ? "ja" : "", (k) => { if (set({ kalibriert: k })) toast(k ? "Als kalibriert gemerkt." : "Kalibrierung steht aus."); }, "Kalibrierung")),
-      group("", row({ name: has ? "Werte ändern" : "Werte von Hand eintragen", href: "filament/" + enc(c.id) + "/druckwerte/aendern" }), !phone && row({ name: "Aus Bambu Studio übernehmen", href: "einstellungen/import" }))];
+      c.factory ? group("", calibration(c)) : h("section", {}, h("h2", {}, "Kalibrierung"), segment([["", "Steht aus"], ["ja", "Kalibriert"]], v.kalibriert === "ja" ? "ja" : "", (k) => { if (set({ kalibriert: k })) toast(k ? "Als kalibriert gemerkt." : "Kalibrierung steht aus."); }, "Kalibrierung")),
+      group("", row({ name: has ? "Werte ändern" : "Werte von Hand eintragen", href: "filament/" + enc(c.id) + "/druckwerte/aendern" }), !phone && !c.factory && row({ name: "Aus Bambu Studio übernehmen", href: "einstellungen/import" }))];
   }
   function pageMaker(c) {
     head("Herstellerangaben", "filament/" + enc(c.id), "", "", [c.vendor, c.name].filter(Boolean).join(" "));

@@ -250,8 +250,8 @@ window.Daten = (() => {
 
   // Jedes Filament hat genau einen Zustand.
   function state(c) {
-    if (c.factory) return "bereit";
-    const have = profiles(c.id).filter((x) => hasValues(x.values));
+    if (c.factory) return "bereit"; // Bambu Lab ist ab Werk kalibriert, eigene Werte sind nicht nötig.
+    const have = profiles(c.id).filter((x) => hasValues(x.values) || x.values.kalibriert === "ja");
     if (!have.length) return "profil";
     const done = have.filter((x) => x.values.kalibriert === "ja").length;
     return done === have.length ? "bereit" : done ? "teil" : "kalibrieren";
