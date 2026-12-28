@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com; style-src 'self' 'unsafe-inline'; connect-src 'self' https://www.gstatic.com https://*.googleapis.com; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
-<meta name="app-version" content="46">
+<meta name="app-version" content="47">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex,nofollow,noarchive">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -18,7 +18,7 @@
 <link rel="apple-touch-icon" href="./icon-180.png">
 <link rel="icon" type="image/png" href="./icon-192.png">
 <link rel="stylesheet" href="./filament.css?v=37">
-<link rel="stylesheet" href="./ios.css?v=46">
+<link rel="stylesheet" href="./ios.css?v=47">
 </head>
 <body>
 <main>
@@ -197,7 +197,7 @@
 </section>
 <section id="first-run-done" class="work-panel" hidden>
 <h2 tabindex="-1">Deine erste Rolle ist im Bestand</h2>
-<a class="role-action-link action-primary" href="#">QR-Etikett anzeigen</a>
+<a class="role-action-link action-primary" href="#">QR-Etikett drucken</a>
 </section>
 <section id="einstellungen" aria-labelledby="page-title" hidden>
 <button type="button" class="sync-row" data-sync-open>
@@ -413,6 +413,23 @@
 </section>
 <p id="scan-status" role="status">
 </p>
+<section id="label-panel" class="work-panel" aria-labelledby="label-title">
+<h2 id="label-title">Etikett drucken</h2>
+<label>Filament<select id="label-card">
+</select>
+</label>
+<canvas id="label-canvas" role="img" hidden></canvas>
+<label id="label-copies-box">Anzahl<input id="label-copies" type="number" inputmode="numeric" min="1" max="20" value="1">
+</label>
+<div class="label-actions">
+<button id="label-print" class="action-primary" type="button" disabled>Auf Nelko P21 drucken</button>
+<button id="label-share" class="action-secondary" type="button" disabled>Etikett als Bild teilen</button>
+</div>
+<p id="label-status" role="status">
+</p>
+<p id="label-help" class="hint">
+</p>
+</section>
 </section>
 <div id="overview" class="work-panel inventory-filters" hidden>
 <label for="search">Filament suchen</label>
@@ -978,8 +995,9 @@
 <script src="./filament-privacy.js?v=36"></script>
 <script src="./filament-merge.js?v=37"></script>
 <script src="./filament-sync.js?v=37"></script>
-<script src="./filament-runtime.js?v=46"></script>
+<script src="./filament-runtime.js?v=47"></script>
 <script src="./filament-studio.js?v=44"></script>
+<script src="./filament-label.js?v=47"></script>
 <script src="./filament-shell.js?v=43"></script>
 </body>
 </html>

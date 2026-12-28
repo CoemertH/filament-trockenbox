@@ -249,3 +249,13 @@ button.cal-choice[data-value=ja][aria-pressed=true]{color:var(--tint)}
 .inventory-view .cal-status:not(:empty){display:block;margin:0;font-size:.875rem;font-weight:600;color:var(--warn)}
 .inventory-view .cal-status[data-done=true]{color:var(--tint)}
 @media(prefers-color-scheme:dark){.cal-switch{background:var(--bg)}button.cal-choice[aria-pressed=true]{background:#5b5b60}}
+
+/* Etikett drucken */
+#label-panel{display:grid;gap:.85rem;margin-top:1.25rem}
+#label-panel>*{margin:0}
+#label-panel [hidden],#label-panel>[hidden]{display:none}
+#label-canvas{width:100%;max-width:26rem;height:auto;background:#fff;border:1px solid var(--line,#c6c6c8);border-radius:.75rem;padding:.35rem .2rem;box-sizing:border-box}
+#label-copies-box{display:grid;gap:.35rem;justify-items:start}#label-copies{width:7rem}
+.label-actions{display:flex;flex-wrap:wrap;gap:.6rem}
+#label-status:empty{display:none}
+.label-link{margin:.5rem 0}
