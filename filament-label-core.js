@@ -141,6 +141,14 @@ window.FilamentLabel = (() => {
     all.set(head); all.set(rows, head.length); all.set(tail, head.length + rows.length);
     return all;
   }
+  // Der Drucker hält nur eine Verbindung und ist sonst für andere Geräte unsichtbar. Darum nach jedem Druck trennen.
+  const release = () => { try { link?.device.gatt.disconnect(); } catch { /* schon getrennt */ } };
+  window.addEventListener("pagehide", release);
+  // Erst trennen, wenn der Drucker fertig ist, sonst bricht das Etikett ab.
+  async function finish(l) {
+    await wait(2500);
+    try { await untilReady(l, 60); } catch (e) { if (Object.values(PROBLEM).includes(e.message)) throw fault("Etikett gesendet, aber: " + e.message); }
+  }
   const number = (v) => Math.min(20, Math.max(1, Math.round(Number(v)) || 1));
   async function print(made, copies, say) {
     try {
@@ -152,15 +160,17 @@ window.FilamentLabel = (() => {
         throw fault(`Im Drucker liegen Etiketten mit ${roll[13]} × ${roll[11]} mm. Das Format braucht 14 × 40 mm.`);
       say("Etikett wird gesendet …");
       await write(l, job(made.black, copies));
-      say((copies === 1 ? "1 Etikett" : copies + " Etiketten") + " an den Drucker gesendet: " + made.label.title + " · " + made.label.color + ".");
+      say("Etikett wird gedruckt …");
+      await finish(l);
+      say((copies === 1 ? "1 Etikett" : copies + " Etiketten") + " gedruckt: " + made.label.title + " · " + made.label.color + ".");
       return true;
     } catch (e) {
       const cancelled = e.name === "NotFoundError";
-      if (!e.plain && !cancelled) { try { link?.device.gatt.disconnect(); } catch { /* schon getrennt */ } link = null; }
-      say(e.plain ? e.message : cancelled ? "Kein Drucker ausgewählt. Fehlt „P21“ in der Liste, schalte ihn ein und beende die Nelko-App auf dem iPhone."
+      if (!e.plain && !cancelled) { release(); link = null; }
+      say(e.plain ? e.message : cancelled ? "Kein Drucker ausgewählt. Fehlt „P21“ in der Liste, schalte den Drucker aus und wieder ein und beende die Nelko-App."
         : "Die Verbindung hat nicht geklappt. Schalte den Drucker aus und wieder ein und beende die Nelko-App auf dem iPhone. Dann drücke noch einmal." + (bluefy ? " Prüfe auch, ob Bluefy in den iPhone-Einstellungen Bluetooth benutzen darf. (" + (e.message || e.name || e) + ")" : ""));
       return false;
-    }
+    } finally { release(); }
   }
 
   /* ---------- Etikett an die Druckseite übergeben ---------- */
