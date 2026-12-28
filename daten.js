@@ -103,6 +103,8 @@ window.Daten = (() => {
     } catch { /* alte Angabe unlesbar */ }
     return rec.trocknung ?? "";
   }
+  // Ausblenden gilt nur für diesen leeren Zustand. Kommt eine neue Rolle dazu, ist das Filament von selbst wieder da.
+  const emptyMark = (all) => all.length + "|" + Math.max(0, ...all.map((r) => Number(r.leerSeit) || 0));
   function make(id, rec, fixed) {
     let title = (rec?.material ?? fixed.title).trim(); const color = (rec?.farbe ?? fixed.color).trim();
     const given = (rec ? str(rec.hersteller) : fixed.vendor).trim(), [brand, written] = brandIn(title), vendor = vendorName(given) || brand;
@@ -114,7 +116,7 @@ window.Daten = (() => {
     for (const k of ["produktseite", "datenblatt"]) if (!/^https?:\/\//i.test(specs[k])) specs[k] = ""; // nur echte Webadressen
     const all = stock(id);
     return { id, rec, fixed, title, vendor, name, color, material: material(title, str(rec?.materialart)), hex: /^#[0-9a-f]{6}$/i.test(str(rec?.farbton)) ? rec.farbton : colorHex(color),
-      specs, factory: /^bambu/i.test(vendor), rolls: all.filter((r) => !r.archived), all, bambuId: rec?.bambuId ?? "" };
+      specs, factory: /^bambu/i.test(vendor), rolls: all.filter((r) => !r.archived), all, bambuId: rec?.bambuId ?? "", hidden: !all.some((r) => !r.archived) && !!rec?.ausgeblendet && rec.ausgeblendet === emptyMark(all) };
   }
   function cards() {
     const recs = records(), out = [];
@@ -237,6 +239,11 @@ window.Daten = (() => {
     return out;
   }
   function newRolls(id, count, used) { const nr = nextSlots(id, count, used); return Array.from({ length: count }, (_, i) => ({ ...newRoll(id), ...(nr[i] ? { fach: nr[i] } : {}) })); }
+  // Alle Rollen gegen alle Lagerplätze. Plätze am Drucker zählen nicht, denn dort liegt eine Rolle nur vorübergehend.
+  function capacity(rolls = allRolls()) {
+    const shelves = places().filter((p) => !p.drucker);
+    return { rolls: rolls.length, slots: shelves.length && shelves.every((p) => slotCount(p.id)) ? shelves.reduce((n, p) => n + slotCount(p.id), 0) : null };
+  }
   const freeText = (n) => (n === null ? "" : n < 0 ? -n + " zu viel" : n === 0 ? "Voll belegt" : n + (n === 1 ? " Platz frei" : " Plätze frei"));
 
   /* ---------- Drucker und Druckwerte ---------- */
@@ -268,22 +275,45 @@ window.Daten = (() => {
   }
   function nozzleText(p, n) {
     const own = meta(p.id).nozzleNames?.[String(n.position)];
-    const name = own || (shared(p) ? "Alle Düsen" : p.id === "x2d" || rawNozzles(p, true).length === 2 ? ["Hauptdüse", "Nebendüse"][n.position] ?? "Düse " + (n.position + 1) : rawNozzles(p).length === 1 ? "Düse" : "Düse " + (n.position + 1));
+    const name = own || (n.extra && shared(p) ? "Düse" : shared(p) ? "Alle Düsen" : p.id === "x2d" || rawNozzles(p, true).length === 2 ? ["Hauptdüse", "Nebendüse"][n.position] ?? "Düse " + (n.position + 1) : rawNozzles(p).length === 1 ? "Düse" : "Düse " + (n.position + 1));
     return name + " · " + (n.diameter || "0,4") + " mm";
   }
   const profileKey = (cid, pid, nid) => (pid === "x2d" && (nid === "0" || nid === "1") ? "filament-x2d:" + cid + (nid === "1" ? ":secondary" : "") : "filament-druckprofil:" + pid + ":" + nid + ":" + cid);
   const profile = (cid, pid, nid) => read(profileKey(cid, pid, nid), {}, isMap);
   const VALUES = ["duese", "bett", "fluss", "flussverhaeltnis", "kWert"];
   const hasValues = (v) => VALUES.some((k) => v[k]);
-  const profiles = (cid) => printers().flatMap((p) => nozzles(p).map((n) => ({ printer: p, nozzle: n, key: profileKey(cid, p.id, n.id), values: profile(cid, p.id, n.id) })));
+  // Druckwerte gibt es je Düsengröße, wie in Bambu Studio. Die Größe der eingebauten Düse behält ihren alten Schlüssel,
+  // jede weitere hängt mit „@“ an der Düse, zum Beispiel „0@0,6“. Welche Größen ein Filament hat, steht im Feld „duesen“.
+  // Ohne Auswahl gelten die eingebaute Größe und alle, zu denen es schon Werte gibt.
+  const SIZES = ["0,2", "0,4", "0,6", "0,8"];
+  const mm = (d) => String(size(d)).replace(".", ",");
+  const chosenSizes = (rec) => str(rec?.duesen).split("|").filter((s) => SIZES.includes(s));
+  const sized = (n, s) => (s === mm(n.diameter) ? n : { ...n, id: n.id + "@" + s, diameter: s, extra: true });
+  // Sind an einem Drucker verschiedene Größen fest eingebaut, bestimmt der Drucker die Größen.
+  const mixed = (p) => new Set(nozzles(p).map((n) => mm(n.diameter))).size > 1;
+  function profiles(cid) {
+    const own = chosenSizes(records().find((r) => cardOf(r) === cid));
+    return printers().flatMap((p) => { const fixed = mixed(p); return nozzles(p).flatMap((n) => {
+      const base = mm(n.diameter), list = fixed ? [base] : own.length ? own : [base, ...SIZES.filter((s) => s !== base && Object.keys(profile(cid, p.id, n.id + "@" + s)).length)];
+      return [...list].sort((a, b) => (b === base) - (a === base)).map((s) => sized(n, s));
+    }).map((n) => ({ printer: p, nozzle: n, key: profileKey(cid, p.id, n.id), values: profile(cid, p.id, n.id) })); });
+  }
+  // Größen eines Filaments für die Auswahl beim Anlegen und Bearbeiten.
+  function cardSizes(c) {
+    const own = chosenSizes(c?.rec); if (own.length) return own;
+    const l = c ? profiles(c.id).map((x) => mm(x.nozzle.diameter)) : printers().flatMap((p) => nozzles(p).map((n) => mm(n.diameter))), out = SIZES.filter((s) => l.includes(s));
+    return out.length ? out : ["0,4"];
+  }
   // K-Wert immer mit Punkt speichern.
   const kValue = (s) => { const t = String(s).trim(); return /^\d*[.,]\d+$/.test(t) ? t.replace(",", ".").replace(/^\./, "0.") : t; };
 
   // Jedes Filament hat genau einen Zustand.
   function state(c) {
     if (c.factory) return "bereit"; // Bambu Lab ist ab Werk kalibriert, eigene Werte sind nicht nötig.
-    const have = profiles(c.id).filter((x) => hasValues(x.values) || x.values.kalibriert === "ja");
-    if (!have.length) return "profil";
+    const used = profiles(c.id).filter((x) => hasValues(x.values) || x.values.kalibriert === "ja");
+    if (!used.length) return "profil";
+    // Es zählt die eingebaute Größe. Mitgekommene Werte für andere Größen machen die Ampel nicht gelb.
+    const built = used.filter((x) => !x.nozzle.extra), have = built.length ? built : used;
     const done = have.filter((x) => x.values.kalibriert === "ja").length;
     return done === have.length ? "bereit" : done ? "teil" : "kalibrieren";
   }
@@ -345,6 +375,6 @@ window.Daten = (() => {
 
   return { probe, P, plan, save, read, text, keys, plain, today, COLORS, MATERIALS, VENDORS: Object.keys(VENDORS), vendorName, brandIn, colorHex, material, records, cardOf, cards, card, label, shortCode, fromCode, sameCard, fullTitle, cardWrite, removeCard,
     ROLLS, STOCK, PLACES, PRINTERS, PROJECTS, LINKS, stock, LEVELS, level, newRoll, newRolls, slots, slotMap, slotCount, CODE, placeCode, slotCode, suggestCode, lastDry, rollWrites, allRolls, buy, buyWrite, places, placeName, free, freeText,
-    PLATES, plateKey, meta, metaWrite, ownPrinters, printers, rawNozzles, nozzles, nozzleText, profileKey, profile, profiles, hasValues, kValue, state, links, projects, enough, all, checkBackup, restore,
+    capacity, emptyMark, SIZES, mm, sized, mixed, cardSizes, chosenSizes, PLATES, plateKey, meta, metaWrite, ownPrinters, printers, rawNozzles, nozzles, nozzleText, profileKey, profile, profiles, hasValues, kValue, state, links, projects, enough, all, checkBackup, restore,
     broken: () => broken.size > 0 };
 })();

@@ -71,7 +71,7 @@ window.Bambu = (() => {
       if (COLOR_WORDS.has(k)) color.push(GERMAN[k] ?? k[0].toUpperCase() + k.slice(1)); else name.push(/^matte$/i.test(w) ? "Matt" : w);
     }
     const shade = String(list(p.data.default_filament_colour)[0] || "");
-    return { name: name.join(" ").replace(/^Bambu (?!Lab)/i, "Bambu Lab "), color: color.join(" "), farbton: /^#[0-9a-f]{6}$/i.test(shade) ? shade : "", rolls: 0, place: "" };
+    return { name: name.join(" ").replace(/^Bambu (?!Lab)/i, "Bambu Lab "), color: color.join(" "), farbton: /^#[0-9a-f]{6}$/i.test(shade) ? shade : "", rolls: 1, place: "" };
   }
   const printerKey = (s) => words(s).filter((w) => !["bambu", "lab", "bbl"].includes(w)).join("");
   return { parse, values, match, suggest, typeOf, printerKey };

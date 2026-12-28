@@ -115,3 +115,7 @@ h1{font-size:min(1.9rem,11vw)}.segment button{font-size:min(.9rem,4.6vw)}
 /* Ampel direkt rechts neben dem Rollensymbol. Im Regal bleibt die Rolle mittig, der Punkt steht daneben. */
 .reel{display:inline-flex;align-items:center;gap:.3rem;flex:none;position:relative}.row:has(.reel){gap:.6rem}
 .slot .reel .cal-dot{position:absolute;left:calc(100% + .12rem);top:calc(50% - .425rem);width:.6rem;height:.6rem}
+/* Offene Restmenge, Belegung und Mehrfachauswahl */
+.amount{color:var(--warn);font-weight:600}.row small .amount{display:block}.slot .amount{font-size:.7rem}
+.capacity{display:inline-block;padding:.3rem .8rem;border-radius:99rem;background:var(--cell);font-size:.95rem}.capacity.fits{color:var(--tint);background:var(--tint-bg)}.capacity.over{color:#fff;background:var(--deep-bg)}
+.multi{gap:.2rem}

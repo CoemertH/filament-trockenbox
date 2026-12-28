@@ -50,6 +50,12 @@
     paint(value);
     return box;
   }
+  // Wie segment, aber mehrere dürfen gewählt sein. Mindestens eine bleibt.
+  function multi(options, picked, onpick, label) {
+    const set = new Set(picked), box = h("div", { class: "segment multi", role: "group", "aria-label": label });
+    for (const v of options) { const b = h("button", { type: "button", "data-value": v, "aria-pressed": String(set.has(v)), onclick: () => { if (set.has(v) && set.size === 1) return toast("Mindestens eine Größe bleibt gewählt."); set.has(v) ? set.delete(v) : set.add(v); b.setAttribute("aria-pressed", String(set.has(v))); onpick(options.filter((x) => set.has(x))); } }, v); box.append(b); }
+    return box;
+  }
   const note = (...t) => h("p", { class: "note" }, ...t);
 
   let toastTimer;
@@ -107,7 +113,7 @@
   /* ---------- Bestand ---------- */
   const rollCount = (n) => n + (n === 1 ? " Rolle" : " Rollen");
   function badge(c) {
-    if (!c.rolls.length) return D.buy(c.id) ? ["Nachkaufen", "warn"] : ["", ""];
+    if (!c.rolls.length) return D.buy(c.id) ? ["Nachkaufen", "warn"] : !c.all.length ? ["Rolle fehlt", "warn"] : ["", ""];
     const s = D.state(c);
     if (s === "profil") return ["Profil fehlt", "warn"];
     if (s === "teil") return ["Teilweise kalibriert", "warn"];
@@ -115,7 +121,41 @@
     if (c.rolls.every((r) => D.level(r) === "fast")) return ["Fast leer", "warn"];
     return ["Druckbereit", "good"];
   }
-  const cardRow = (c, map) => { const [state, tone] = badge(c); return row({ card: c, level: cardLevel(c), name: c.name, sub: [c.vendor, c.color].filter(Boolean).join(" · "), value: cardSpot(c, map), state, tone, href: "filament/" + enc(c.id) }); };
+  // Rollen ohne Restmenge fallen überall auf, bis sie angegeben ist.
+  const openAmounts = () => D.allRolls().filter((x) => !D.level(x.roll)), OPEN = "Menge offen", openTag = () => h("span", { class: "amount" }, OPEN);
+  function amountHint() {
+    const n = openAmounts().length;
+    return n > 0 && group("", row({ name: "Restmenge fehlt bei " + rollCount(n), sub: "Jetzt angeben", href: "mengen" }));
+  }
+  function pageAmounts() {
+    head("Restmenge", stockView, "", "", "Bestand");
+    const list = openAmounts();
+    if (!list.length) return [note("Bei allen Rollen ist die Restmenge angegeben."), button("Zum Bestand", () => go(stockView))];
+    return [note("Wie viel ist noch auf den Rollen? Geschätzt reicht."), ...list.map((x) => { const box = h("div", { class: "card" }), pic = reel(x.card, "");
+      box.append(h("div", { class: "row-pick" }, pic, h("span", { class: "row-main" }, h("strong", {}, x.card.name + " · " + x.card.color), h("small", {}, spot(x.roll, x.key, D.slotMap())))),
+        segment(LEFT, "", (v) => { if (write(D.rollWrites(new Map([[x.key, { rest: v }]])))) pic.querySelector(".spool").replaceWith(spool(x.card.hex, v)); }, "Restmenge " + x.card.name + " " + x.card.color)); return box; }), button("Fertig", () => go(stockView))];
+  }
+  // Belegung oben im Bestand: grün, solange alles passt, sonst rot.
+  function capacityLine() {
+    const { rolls, slots } = D.capacity(); if (!rolls && !slots) return null;
+    if (slots === null) return h("p", { class: "capacity" }, rollCount(rolls));
+    const over = rolls > slots;
+    return h("p", { class: "capacity " + (over ? "over" : "fits") }, h("b", {}, rolls + " von " + slots), " Lagerplätzen", over && " · " + (rolls - slots) + " zu viel");
+  }
+  // Filamente ohne Rolle: noch nie eine gehabt, leer geworden oder von Leon ausgeblendet.
+  let showHidden = false;
+  function withoutRolls(list, make = (c) => cardRow(c, new Map())) {
+    const never = list.filter((c) => !c.hidden && !c.all.length), empty = list.filter((c) => !c.hidden && c.all.length), hidden = list.filter((c) => c.hidden);
+    return [never.length > 0 && group("Noch keine Rolle", never.map(make), row({ name: never.length === 1 ? "Rolle dafür anlegen" : "Für alle eine Rolle anlegen", link: true, onclick: () => firstRolls(never) })), empty.length > 0 && group("Leer", empty.map(make)),
+      hidden.length > 0 && group("", row({ name: (showHidden ? "Ausgeblendete verbergen" : "Ausgeblendete zeigen") + " (" + hidden.length + ")", link: true, onclick: () => { showHidden = !showHidden; render(); } }), showHidden && hidden.map(make))].filter(Boolean);
+  }
+  // Je eine Rolle mit offener Menge und ohne Lagerort. Beides gibt die Person danach selbst an.
+  function firstRolls(list) {
+    const before = list.map((c) => [D.STOCK + c.id, D.stock(c.id)]);
+    if (write(list.map((c) => [D.STOCK + c.id, [...D.stock(c.id), openRoll("")]]))) { render(); toast(rollCount(list.length) + " angelegt. Gib noch Menge und Lagerort an.", () => { if (write(before)) render(); }); }
+  }
+  const openRoll = (place) => { const { rest, ...x } = D.newRoll(place); return x; };
+  const cardRow = (c, map) => { const [state, tone] = badge(c); return row({ card: c, level: cardLevel(c), name: c.name, sub: [[c.vendor, c.color].filter(Boolean).join(" · "), c.rolls.some((x) => !D.level(x)) && openTag()], value: cardSpot(c, map), state, tone, href: "filament/" + enc(c.id) }); };
   let stockView = "bestand", query = "", filter = "", only = "", maker = "";
   const stockTabs = (on) => segment([["l", "Nach Lagerort"], ["f", "Nach Filament"]], on, (v) => go(v === "f" ? "bestand/filament" : "bestand/lagerort", true), "Ansicht");
   // Was bei den Lagerorten noch fehlt, steht in beiden Ansichten oben.
@@ -136,8 +176,8 @@
     function draw() {
       const w = D.plain(query).split(/\s+/).filter(Boolean);
       const hits = all.filter((c) => (!filter || badge(c)[0] === filter) && (!only || c.material === only) && (!maker || (c.vendor || "-") === maker) && w.every((x) => D.plain([c.title, c.vendor, c.color, c.material, ...c.rolls.map((r) => D.placeName(r.locationId))].join(" ")).includes(x)));
-      const have = hits.filter((c) => c.rolls.length), none = hits.filter((c) => !c.rolls.length);
-      results.replaceChildren(...[have.length && group("", have.map((c) => cardRow(c, map))), none.length && group("Leer", none.map((c) => cardRow(c, map))), !hits.length && note("Nichts gefunden.")].filter(Boolean));
+      const have = hits.filter((c) => c.rolls.length), none = hits.filter((c) => !c.rolls.length).map((c) => (w.length ? { ...c, hidden: false } : c)); // Die Suche findet auch Ausgeblendetes.
+      results.replaceChildren(...[have.length && group("", have.map((c) => cardRow(c, map))), ...withoutRolls(none), !hits.length && note("Nichts gefunden.")].filter(Boolean));
       for (const b of chips.children) b.setAttribute("aria-pressed", String(b.dataset.value === filter));
     }
     if (counts.size > 1) chips.append(...["", ...counts.keys()].map((s) => h("button", { type: "button", "data-value": s, onclick: () => { filter = s; draw(); } }, s || "Alle")));
@@ -151,8 +191,8 @@
     const by = select([["", "Alle Hersteller"], ...vendors.map((v) => [v, v === "-" ? "Ohne Hersteller" : v])], maker, (v) => { maker = v; draw(); });
     by.setAttribute("aria-label", "Nach Hersteller filtern"); by.className = "search";
     draw();
-    return [stockTabs("f"), kinds.length > 1 || vendors.length > 1 ? h("div", { class: "find" }, search, vendors.length > 1 && by, kinds.length > 1 && kind) : search, chips.children.length ? chips : null,
-      placeHints(), results];
+    return [capacityLine(), stockTabs("f"), kinds.length > 1 || vendors.length > 1 ? h("div", { class: "find" }, search, vendors.length > 1 && by, kinds.length > 1 && kind) : search, chips.children.length ? chips : null,
+      placeHints(), amountHint(), results];
   }
   /* ---------- Einrichtung: erst Lagerort, dann Drucker, dann Filament ---------- */
   let morePlaces = false, noPrinter = false;
@@ -199,7 +239,7 @@
     });
   }
   const nozzleSum = (p) => { const n = D.rawNozzles(p); return D.nozzles(p).length === 1 && n.length > 1 ? n.length + " Düsen · " + (n[0].diameter || "0,4") + " mm" : D.nozzles(p).map((x) => (x.diameter || "0,4") + " mm").join(" + "); };
-  const SIZES = ["0,2", "0,4", "0,6", "0,8"].map((x) => [x, x + " mm"]);
+  const SIZES = D.SIZES.map((x) => [x, x + " mm"]);
   // Die Plätze am Drucker sind ein Lagerort, der zum Drucker gehört.
   const printerPlace = (id) => D.places().find((p) => p.drucker === id);
   function printerPlaceWrite(id, name, platz) {
@@ -231,7 +271,7 @@
     const block = (id, name, printer) => {
       const here = rolls.filter((x) => (x.roll.locationId || "") === id), left = id ? D.free(id, rolls) : null, grid = D.slotCount(id) ? D.slots(id, rolls) : null, away = id ? rolls.filter((x) => x.roll.heim === id && x.roll.heimfach && x.roll.locationId !== id).length : 0;
       if (!id && !here.length) return;
-      const tile = (n, x) => h("a", { class: "slot", "data-key": x.key, "data-nr": n, draggable: "false", href: "#" + rollHref(x.card, x.roll), "aria-label": "Platz " + n + ": " + D.label(x.card) + ", " + calText(x.card) }, h("b", {}, D.slotCode(id, n) || n), reel(x.card, D.level(x.roll)), h("strong", {}, x.card.color), h("small", {}, x.card.name));
+      const tile = (n, x) => h("a", { class: "slot", "data-key": x.key, "data-nr": n, draggable: "false", href: "#" + rollHref(x.card, x.roll), "aria-label": "Platz " + n + ": " + D.label(x.card) + ", " + calText(x.card) + (D.level(x.roll) ? "" : ", " + OPEN) }, h("b", {}, D.slotCode(id, n) || n), reel(x.card, D.level(x.roll)), h("strong", {}, x.card.color), h("small", {}, x.card.name), !D.level(x.roll) && openTag());
       const empty = (n, back) => h("div", { class: "slot slot-empty" + (back ? " slot-away" : ""), "data-nr": n }, h("b", {}, D.slotCode(id, n) || n), back ? reel(back.card, D.level(back.roll)) : spool(""), h("small", {}, back ? back.card.color + (back.roll.projekt ? " im Projekt" : " im Drucker") : "frei"));
       const info = [printer && "Drucker", left < 0 ? "Überfüllt, " + D.freeText(left) : D.freeText(left), away > 0 && away + " reserviert"].filter(Boolean).join(" · ");
       const box = h("div", { class: "list place" + (left < 0 ? " place-over" : ""), "data-place": id }), bar = h("div", { class: "move-bar", hidden: true });
@@ -243,14 +283,14 @@
           if (!await ask("Plätze nummerieren?", (n === 1 ? "Eine Rolle bekommt" : n + " Rollen bekommen") + " die nächsten freien Nummern. Lege sie danach im Lagerort auf diesen Platz. Die Nummer kannst du bei jeder Rolle ändern.", [["ja", "Nummern vergeben", ""], ["", "Abbrechen"]])) return;
           if (write(D.rollWrites(new Map(grid.rest.map((x) => [x.key, { locationId: id }]))))) { toast("Nummern vergeben."); render(); }
         } }),
-        ...(grid ? grid.rest : here).map((x) => { const e = row({ card: x.card, level: D.level(x.roll), name: x.card.name, sub: [x.card.vendor, x.card.color, x.card.rolls.length > 1 && grid && D.LEVELS[D.level(x.roll)]].filter(Boolean).join(" · "), value: grid ? "Ohne Nummer" : D.LEVELS[D.level(x.roll)] ?? "", href: rollHref(x.card, x.roll) }); e.dataset.key = x.key; e.draggable = false; return e; }), bar].filter(Boolean));
+        ...(grid ? grid.rest : here).map((x) => { const e = row({ card: x.card, level: D.level(x.roll), name: x.card.name, sub: [[x.card.vendor, x.card.color, x.card.rolls.length > 1 && grid && D.LEVELS[D.level(x.roll)]].filter(Boolean).join(" · "), !D.level(x.roll) && openTag()], value: grid ? "Ohne Nummer" : D.LEVELS[D.level(x.roll)] ?? "", href: rollHref(x.card, x.roll) }); e.dataset.key = x.key; e.draggable = false; return e; }), bar].filter(Boolean));
       blocks.push(box);
     };
     known.forEach((p) => block(p.id, p.name, !!p.drucker));
     block("", "Ohne Lagerort");
     const root = h("div", { class: "shelves" }, blocks);
     // Leere Filamente bleiben mit ihrer Farbe sichtbar und lassen sich am Mac wieder auf einen Platz ziehen.
-    if (gone.length) root.append(group("Leer", gone.map((c) => { const e = cardRow(c, new Map()); e.dataset.key = "leer:" + c.id; e.draggable = false; return e; })));
+    root.append(...withoutRolls(gone, (c) => { const e = cardRow(c, new Map()); if (c.all.length) { e.dataset.key = "leer:" + c.id; e.draggable = false; } return e; }));
     dragging(root);
     return root;
   }
@@ -518,7 +558,7 @@
   function pagePlaces() {
     head("Bestand", "", "anlegen", "Filament anlegen");
     const gone = D.cards().filter((c) => !c.rolls.length), any = D.allRolls().length > 0, some = D.places().length > 0;
-    return [stockTabs("l"), placeHints(), any && some && !phone && note("Ziehe eine Rolle mit der Maus auf einen anderen Platz."),
+    return [capacityLine(), stockTabs("l"), placeHints(), amountHint(), any && some && !phone && note("Ziehe eine Rolle mit der Maus auf einen anderen Platz."),
       (some || any || gone.length > 0) && shelves(gone),
       group("", row({ name: "Lagerorte verwalten", href: "einstellungen/lagerorte" }))];
   }
@@ -547,7 +587,7 @@
     const [state, tone] = badge(c), printer = D.printers()[0], used = D.profiles(c.id).filter((x) => D.hasValues(x.values)), v = used[0]?.values, many = c.rolls.length > 1, empty = !c.rolls.length;
     const specs = ["druck", "druckbett", "trocknung"].filter((k) => c.specs[k]).length, place = (x) => spot(x, c.id + "|" + x.id), others = many ? c.rolls.filter((x) => x !== r) : [];
     return [h("div", { class: "list" }, h("div", { class: "row hero" }, reel(c, r ? D.level(r) : cardLevel(c)), h("span", { class: "row-main" }, h("h1", {}, c.name), h("small", {}, [c.vendor, c.color].filter(Boolean).join(" · "))), h("span", { class: "row-side" }, h("em", { class: tone }, state)))),
-      empty && note("Dieses Filament ist leer. Druckwerte und Angaben bleiben gespeichert."),
+      empty && note(c.all.length ? "Dieses Filament ist leer. Druckwerte und Angaben bleiben gespeichert." : "Für dieses Filament ist noch keine Rolle angelegt. Druckwerte und Angaben sind gespeichert."),
       empty && lastEmpty(c) && button("Leere Rolle zurückholen", () => bringBack(c)),
       empty && button("Neue Rolle anlegen", () => go("anlegen/" + enc(c.id)), lastEmpty(c) ? "soft" : ""),
       r && rollParts(c, r),
@@ -563,7 +603,8 @@
         row({ name: "Filament bearbeiten", href: "filament/" + enc(c.id) + "/bearbeiten" }),
         !empty && row({ name: "Weitere Rolle anlegen", link: true, onclick: () => go("anlegen/" + enc(c.id)) }),
         !empty && lastEmpty(c) && row({ name: "Leere Rolle zurückholen", link: true, onclick: () => bringBack(c) }),
-        empty && row({ name: D.buy(c.id) ? "Nicht mehr nachkaufen" : "Zum Nachkaufen markieren", link: true, onclick: () => { if (write([D.buyWrite(c.id, !D.buy(c.id))])) render(); } }))];
+        empty && row({ name: D.buy(c.id) ? "Nicht mehr nachkaufen" : "Zum Nachkaufen markieren", link: true, onclick: () => { if (write([D.buyWrite(c.id, !D.buy(c.id))])) render(); } }),
+        empty && row({ name: c.hidden ? "Im Bestand wieder zeigen" : "Im Bestand ausblenden", link: true, onclick: () => { if (write([D.cardWrite(c, { ausgeblendet: c.hidden ? "" : D.emptyMark(c.all) })])) { toast(c.hidden ? "Wird im Bestand wieder gezeigt." : "Ausgeblendet. Druckwerte und Angaben bleiben gespeichert."); render(); } } }))];
   }
   // Bambu Lab gilt immer als kalibriert. Bei allen anderen setzt die Person den Haken selbst, je Düse mit Werten.
   // Ampel: grün heißt kalibriert, gelb heißt noch nicht oder nicht auf allen benutzten Düsen.
@@ -577,7 +618,7 @@
     }, "Kalibrierung");
   }
   function calibration(c) {
-    const all = D.profiles(c.id), used = all.filter((x) => D.hasValues(x.values) || x.values.kalibriert === "ja"), list = used.length ? used : all.slice(0, 1);
+    const all = D.profiles(c.id), used = all.filter((x) => D.hasValues(x.values) || x.values.kalibriert === "ja"), built = used.filter((x) => !x.nozzle.extra), list = built.length ? built : used.length ? used : all.slice(0, 1); // Weitere Größen stehen unter „Druckwerte“.
     return list.map((x) => h("section", {}, h("h2", {}, "Kalibrierung" + (list.length > 1 ? " · " + D.nozzleText(x.printer, x.nozzle) : "")), calSwitch(c, x)));
   }
   const VALUE_ROWS = [["duese", "Düse", "°C"], ["platte", "Druckplatte", ""], ["bett", "Druckbett", "°C"], ["flussverhaeltnis", "Flussverhältnis", ""], ["kWert", "K-Wert", ""], ["fluss", "Volumenstrom", "mm³/s"]];
@@ -666,7 +707,8 @@
     return h("div", { class: "card" }, colorList(),
       field("Hersteller", maker), brand,
       field("Material", mat), free, field("Name", name),
-      h("div", { class: "color-line" }, field("Farbe", bind("color", { list: "colors", required: true, maxLength: 60, placeholder: "z. B. Gelb" }, () => { const x = D.colorHex(d.color); if (x) { tone.value = x; d.farbton = ""; } })), tone));
+      h("div", { class: "color-line" }, field("Farbe", bind("color", { list: "colors", required: true, maxLength: 60, placeholder: "z. B. Gelb" }, () => { const x = D.colorHex(d.color); if (x) { tone.value = x; d.farbton = ""; } })), tone),
+      h("div", { class: "field" }, h("span", {}, "Düsengrößen in mm"), multi(D.SIZES, d.sizes ?? D.cardSizes(d.card), (l) => { d.sizes = l; }, "Düsengrößen"), h("small", {}, "Mehrere sind möglich. Jede Größe hat eigene Druckwerte, wie in Bambu Studio.")));
   }
   function stepper(value, min, max, onchange) {
     const out = h("output", {}, String(value)), set = (n) => { value = Math.min(max, Math.max(min, value + n)); out.textContent = value; less.disabled = value <= min; more.disabled = value >= max; onchange(value); };
@@ -716,7 +758,7 @@
       if (d.count === 1 && d.nr && isFree(d.place, d.nr)) rolls[0].fach = d.nr;
       let id = card?.id;
       if (!card) {
-        const rec = { id: crypto.randomUUID(), material: title, farbe: color, materialart: D.material(title, d.material), hersteller: vendor, farbton: d.farbton };
+        const rec = { id: crypto.randomUUID(), material: title, farbe: color, materialart: D.material(title, d.material), hersteller: vendor, farbton: d.farbton, ...(d.sizes ? { duesen: d.sizes.join("|") } : {}) };
         id = D.cardOf(rec); list.push([D.ROLLS, [...D.records(), rec]]);
       }
       list.push([D.STOCK + id, [...D.stock(id), ...rolls]]);
@@ -731,12 +773,12 @@
   }
   function pageEdit(c) {
     head("Filament bearbeiten", "filament/" + enc(c.id), "", "", "Abbrechen");
-    const d = { vendor: c.vendor, name: c.name, material: c.material, color: c.color, farbton: c.rec?.farbton ?? "", fixed: true };
+    const d = { vendor: c.vendor, name: c.name, material: c.material, color: c.color, farbton: c.rec?.farbton ?? "", fixed: true, card: c };
     return [h("form", { onsubmit: (e) => {
       e.preventDefault();
       const vendor = D.vendorName(d.vendor), title = D.fullTitle(vendor, d.name.trim()), color = d.color.trim(), mat = D.material(title, d.material);
       if (D.sameCard(title, color, mat, c.id)) return toast("Dieses Filament gibt es schon.");
-      const was = { material: c.title, farbe: c.color, materialart: c.material, hersteller: c.vendor, farbton: c.rec?.farbton ?? "" }, now = { material: title, farbe: color, materialart: mat, hersteller: vendor, farbton: d.farbton };
+      const was = { material: c.title, farbe: c.color, materialart: c.material, hersteller: c.vendor, farbton: c.rec?.farbton ?? "", duesen: c.rec?.duesen ?? "" }, now = { material: title, farbe: color, materialart: mat, hersteller: vendor, farbton: d.farbton, duesen: d.sizes ? d.sizes.join("|") : c.rec?.duesen ?? "" };
       if (write([D.cardWrite(c, Object.fromEntries(Object.entries(now).filter(([k, x]) => x !== was[k])))])) { toast("Gespeichert."); go("filament/" + enc(c.id)); }
     } }, basics(d), note("Dein gedrucktes Etikett funktioniert weiter, auch mit neuem Namen."), h("button", { class: "button" }, "Speichern")),
     h("div", { class: "list space" }, row({ name: "Filament entfernen", danger: true, onclick: async () => {
@@ -760,7 +802,7 @@
       go("filament/" + enc(c.id)); toast("Rolle ist leer, der Platz ist frei.", undo); remind([r.locationId]);
     }
     const due = labelsDue().find((x) => x.key === key), nr = D.slotMap().get(key), at = home(r), code = at && slotName(at.id, at.nr), away = at && !(at.id === r.locationId && at.nr === nr), tip = [rec.temperature && rec.temperature + " °C", rec.hours && rec.hours + " Std."].filter(Boolean).join(" · ");
-    return [h("section", {}, h("h2", {}, "Restmenge"), segment([...LEFT, ["leer", "Leer"]], D.level(r), (v) => { if (v === "leer") return empty(); if (change({ rest: v })) { document.querySelector("#view .spool")?.replaceWith(spool(c.hex, v)); toast("Restmenge gespeichert."); remind([r.locationId]); } }, "Restmenge")),
+    return [h("section", {}, h("h2", {}, "Restmenge"), segment([...LEFT, ["leer", "Leer"]], D.level(r), (v) => { if (v === "leer") return empty(); if (change({ rest: v })) { document.querySelector("#view .spool")?.replaceWith(spool(c.hex, v)); toast("Restmenge gespeichert."); remind([r.locationId]); document.getElementById("open-amount")?.remove(); } }, "Restmenge"), !D.level(r) && h("p", { class: "note amount", id: "open-amount" }, "Die Menge ist noch offen. Bitte auswählen.")),
       group("Lagerort", row({ name: (isPrinter(r.locationId) ? "Im Drucker: " : "") + D.placeName(r.locationId), value: nr ? slotName(r.locationId, nr) : "" }),
         away && row({ name: "Fester Platz", sub: "Bleibt für diese Rolle reserviert", value: code }),
         away && !r.projekt && row({ name: "Zurück auf " + code + " legen", link: true, onclick: () => drop(key, at.id, at.nr, true) }),
@@ -1146,8 +1188,9 @@
       if (!to || !pid) continue;
       const printer = pid === NEW ? { id: NEW + p.printer, name: p.printer, fresh: true, diameter: freshSize(p.printer) } : D.printers().find((x) => x.id === pid);
       if (!printer) continue;
-      for (const n of printer.fresh ? [{ id: "0", position: 0, diameter: printer.diameter }] : D.nozzles(printer)) {
-        if (Number(String(n.diameter || "0,4").replace(",", ".")) !== p.diameter) continue;
+      // Erst die Düse mit genau dieser Größe. Gibt es keine, bekommt das Filament eigene Werte für diese Größe.
+      const want = D.mm(p.diameter), built = printer.fresh ? [{ id: "0", position: 0, diameter: printer.diameter }] : D.nozzles(printer), same = built.filter((n) => D.mm(n.diameter) === want);
+      for (const n of same.length ? same : D.SIZES.includes(want) && (printer.fresh || !D.mixed(printer)) ? built.map((n) => D.sized(n, want)) : []) {
         const card = to === NEW ? NEW + p.base : to, old = printer.fresh || to === NEW ? {} : D.profile(to, printer.id, n.id), next = B.values(p, n.position, plate, old);
         const slot = [card, printer.id, n.id].join("|");
         res.set(slot, { from: new Set([...(res.get(slot)?.from ?? []), p]), base: p.base, card, printer, nozzle: n, old, next, changes: Object.keys(next).filter((k) => next[k] !== old[k]) });
@@ -1169,6 +1212,7 @@
         q.to === NEW && h("div", { class: "pair" }, field("Name", input({ value: d.name, maxLength: 100, oninput: (e) => { d.name = e.target.value; } })), field("Farbe", input({ value: d.color, maxLength: 60, placeholder: "z. B. Gelb", oninput: (e) => { d.color = e.target.value; } })),
           field("Rollen im Bestand", h("input", { type: "number", min: 0, max: 20, value: d.rolls, oninput: (e) => { d.rolls = Math.min(20, Math.max(0, Math.floor(Number(e.target.value)) || 0)); } })), field("Lagerort", select(placeOptions(undefined, false), d.place, (v) => { d.place = v; }))),
         hits.map((t) => h("p", { class: "note" }, h("b", {}, t.printer.name + " · " + (t.printer.fresh ? t.nozzle.diameter + " mm" : D.nozzleText(t.printer, t.nozzle)) + ": "), !t.changes.length ? "Schon aktuell" : VALUE_ROWS.filter(([k]) => t.changes.includes(k)).map(([k, l, u]) => l + " " + (t.old[k] ? t.old[k] + " → " : "") + t.next[k] + (u ? " " + u : "")).join(" · ") || "Betttemperaturen der Platten")),
+        q.to && !hits.length && !lost.some((p) => p.base === base) && h("p", { class: "note warn" }, "Hier kommen keine Druckwerte mit: In Bambu Studio gibt es dieses Profil nur für " + [...new Set(profs.filter((p) => p.base === base).map((p) => p.printer))].join(", ") + ". Wähle oben, zu welchem Drucker es gehört, oder lege das Profil in Bambu Studio für deinen Drucker an."),
         lost.filter((p) => p.base === base).map((p) => h("p", { class: "note warn" }, "Wird ausgelassen: " + missText(p) + ". Ergänze sie zuerst unter „Drucker und Düsen“.")));
     });
     const waiting = bases.filter((b) => pick[b].kind === "fragen" && !pick[b].to).length;
@@ -1191,7 +1235,7 @@
           const rec = { id: crypto.randomUUID(), material: name, farbe: color, materialart: mat, hersteller: D.brandIn(name)[0] || D.vendorName(p.vendor), farbton: q.draft.farbton };
           recs.push(rec); id = made[key] = D.cardOf(rec);
           const n = q.draft.rolls; if (!used.has(q.draft.place)) used.set(q.draft.place, new Set(D.slots(q.draft.place).at.keys()));
-          stock.set(id, D.newRolls(q.draft.place, n, used.get(q.draft.place)));
+          stock.set(id, D.newRolls(q.draft.place, n, used.get(q.draft.place)).map(({ rest, ...x }) => x)); // Wie viel drauf ist, weiß nur die Person.
           if (n) add.set(q.draft.place, (add.get(q.draft.place) ?? 0) + n);
         }
         made[NEW + base] = id;
@@ -1202,6 +1246,10 @@
     }
     if (!Object.values(pick).some((q) => q.to)) return toast("Es ist nichts ausgewählt.");
     const lost = missed(targets);
+    for (const t of targets) { // Eine frühere Auswahl wächst um die Größen, die aus Bambu Studio dazukommen.
+      const rec = recs.find((x) => D.cardOf(x) === (made[t.card] ?? t.card)), own = D.chosenSizes(rec), s = D.mm(t.nozzle.diameter);
+      if (own.length && !own.includes(s) && D.SIZES.includes(s)) rec.duesen = D.SIZES.filter((x) => x === s || own.includes(x)).join("|");
+    }
     if (lost.length && !await ask("Nicht alle Druckwerte passen", [...new Set(lost.map((p) => "„" + p.base + "“: " + missText(p) + "."))].concat("Diese Werte werden ausgelassen."), [["ja", "Rest übernehmen", ""], ["", "Zurück"]])) return;
     const answer = await room(add);
     if (answer.startsWith("umlagern:")) return go("umlagern/" + enc(answer.slice(9)));
@@ -1224,12 +1272,13 @@
     back.hidden = !to; if (to) { back.href = "#" + to; back.querySelector("span").textContent = backText; }
     plus.hidden = !add; if (add) { plus.href = "#" + add; plus.setAttribute("aria-label", addLabel); }
   }
-  const TABS = { bestand: 0, filament: 0, anlegen: 0, umlagern: 0, projekte: 1, projekt: 1, scan: 2, etikett: 2, trocknung: 3, einstellungen: 4 };
+  const TABS = { bestand: 0, filament: 0, anlegen: 0, umlagern: 0, mengen: 0, projekte: 1, projekt: 1, scan: 2, etikett: 2, trocknung: 3, einstellungen: 4 };
   function page() {
     const r = location.hash.slice(1).split("/").map((s) => { try { return decodeURIComponent(s); } catch { return s; } });
     const missing = () => { head("Nicht gefunden", "bestand", "", "", "Bestand"); return note("Diesen Eintrag gibt es nicht mehr."); };
     switch (r[0]) {
       case "": case "bestand": return r[1] === "filament" ? (stockView = "bestand/filament", pageStock()) : (stockView = "bestand", D.cards().length ? pagePlaces() : pageStock());
+      case "mengen": return pageAmounts();
       case "umlagern": return pageMove(r[1] ?? "");
       case "anlegen": return r[1] && !D.card(r[1]) ? missing() : pageCreate(r[1]);
       case "filament": {
