@@ -164,12 +164,13 @@ window.Daten = (() => {
     return n - rolls.filter((x) => x.roll.locationId === id).length - [...back.keys()].filter((k) => k <= size && !at.has(k)).length;
   }
   // Nummerierte Plätze: 1 bis zur Zahl, die beim Lagerort steht. Ohne Zahl gibt es keine Nummern.
+  // Ein Drucker (Feld drucker) ist nur ein vorübergehender Platz: kein Kürzel, nie auf dem Etikett.
   // Kürzel des Lagerorts mit laufender Nummer, zum Beispiel S01. Ohne Kürzel gibt es nur die Nummer.
   const CODE = /^[A-ZÄÖÜ0-9]{1,4}$/;
-  const placeCode = (id) => { const k = places().find((p) => p.id === id)?.kuerzel; return typeof k === "string" && CODE.test(k) ? k : ""; };
+  const placeCode = (id) => { const p = places().find((x) => x.id === id), k = p?.drucker ? "" : p?.kuerzel; return typeof k === "string" && CODE.test(k) ? k : ""; };
   const slotCode = (id, nr) => { const k = placeCode(id); return k ? k + (/\d$/.test(k) ? "-" : "") + String(nr).padStart(2, "0") : ""; };
   function suggestCode(name, except) {
-    const used = new Set(places().filter((p) => p.id !== except).map((p) => p.kuerzel)), t = name.toUpperCase().replace(/[^A-ZÄÖÜ]/g, "") || "L";
+    const used = new Set(places().filter((p) => p.id !== except && !p.drucker).map((p) => p.kuerzel)), t = name.toUpperCase().replace(/[^A-ZÄÖÜ]/g, "") || "L";
     const list = [t[0], ...[...t.slice(1)].map((x) => t[0] + x), ...Array.from({ length: 99 }, (_, i) => t[0] + (i + 2))];
     return list.find((x) => !used.has(x)) ?? "";
   }
