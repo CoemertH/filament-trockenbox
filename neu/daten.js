@@ -122,13 +122,26 @@ window.Daten = (() => {
   const lastDry = (r) => (Array.isArray(r.drying) ? r.drying : []).reduce((m, d) => (d.date > m ? d.date : m), "");
   // changes: Map von „Karte|Rolle“ auf neue Angaben. undefined entfernt eine Angabe.
   function rollWrites(changes) {
-    const byCard = new Map();
+    const byCard = new Map(), moves = (c) => "locationId" in c || "fach" in c || "archived" in c, nr = new Map();
+    // Wer umzieht, bekommt eine Platznummer: die gewünschte, sonst die bisherige, sonst die kleinste freie.
+    const everyone = allRolls(), moving = [...changes].filter(([, c]) => moves(c)), taken = new Map(), later = [];
+    const usedIn = (id) => { if (!taken.has(id)) taken.set(id, new Set(everyone.filter((x) => x.roll.locationId === id && !moving.some(([k]) => k === x.key)).map((x) => x.roll.fach))); return taken.get(id); };
+    for (const [key, change] of moving) {
+      const [cid, rid] = key.split("|"), old = stock(cid).find((r) => r.id === rid), now = { ...old, ...change };
+      if (!old || now.archived || !slotCount(now.locationId)) continue;
+      const wish = change.fach ?? (now.locationId === old.locationId ? old.fach : undefined), used = usedIn(now.locationId);
+      if (Number.isInteger(wish) && wish >= 1 && wish <= slotCount(now.locationId) && !used.has(wish)) { used.add(wish); nr.set(key, wish); }
+      else later.push([key, now.locationId]);
+    }
+    for (const [key, id] of later) { const [n] = nextSlots(id, 1, usedIn(id), everyone); if (n) nr.set(key, n); }
     for (const [key, change] of changes) {
       const [cid, rid] = key.split("|");
       if (!byCard.has(cid)) byCard.set(cid, stock(cid));
       const list = byCard.get(cid), i = list.findIndex((r) => r.id === rid);
       if (i < 0) continue;
       list[i] = { ...list[i], ...change };
+      if (nr.has(key)) list[i].fach = nr.get(key);
+      else if (moves(change)) delete list[i].fach;
       for (const k of Object.keys(change)) if (change[k] === undefined) delete list[i][k];
     }
     return [...byCard].map(([cid, list]) => [STOCK + cid, list]);
@@ -147,6 +160,26 @@ window.Daten = (() => {
     const n = parseInt(places().find((p) => p.id === id)?.platz, 10);
     return Number.isInteger(n) ? n - rolls.filter((x) => x.roll.locationId === id).length : null;
   }
+  // Nummerierte Plätze: 1 bis zur Zahl, die beim Lagerort steht. Ohne Zahl gibt es keine Nummern.
+  const slotCount = (id) => { const n = parseInt(places().find((p) => p.id === id)?.platz, 10); return n > 0 ? n : 0; };
+  // Belegung eines Lagerorts. Doppelte oder zu hohe Nummern gelten als „ohne Nummer“.
+  function slots(id, rolls = allRolls()) {
+    const size = slotCount(id), at = new Map(), rest = [], back = new Map();
+    for (const x of rolls) {
+      if (x.roll.locationId === id) { const n = x.roll.fach; if (Number.isInteger(n) && n >= 1 && n <= size && !at.has(n)) at.set(n, x); else rest.push(x); }
+      else if (x.roll.heim === id && x.roll.heimfach) back.set(x.roll.heimfach, x);
+    }
+    return { size, at, rest, back };
+  }
+  const slotMap = (rolls = allRolls()) => new Map(places().flatMap((p) => [...slots(p.id, rolls).at].map(([n, x]) => [x.key, n])));
+  // Nimmt zuerst Plätze, auf die keine Rolle aus einem Projekt zurückkommt.
+  function nextSlots(id, count, used, rolls = allRolls()) {
+    const { size, at, back } = slots(id, rolls), out = [];
+    used ??= new Set(at.keys());
+    for (const spare of [true, false]) for (let n = 1; n <= size && out.length < count; n++) if (!used.has(n) && (!spare || !back.has(n))) { used.add(n); out.push(n); }
+    return out;
+  }
+  function newRolls(id, count, used) { const nr = nextSlots(id, count, used); return Array.from({ length: count }, (_, i) => ({ ...newRoll(id), ...(nr[i] ? { fach: nr[i] } : {}) })); }
   const freeText = (n) => (n === null ? "" : n < 0 ? -n + " zu viel" : n === 0 ? "Voll belegt" : n + (n === 1 ? " Platz frei" : " Plätze frei"));
 
   /* ---------- Drucker und Druckwerte ---------- */
@@ -239,7 +272,7 @@ window.Daten = (() => {
   }
 
   return { probe, P, save, read, text, keys, plain, today, COLORS, MATERIALS, colorHex, material, records, cardOf, cards, card, label, shortCode, fromCode, sameCard, fullTitle, cardWrite, removeCard,
-    ROLLS, STOCK, PLACES, PRINTERS, PROJECTS, LINKS, stock, LEVELS, level, newRoll, rollName, lastDry, rollWrites, allRolls, buy, buyWrite, places, placeName, free, freeText,
+    ROLLS, STOCK, PLACES, PRINTERS, PROJECTS, LINKS, stock, LEVELS, level, newRoll, newRolls, slots, slotMap, slotCount, rollName, lastDry, rollWrites, allRolls, buy, buyWrite, places, placeName, free, freeText,
     PLATES, plateKey, meta, metaWrite, ownPrinters, printers, rawNozzles, nozzles, nozzleText, profileKey, profile, profiles, hasValues, kValue, state, links, projects, enough, all, checkBackup, restore,
     broken: () => broken.size > 0 };
 })();
