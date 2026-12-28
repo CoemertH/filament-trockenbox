@@ -83,10 +83,22 @@ window.FilamentLabel = (() => {
 
   const limit = (promise, ms) => Promise.race([promise, wait(ms).then(() => { throw Error("Zeit abgelaufen"); })]);
   // Ein schon erlaubter Drucker lässt sich ohne Liste wieder verbinden, auch wenn er noch „blau“ und darum in der Liste unsichtbar ist.
-  const remember = async () => {
-    try { known = (await limit(bluetooth.getDevices(), 3000)).find((d) => /^P21/.test(d.name ?? "")) ?? null; } catch { known = null; }
+  // Bluefy nennt nicht immer den Namen und braucht nach dem Start einen Moment. Diese Seite fragt nur nach dem P21, darum gilt dort jedes gemerkte Gerät.
+  const remember = async (tell) => {
+    if (!bluetooth?.getDevices) return tell("Dieser Browser merkt sich den Drucker nicht.");
+    let note = "";
+    for (const pause of [0, 700, 1500, 3000]) {
+      await wait(pause);
+      if (link) return tell("");
+      try {
+        const all = await limit(bluetooth.getDevices(), 3000);
+        known = all.find((d) => /^P21/.test(d.name ?? "")) ?? (bluefy ? all.find((d) => !d.name) : null) ?? null;
+        if (known) return tell("Drucker gemerkt.");
+        note = "Noch kein Drucker gemerkt (" + all.length + ").";
+      } catch (e) { note = "Drucker nicht gemerkt (" + (e.message || e) + ")."; }
+      tell(note);
+    }
   };
-  if (bluetooth?.getDevices) remember();
   async function pick() {
     const options = { filters: [{ namePrefix: "P21" }], optionalServices: [uuid("ff00")] };
     try { return await bluetooth.requestDevice(options); }
@@ -100,7 +112,7 @@ window.FilamentLabel = (() => {
     let device = link?.device, server;
     if (!device && known) {
       say("Verbinde mit dem Etikettendrucker …");
-      try { server = await limit(known.gatt.connect(), 7000); device = known; }
+      try { server = await limit(known.gatt.connect(), 10000); device = known; }
       catch { try { known.gatt.disconnect(); } catch { /* war nicht verbunden */ } known = null; throw fault("Der gemerkte Drucker meldet sich nicht. Ist er an? Drücke noch einmal, dann kannst du ihn aus der Liste wählen."); }
     }
     device ??= await pick();
@@ -202,5 +214,5 @@ window.FilamentLabel = (() => {
     if (!str(o.title, 200) || !o.title || !str(o.color, 200) || !o.color || !str(o.bits, 300) || !/^e[a-f0-9]{11}$|^$/.test(o.short) || !o.bits === !o.short) throw Error();
     return { label: { title: o.title, color: o.color, bits: o.bits, short: o.short }, copies: number(o.copies) };
   };
-  return { render, show, print, number, pack, unpack };
+  return { remember, render, show, print, number, pack, unpack };
 })();

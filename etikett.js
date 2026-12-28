@@ -11,6 +11,7 @@
   if (!navigator.bluetooth) { $("hint").textContent = "Dieser Browser kann kein Bluetooth. Öffne die Seite am iPhone in Bluefy, am Mac in Chrome."; return; }
   $("hint").textContent = "Schalte den Drucker ein und beende die Nelko-App. Warte nach dem Drucken, bis „gedruckt“ erscheint. Leuchtet der Drucker danach weiter blau, wische Bluefy in der App-Übersicht weg.";
   print.disabled = false;
+  core.remember((m) => { $("known").textContent = m && "· " + m; });
   print.onclick = async () => {
     print.disabled = true;
     const copies = $("copies").value = core.number($("copies").value);

@@ -83,6 +83,7 @@
     select.value = all.some((c) => c.id === keep) ? keep : "";
     draw();
   }
+  if (bluetooth) core?.remember(() => {});
   document.addEventListener("filament-view", view);
   view();
 })();
