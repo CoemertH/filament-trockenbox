@@ -111,7 +111,7 @@ main{margin-left:16rem;max-width:58rem;padding:1.8rem 2.2rem 3rem}
 h1{font-size:min(1.9rem,11vw)}.segment button{font-size:min(.9rem,4.6vw)}
 .find:has(:nth-child(3))>:first-child{grid-column:1/-1}.find>*{min-width:0}
 @media(min-width:60rem){.find:has(:nth-child(3)){grid-template-columns:2fr 1fr 1fr}.find:has(:nth-child(3))>:first-child{grid-column:auto}}
-.cal-dot{display:inline-block;width:.72rem;height:.72rem;border-radius:50%;margin-left:.45rem;vertical-align:-.06em;background:#e2b23c;box-shadow:inset 0 0 0 1px rgba(0,0,0,.14)}.cal-dot.on{background:#3f9c63}
-/* Im Regal sitzt die Ampel oben rechts neben der Platznummer. Beim Auswählen steht dort der Auswahlkreis. */
-.slot .cal-dot{position:absolute;top:.38rem;right:.45rem;margin:0}.marking .slot .cal-dot{display:none}
-.keep{white-space:nowrap}
+.cal-dot{display:inline-block;width:.72rem;height:.72rem;border-radius:50%;flex:none;background:#e2b23c;box-shadow:inset 0 0 0 1px rgba(0,0,0,.14)}.cal-dot.on{background:#3f9c63}
+/* Ampel direkt rechts neben dem Rollensymbol. Im Regal bleibt die Rolle mittig, der Punkt steht daneben. */
+.reel{display:inline-flex;align-items:center;gap:.3rem;flex:none;position:relative}.row:has(.reel){gap:.6rem}
+.slot .reel .cal-dot{position:absolute;left:calc(100% + .12rem);top:calc(50% - .425rem);width:.6rem;height:.6rem}
