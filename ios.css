@@ -88,7 +88,7 @@ label:has(>input[type=checkbox]:not(.stock-move-choice input)){display:flex;flex
 #inventory-filter-options[open] .available-filter{background:var(--cell);border-radius:1rem;padding:.4rem .85rem;margin-top:.5rem}
 #inventory-result-count{padding-left:.6rem;margin:.1rem 0 .4rem}
 #cards.inventory-view{gap:0;background:var(--cell);border-radius:var(--r);overflow:hidden}
-#cards.inventory-view:not(:has(>article:not([hidden]))){display:none}
+#cards.inventory-view:not(:has(>:not([hidden]))){display:none}
 #cards.inventory-view>article{border-radius:0;padding:.7rem 2.2rem .7rem 1rem;background:none}
 #cards.inventory-view>article:after{content:"";position:absolute;left:4.1rem;right:0;bottom:0;height:.5px;background:var(--sep)}
 #cards.inventory-view>article:has(.open-roll:is(:hover,:active)){background:var(--press)}
@@ -230,3 +230,12 @@ body:has(#tabbar){padding-left:3.25rem}
 .nav-open #nav-toggle svg{transform:rotate(180deg)}
 .nav-open #nav-shade{display:block;position:fixed;inset:0;z-index:39;background:rgba(0,0,0,.25)}
 }
+/* Filamente ohne Rolle stehen getrennt unter dem Bestand */
+.available-filter[hidden],.empty-group[hidden]{display:none}
+.empty-group{display:none}
+#cards.inventory-view>.empty-group:not([hidden]){order:1;grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;margin:0;padding:1.3rem 1rem .6rem;border-radius:0;background:var(--bg)!important;color:var(--muted)!important;opacity:1;font-size:.95rem;font-weight:600;text-align:left;transform:none}
+.empty-group:after{content:"";width:.5rem;height:.5rem;border:solid;border-width:2px 2px 0 0;transform:rotate(45deg);margin-right:.2rem}
+.empty-group[aria-expanded=true]:after{transform:rotate(135deg)}
+.empty-group:disabled:after{display:none}
+#cards.inventory-view>.out-of-stock{order:2}
+#cards.inventory-view>.out-of-stock .swatch{opacity:.55}
