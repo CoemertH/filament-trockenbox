@@ -27,8 +27,10 @@
   const cardSpot = (c, map) => { if (!c.rolls.length) return ""; const one = c.rolls.every((r) => r.locationId === c.rolls[0].locationId), nr = c.rolls.map((r) => map.get(c.id + "|" + r.id)); return one && nr.every(Boolean) ? D.placeCode(c.rolls[0].locationId) ? nr.sort((a, b) => a - b).map((n) => D.slotCode(c.rolls[0].locationId, n)).join(", ") : D.placeName(c.rolls[0].locationId).replace(/^Bambu Lab /, "") + " " + nr.sort((a, b) => a - b).join(", ") : rollCount(c.rolls.length); };
   const group = (head, ...rows) => h("section", {}, head && h("h2", {}, head), h("div", { class: "list" }, ...rows));
   // Eine Zeile sieht überall gleich aus: Farbe, Name, Zusatz, rechts Wert und Zustand.
-  function row({ hex, level, name, sub, value, state, tone, href, onclick, link, danger }) {
-    const inner = [hex !== undefined && spool(hex, level), h("span", { class: "row-main" }, h("strong", {}, name), sub && h("small", {}, sub)),
+  // Der Punkt bleibt am letzten Wort und rutscht nie allein in eine neue Zeile.
+  const withDot = (text, dot) => { const i = text.lastIndexOf(" ") + 1; return [text.slice(0, i), h("span", { class: "keep" }, text.slice(i), dot)]; };
+  function row({ hex, level, name, sub, dot, value, state, tone, href, onclick, link, danger }) {
+    const inner = [hex !== undefined && spool(hex, level), h("span", { class: "row-main" }, h("strong", {}, name), (sub || dot) && h("small", {}, dot ? withDot(sub ?? "", dot) : sub)),
       (value || state) && h("span", { class: "row-side" }, value && h("span", {}, value), state && h("em", { class: tone ?? "" }, state))];
     const cls = "row" + (link ? " row-link" : "") + (danger ? " row-danger" : "") + (href ? " row-go" : "");
     return href ? h("a", { class: cls, href: "#" + href }, inner) : onclick ? h("button", { class: cls, type: "button", onclick }, inner) : h("div", { class: cls }, inner);
@@ -113,7 +115,7 @@
     if (c.rolls.every((r) => D.level(r) === "fast")) return ["Fast leer", "warn"];
     return ["Druckbereit", "good"];
   }
-  const cardRow = (c, map) => { const [state, tone] = badge(c); return row({ hex: c.hex, level: cardLevel(c), name: c.name, sub: [c.vendor, c.color].filter(Boolean).join(" · "), value: cardSpot(c, map), state, tone, href: "filament/" + enc(c.id) }); };
+  const cardRow = (c, map) => { const [state, tone] = badge(c); return row({ hex: c.hex, level: cardLevel(c), name: c.name, sub: [c.vendor, c.color].filter(Boolean).join(" · "), dot: calDot(c), value: cardSpot(c, map), state, tone, href: "filament/" + enc(c.id) }); };
   let stockView = "bestand", query = "", filter = "", only = "", maker = "";
   const stockTabs = (on) => segment([["l", "Nach Lagerort"], ["f", "Nach Filament"]], on, (v) => go(v === "f" ? "bestand/filament" : "bestand/lagerort", true), "Ansicht");
   // Was bei den Lagerorten noch fehlt, steht in beiden Ansichten oben.
@@ -229,7 +231,7 @@
     const block = (id, name, printer) => {
       const here = rolls.filter((x) => (x.roll.locationId || "") === id), left = id ? D.free(id, rolls) : null, grid = D.slotCount(id) ? D.slots(id, rolls) : null, away = id ? rolls.filter((x) => x.roll.heim === id && x.roll.heimfach && x.roll.locationId !== id).length : 0;
       if (!id && !here.length) return;
-      const tile = (n, x) => h("a", { class: "slot", "data-key": x.key, "data-nr": n, draggable: "false", href: "#" + rollHref(x.card, x.roll), "aria-label": "Platz " + n + ": " + D.label(x.card) }, h("b", {}, D.slotCode(id, n) || n), spool(x.card.hex, D.level(x.roll)), h("strong", {}, x.card.color), h("small", {}, x.card.name));
+      const tile = (n, x) => h("a", { class: "slot", "data-key": x.key, "data-nr": n, draggable: "false", href: "#" + rollHref(x.card, x.roll), "aria-label": "Platz " + n + ": " + D.label(x.card) + ", " + calText(x.card) }, h("b", {}, D.slotCode(id, n) || n), calDot(x.card), spool(x.card.hex, D.level(x.roll)), h("strong", {}, x.card.color), h("small", {}, x.card.name));
       const empty = (n, back) => h("div", { class: "slot slot-empty" + (back ? " slot-away" : ""), "data-nr": n }, h("b", {}, D.slotCode(id, n) || n), back ? spool(back.card.hex, D.level(back.roll)) : spool(""), h("small", {}, back ? back.card.color + (back.roll.projekt ? " im Projekt" : " im Drucker") : "frei"));
       const info = [printer && "Drucker", left < 0 ? "Überfüllt, " + D.freeText(left) : D.freeText(left), away > 0 && away + " reserviert"].filter(Boolean).join(" · ");
       const box = h("div", { class: "list place" + (left < 0 ? " place-over" : ""), "data-place": id }), bar = h("div", { class: "move-bar", hidden: true });
@@ -241,7 +243,7 @@
           if (!await ask("Plätze nummerieren?", (n === 1 ? "Eine Rolle bekommt" : n + " Rollen bekommen") + " die nächsten freien Nummern. Lege sie danach im Lagerort auf diesen Platz. Die Nummer kannst du bei jeder Rolle ändern.", [["ja", "Nummern vergeben", ""], ["", "Abbrechen"]])) return;
           if (write(D.rollWrites(new Map(grid.rest.map((x) => [x.key, { locationId: id }]))))) { toast("Nummern vergeben."); render(); }
         } }),
-        ...(grid ? grid.rest : here).map((x) => { const e = row({ hex: x.card.hex, level: D.level(x.roll), name: x.card.name, sub: [x.card.vendor, x.card.color, x.card.rolls.length > 1 && grid && D.LEVELS[D.level(x.roll)]].filter(Boolean).join(" · "), value: grid ? "Ohne Nummer" : D.LEVELS[D.level(x.roll)] ?? "", href: rollHref(x.card, x.roll) }); e.dataset.key = x.key; e.draggable = false; return e; }), bar].filter(Boolean));
+        ...(grid ? grid.rest : here).map((x) => { const e = row({ hex: x.card.hex, level: D.level(x.roll), name: x.card.name, sub: [x.card.vendor, x.card.color, x.card.rolls.length > 1 && grid && D.LEVELS[D.level(x.roll)]].filter(Boolean).join(" · "), dot: calDot(x.card), value: grid ? "Ohne Nummer" : D.LEVELS[D.level(x.roll)] ?? "", href: rollHref(x.card, x.roll) }); e.dataset.key = x.key; e.draggable = false; return e; }), bar].filter(Boolean));
       blocks.push(box);
     };
     known.forEach((p) => block(p.id, p.name, !!p.drucker));
@@ -544,7 +546,7 @@
     head("", stockView, "", "", "Bestand");
     const [state, tone] = badge(c), printer = D.printers()[0], used = D.profiles(c.id).filter((x) => D.hasValues(x.values)), v = used[0]?.values, many = c.rolls.length > 1, empty = !c.rolls.length;
     const specs = ["druck", "druckbett", "trocknung"].filter((k) => c.specs[k]).length, place = (x) => spot(x, c.id + "|" + x.id), others = many ? c.rolls.filter((x) => x !== r) : [];
-    return [h("div", { class: "list" }, h("div", { class: "row hero" }, spool(c.hex, r ? D.level(r) : cardLevel(c)), h("span", { class: "row-main" }, h("h1", {}, c.name), h("small", {}, [c.vendor, c.color].filter(Boolean).join(" · "), calDot(c))), h("span", { class: "row-side" }, h("em", { class: tone }, state)))),
+    return [h("div", { class: "list" }, h("div", { class: "row hero" }, spool(c.hex, r ? D.level(r) : cardLevel(c)), h("span", { class: "row-main" }, h("h1", {}, c.name), h("small", {}, withDot([c.vendor, c.color].filter(Boolean).join(" · "), calDot(c)))), h("span", { class: "row-side" }, h("em", { class: tone }, state)))),
       empty && note("Dieses Filament ist leer. Druckwerte und Angaben bleiben gespeichert."),
       empty && lastEmpty(c) && button("Leere Rolle zurückholen", () => bringBack(c)),
       empty && button("Neue Rolle anlegen", () => go("anlegen/" + enc(c.id)), lastEmpty(c) ? "soft" : ""),
@@ -565,7 +567,8 @@
   }
   // Bambu Lab gilt immer als kalibriert. Bei allen anderen setzt die Person den Haken selbst, je Düse mit Werten.
   // Ampel: grün heißt kalibriert, gelb heißt noch nicht oder nicht auf allen benutzten Düsen.
-  function calDot(c) { const on = D.state(c) === "bereit", text = on ? "Kalibriert" : "Nicht kalibriert"; return h("i", { class: "cal-dot" + (on ? " on" : ""), role: "img", "aria-label": text, title: text }); }
+  const calText = (c) => (D.state(c) === "bereit" ? "Kalibriert" : "Nicht kalibriert");
+  function calDot(c) { const text = calText(c); return h("i", { class: "cal-dot" + (text === "Kalibriert" ? " on" : ""), role: "img", "aria-label": text, title: text }); }
   const calRow = () => row({ name: "Kalibrierung", value: "Kalibriert" });
   function calSwitch(c, x) {
     return segment([["", "Steht aus"], ["ja", "Kalibriert"]], x.values.kalibriert === "ja" ? "ja" : "", (k) => {
