@@ -116,7 +116,7 @@ window.Daten = (() => {
     for (const k of ["produktseite", "datenblatt"]) if (!/^https?:\/\//i.test(specs[k])) specs[k] = ""; // nur echte Webadressen
     const all = stock(id);
     return { id, rec, fixed, title, vendor, name, color, material: material(title, str(rec?.materialart)), hex: /^#[0-9a-f]{6}$/i.test(str(rec?.farbton)) ? rec.farbton : colorHex(color),
-      specs, factory: /^bambu/i.test(vendor), rolls: all.filter((r) => !r.archived), all, bambuId: rec?.bambuId ?? "", hidden: !all.some((r) => !r.archived) && !!rec?.ausgeblendet && rec.ausgeblendet === emptyMark(all) };
+      specs, factory: /^bambu/i.test(vendor), rolls: all.filter((r) => !r.archived), all, bambuId: rec?.bambuId ?? "", bambuSorte: str(rec?.bambuSorte), hidden: !all.some((r) => !r.archived) && !!rec?.ausgeblendet && rec.ausgeblendet === emptyMark(all) };
   }
   function cards() {
     const recs = records(), out = [];
@@ -140,12 +140,13 @@ window.Daten = (() => {
   const fullTitle = (vendor, name) => (vendor && !plain(name).startsWith(plain(vendor)) ? vendor + " " + name : name).trim();
 
   // Schreibt Angaben eines Filaments. Feste Karten bekommen dafür einen eigenen Eintrag mit „sourceId“.
-  function cardWrite(c, change) {
-    const recs = records(), i = recs.findIndex((r) => cardOf(r) === c.id);
+  function cardPatch(recs, c, change) {
+    const i = recs.findIndex((r) => cardOf(r) === c.id);
     if (i >= 0) recs[i] = { ...recs[i], ...change };
     else recs.push({ id: crypto.randomUUID(), sourceId: c.id, material: c.title, farbe: c.color, materialart: c.material, hersteller: c.vendor, farbton: "", ...c.specs, ...change });
-    return [ROLLS, recs];
+    return recs;
   }
+  const cardWrite = (c, change) => [ROLLS, cardPatch(records(), c, change)];
   function removeCard(id) {
     const w = [[STOCK + id, null], ["filament-spulengewicht:" + id, null], ["filament-x2d:" + id, null], ["filament-x2d:" + id + ":secondary", null]];
     for (const k of keys()) if (k.startsWith("filament-druckprofil:") && k.endsWith(":" + id)) w.push([k, null]);
@@ -373,7 +374,7 @@ window.Daten = (() => {
     return save([...Object.keys(now).filter((k) => !(k in records)).map((k) => [k, null]), ...Object.entries(records)]);
   }
 
-  return { probe, P, plan, save, read, text, keys, plain, today, COLORS, MATERIALS, VENDORS: Object.keys(VENDORS), vendorName, brandIn, colorHex, material, records, cardOf, cards, card, label, shortCode, fromCode, sameCard, fullTitle, cardWrite, removeCard,
+  return { probe, P, plan, save, read, text, keys, plain, today, COLORS, MATERIALS, VENDORS: Object.keys(VENDORS), vendorName, brandIn, colorHex, material, records, cardOf, cards, card, label, shortCode, fromCode, sameCard, fullTitle, cardWrite, cardPatch, removeCard,
     ROLLS, STOCK, PLACES, PRINTERS, PROJECTS, LINKS, stock, LEVELS, level, newRoll, newRolls, slots, slotMap, slotCount, CODE, placeCode, slotCode, suggestCode, lastDry, rollWrites, allRolls, buy, buyWrite, places, placeName, free, freeText,
     capacity, emptyMark, SIZES, mm, sized, mixed, cardSizes, chosenSizes, PLATES, plateKey, meta, metaWrite, ownPrinters, printers, rawNozzles, nozzles, nozzleText, profileKey, profile, profiles, hasValues, kValue, state, links, projects, enough, all, checkBackup, restore,
     broken: () => broken.size > 0 };

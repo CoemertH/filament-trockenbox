@@ -16,6 +16,29 @@ window.Bambu = (() => {
     if (!m || !list(j.nozzle_temperature).length) return null;
     return { base: m[1].trim(), printer: m[2].trim(), diameter: Number(m[3]), type: String(list(j.filament_type)[0] || ""), vendor: String(list(j.filament_vendor)[0] || ""), fid: /^P[0-9a-f]{7}$/i.test(j.filament_id) ? j.filament_id : "", data: j, time };
   }
+  // Die Profile von Bambu Lab selbst. Ein Profil gilt für eine Sorte, nicht für eine Farbe, und erbt seine Werte von einer Grundlage.
+  // Für welche Drucker und Düsengrößen es gilt, steht in „compatible_printers“.
+  function system(texts, keys) {
+    const byName = new Map(), out = new Map();
+    for (const t of texts) { try { const j = JSON.parse(t); if (typeof j?.name === "string") byName.set(j.name, j); } catch { /* unlesbare Datei auslassen */ } }
+    const full = (j, depth = 0) => ({ ...(depth < 9 && byName.has(j.inherits) ? full(byName.get(j.inherits), depth + 1) : {}), ...j });
+    for (const j of byName.values()) {
+      if (!/^Bambu .* @/.test(j.name) || j.instantiation !== "true") continue;
+      for (const c of list(j.compatible_printers)) {
+        const m = /^(.*?)\s+(\d+(?:\.\d+)?)\s*nozzle$/i.exec(c); if (!m || !keys.has(printerKey(m[1]))) continue;
+        const data = full(j), base = j.name.split(" @")[0].trim(); if (!list(data.nozzle_temperature).length) continue;
+        out.set([base, printerKey(m[1]), m[2]].join("|"), { base, printer: m[1], diameter: Number(m[2]), data, time: 0, system: true });
+      }
+    }
+    return [...out.values()];
+  }
+  // Sorte aus dem Namen: „PLA Matt“ und „Bambu PLA Matte“ sind dieselbe, „Stützmaterial“ heißt dort „Support“.
+  const kindOf = (s) => [...new Set(words(s).filter((w) => w !== "bambu" && w !== "lab").map((w) => ({ stutzmaterial: "support", fur: "for" })[w] ?? w))].sort().join(" ");
+  // Was einmal verbunden ist, bleibt verbunden. Sonst entscheidet die Sorte, und nur wenn sie genau passt.
+  function factory(c, bases) {
+    if (c.bambuSorte && bases.includes(c.bambuSorte)) return { base: c.bambuSorte, known: true };
+    return { base: bases.find((b) => kindOf(b) === kindOf(c.name)) ?? "", known: false };
+  }
   // K-Wert aus der Notiz des Profils, zum Beispiel „K=0,021“ oder „K-Wert: 0.021“.
   function noteK(j) {
     const text = list(j.filament_notes).join("\n").replace(/\\[nr]/g, "\n");
@@ -74,5 +97,5 @@ window.Bambu = (() => {
     return { name: name.join(" ").replace(/^Bambu (?!Lab)/i, "Bambu Lab "), color: color.join(" "), farbton: /^#[0-9a-f]{6}$/i.test(shade) ? shade : "", rolls: 1, place: "" };
   }
   const printerKey = (s) => words(s).filter((w) => !["bambu", "lab", "bbl"].includes(w)).join("");
-  return { parse, values, match, suggest, typeOf, printerKey };
+  return { parse, system, factory, values, match, suggest, typeOf, printerKey };
 })();

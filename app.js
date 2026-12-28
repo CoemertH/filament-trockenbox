@@ -584,7 +584,7 @@
     // Eine Rolle: alles auf einer Seite. Mehrere Rollen: erst die Liste, dann die gewählte Rolle.
   function pageCard(c, r = c.rolls.length === 1 ? c.rolls[0] : null) {
     head("", stockView, "", "", "Bestand");
-    const [state, tone] = badge(c), printer = D.printers()[0], used = D.profiles(c.id).filter((x) => D.hasValues(x.values)), v = used[0]?.values, many = c.rolls.length > 1, empty = !c.rolls.length;
+    const [state, tone] = badge(c), printer = D.printers()[0], used = D.profiles(c.id).filter((x) => D.hasValues(x.values)), v = c.factory ? null : used[0]?.values, many = c.rolls.length > 1, empty = !c.rolls.length;
     const specs = ["druck", "druckbett", "trocknung"].filter((k) => c.specs[k]).length, place = (x) => spot(x, c.id + "|" + x.id), others = many ? c.rolls.filter((x) => x !== r) : [];
     return [h("div", { class: "list" }, h("div", { class: "row hero" }, reel(c, r ? D.level(r) : cardLevel(c)), h("span", { class: "row-main" }, h("h1", {}, c.name), h("small", {}, [c.vendor, c.color].filter(Boolean).join(" · "))), h("span", { class: "row-side" }, h("em", { class: tone }, state)))),
       empty && note(c.all.length ? "Dieses Filament ist leer. Druckwerte und Angaben bleiben gespeichert." : "Für dieses Filament ist noch keine Rolle angelegt. Druckwerte und Angaben sind gespeichert."),
@@ -651,10 +651,10 @@
         note(now.printer.name + " · " + D.nozzleText(now.printer, now.nozzle)), h("div", { class: "card" }, VALUE_ROWS.map(([k, l, u]) => field(l + (u ? " (" + u + ")" : ""), f[k])), field("Notizen", f.notiz)), h("button", { class: "button" }, "Speichern"));
     }
     const bed = v[D.plateKey(v.platte)];
-    return [pick, has ? group("", VALUE_ROWS.filter(([k]) => v[k]).map(([k, l, u]) => row({ name: l, value: (k === "kWert" ? D.kValue(v[k]) : v[k]) + (u ? " " + u : "") })), bed === "0" && row({ name: "Diese Platte ist im Profil nicht vorgesehen", state: "Prüfen", tone: "warn" })) : note(c.factory ? "Standardwert. Bambu Lab ist ab Werk kalibriert, du musst nichts eintragen." : "Hier fehlen noch Werte. Lege das Profil in Bambu Studio an und übernimm es am Mac unter „Einstellungen“."),
+    return [pick, has ? group("", VALUE_ROWS.filter(([k]) => v[k]).map(([k, l, u]) => row({ name: l, value: (k === "kWert" ? D.kValue(v[k]) : v[k]) + (u ? " " + u : "") })), bed === "0" && row({ name: "Diese Platte ist im Profil nicht vorgesehen", state: "Prüfen", tone: "warn" })) : note(c.factory ? "Standardwert. Bambu Lab ist ab Werk kalibriert, du musst nichts eintragen. Die Zahlen je Düsengröße holst du am Mac aus Bambu Studio." : "Hier fehlen noch Werte. Lege das Profil in Bambu Studio an und übernimm es am Mac unter „Einstellungen“."),
       v.notiz && group("Notizen", h("p", { class: "row pre" }, v.notiz)),
       c.factory ? group("", calRow()) : h("section", {}, h("h2", {}, "Kalibrierung"), calSwitch(c, now)),
-      group("", row({ name: has ? "Werte ändern" : "Werte von Hand eintragen", href: "filament/" + enc(c.id) + "/druckwerte/aendern" }), !phone && !c.factory && row({ name: "Aus Bambu Studio übernehmen", href: "einstellungen/import" }))];
+      group("", row({ name: has ? "Werte ändern" : "Werte von Hand eintragen", href: "filament/" + enc(c.id) + "/druckwerte/aendern" }), !phone && row({ name: "Aus Bambu Studio übernehmen", href: "einstellungen/import" }))];
   }
   function pageMaker(c) {
     head("Herstellerangaben", "filament/" + enc(c.id), "", "", [c.vendor, c.name].filter(Boolean).join(" "));
@@ -779,6 +779,7 @@
       const vendor = D.vendorName(d.vendor), title = D.fullTitle(vendor, d.name.trim()), color = d.color.trim(), mat = D.material(title, d.material);
       if (D.sameCard(title, color, mat, c.id)) return toast("Dieses Filament gibt es schon.");
       const was = { material: c.title, farbe: c.color, materialart: c.material, hersteller: c.vendor, farbton: c.rec?.farbton ?? "", duesen: c.rec?.duesen ?? "" }, now = { material: title, farbe: color, materialart: mat, hersteller: vendor, farbton: d.farbton, duesen: d.sizes ? d.sizes.join("|") : c.rec?.duesen ?? "" };
+      if (c.bambuSorte && title !== c.title) { was.bambuSorte = c.bambuSorte; now.bambuSorte = ""; } // Andere Sorte: beim nächsten Übernehmen neu zuordnen.
       if (write([D.cardWrite(c, Object.fromEntries(Object.entries(now).filter(([k, x]) => x !== was[k])))])) { toast("Gespeichert."); go("filament/" + enc(c.id)); }
     } }, basics(d), note("Dein gedrucktes Etikett funktioniert weiter, auch mit neuem Namen."), h("button", { class: "button" }, "Speichern")),
     h("div", { class: "list space" }, row({ name: "Filament entfernen", danger: true, onclick: async () => {
@@ -1152,18 +1153,21 @@
 
   /* ---------- Übernahme aus Bambu Studio ---------- */
   const B = window.Bambu, NEW = "neu";
-  let profs = [], pick = {}, printerPick = {};
+  let profs = [], pick = {}, printerPick = {}, works = [], sorts = {}; // works: Profile von Bambu Lab, sorts: Karte → Sorte
   let plate = localStorage.getItem(D.P + "studio-platte") in D.PLATES ? localStorage.getItem(D.P + "studio-platte") : "textured";
   function pageImport() {
     head("Aus Bambu Studio", "einstellungen", "", "", "Einstellungen");
     if (phone) return note("Bambu Studio läuft auf dem Mac. Öffne die Bibliothek dort und starte die Übernahme unter „Einstellungen“. Danach erscheinen die Werte über den Abgleich von selbst auf diesem iPhone.");
-    const path = "~/Library/Application Support/BambuStudio/user", status = h("p", { class: "note", role: "status" });
+    const path = "~/Library/Application Support/BambuStudio", status = h("p", { class: "note", role: "status" });
     const read = async (files) => {
-      const json = [...files].filter((f) => /\.json$/i.test(f.name) && (!f.webkitRelativePath || /(^|\/)filament\//.test(f.webkitRelativePath)));
+      const at = (f) => f.webkitRelativePath || "", json = [...files].filter((f) => /\.json$/i.test(f.name) && (!at(f) || (/(^|\/)filament\//.test(at(f)) && !/(^|\/)(system|ota|cache)\//.test(at(f)))));
+      const own = D.cards().filter((c) => c.factory), sys = own.length ? [...files].filter((f) => /(^|\/)system\/BBL\/filament\/(Bambu|fdm)[^/]*\.json$/i.test(at(f))) : [];
       status.textContent = "Profile werden gelesen …";
       profs = (await Promise.all(json.map(async (f) => B.parse(await f.text(), f.lastModified)))).filter(Boolean);
-      if (!profs.length) { status.textContent = "Hier liegen keine eigenen Filamentprofile. Wähle den Ordner „user“ von Bambu Studio."; return; }
-      const all = D.cards(); pick = {}; printerPick = {};
+      works = sys.length ? B.system(await Promise.all(sys.map((f) => f.text())), new Set(D.printers().map((p) => B.printerKey(p.name)))) : [];
+      if (!profs.length && !works.length) { status.textContent = "Hier liegen keine Filamentprofile. Wähle den Ordner „BambuStudio“."; return; }
+      const all = D.cards(), bases = [...new Set(works.map((p) => p.base))]; pick = {}; printerPick = {}; sorts = {};
+      if (works.length) for (const c of own) sorts[c.id] = B.factory(c, bases);
       for (const p of profs) {
         pick[p.base] ??= (() => { const m = B.match(p, all); return { ...m, to: m.id || (m.kind === "neu" ? NEW : ""), draft: B.suggest(p) }; })();
         const hit = D.printers(true).filter((x) => B.printerKey(x.name) === B.printerKey(p.printer)).sort((a, b) => a.archived - b.archived)[0];
@@ -1173,7 +1177,7 @@
     };
     const files = (dir) => h("input", { type: "file", multiple: true, ...(dir ? { webkitdirectory: true } : { accept: ".json" }), onchange: (e) => read(e.target.files) });
     return [h("div", { class: "card" }, h("ol", {}, h("li", {}, "Pfad kopieren: ", h("code", {}, path), " ", button("Kopieren", async () => { try { await navigator.clipboard.writeText(path); toast("Pfad kopiert."); } catch { toast("Kopieren ging nicht. Markiere den Pfad von Hand."); } }, "plain")), h("li", {}, "Auf „Ordner auswählen“ klicken, dort ⇧⌘G drücken, den Pfad einfügen und bestätigen.")),
-      h("label", { class: "button" }, "Ordner auswählen", files(true)), h("label", { class: "button soft" }, "Einzelne Dateien", files(false)), note("Die Dateien bleiben auf deinem Mac. Den K-Wert schreibst du in Bambu Studio in die Notizen, zum Beispiel K=0.021, dann kommt er mit."), status), profs.length > 0 && importList()];
+      h("label", { class: "button" }, "Ordner auswählen", files(true)), h("label", { class: "button soft" }, "Einzelne Dateien", files(false)), note("Der Browser fragt, ob er die Dateien hochladen darf. Damit ist nur das Lesen gemeint, sie bleiben auf deinem Mac. Den K-Wert schreibst du in Bambu Studio in die Notizen, zum Beispiel K=0.021, dann kommt er mit."), status), (profs.length > 0 || works.length > 0) && importList()];
   }
   const RANK = { fragen: 0, neu: 1, sicher: 2, bekannt: 3 };
   // Ein neuer Drucker bekommt die Düse, für die es Profile gibt. Bei mehreren Größen gilt 0,4 mm, sonst die kleinste.
@@ -1182,9 +1186,9 @@
   const missed = (targets) => profs.filter((p) => pick[p.base].to && printerPick[p.printer] && !targets.some((t) => t.base === p.base && t.from.has(p)));
   const missText = (p) => p.printer + " hat keine Düse mit " + String(p.diameter).replace(".", ",") + " mm";
   function importTargets() {
-    const res = new Map();
-    for (const p of [...profs].sort((a, b) => a.time - b.time)) {
-      const to = pick[p.base].to, pid = printerPick[p.printer];
+    const res = new Map(), own = works.flatMap((p) => Object.entries(sorts).filter(([, s]) => s.base === p.base).map(([id]) => ({ p, to: id, pid: D.printers().find((x) => B.printerKey(x.name) === B.printerKey(p.printer))?.id })));
+    // Zuerst die Profile von Bambu Lab, danach die eigenen. Ein eigenes Profil für dasselbe Filament geht vor.
+    for (const { p, to, pid } of [...own, ...[...profs].sort((a, b) => a.time - b.time).map((p) => ({ p, to: pick[p.base].to, pid: printerPick[p.printer] }))]) {
       if (!to || !pid) continue;
       const printer = pid === NEW ? { id: NEW + p.printer, name: p.printer, fresh: true, diameter: freshSize(p.printer) } : D.printers().find((x) => x.id === pid);
       if (!printer) continue;
@@ -1215,10 +1219,18 @@
         q.to && !hits.length && !lost.some((p) => p.base === base) && h("p", { class: "note warn" }, "Hier kommen keine Druckwerte mit: In Bambu Studio gibt es dieses Profil nur für " + [...new Set(profs.filter((p) => p.base === base).map((p) => p.printer))].join(", ") + ". Wähle oben, zu welchem Drucker es gehört, oder lege das Profil in Bambu Studio für deinen Drucker an."),
         lost.filter((p) => p.base === base).map((p) => h("p", { class: "note warn" }, "Wird ausgelassen: " + missText(p) + ". Ergänze sie zuerst unter „Drucker und Düsen“.")));
     });
+    // Bambu Lab: Karte und Sorte. Gezeigt wird nur, was sich ändert. Offene Karten stehen oben.
+    const known = [...new Set(works.map((p) => p.base))].sort((a, b) => a.localeCompare(b, "de")), factory = Object.entries(sorts).map(([id, s]) => {
+      const c = all.find((x) => x.id === id); if (!c) return null;
+      const hits = targets.filter((t) => t.card === id && [...t.from].some((p) => p.system)), sizes = hits.map((t) => D.mm(t.nozzle.diameter)).sort(), fresh = hits.filter((t) => t.changes.length).length;
+      return [!s.base, h("div", { class: "card" }, h("div", { class: "row-pick" }, reel(c, cardLevel(c)), h("span", { class: "row-main" }, h("strong", {}, D.label(c)), h("small", {}, s.base ? (s.known ? "Verbunden mit " : "Passt zu ") + s.base : "Keine passende Sorte gefunden"))),
+        field("Sorte in Bambu Studio", select([["", s.base ? "Nicht übernehmen" : "Bitte wählen"], ...known.map((b) => [b, b])], s.base, (v) => { sorts[id] = { base: v, known: false }; render(); })),
+        s.base && note(sizes.length ? "Werte für " + sizes.join(", ") + " mm" + (fresh ? "" : " · Schon aktuell") : "Für deinen Drucker gibt es hier keine Werte."))];
+    }).filter(Boolean).sort((a, b) => b[0] - a[0]).map(([, e]) => e);
     const waiting = bases.filter((b) => pick[b].kind === "fragen" && !pick[b].to).length;
     const heads = h("div", { class: "card" }, Object.keys(printerPick).map((n) => field("Drucker „" + n + "“", select([["", "Nicht übernehmen"], ...D.printers().map((p) => [p.id, p.name]), [NEW, "Neu anlegen"]], printerPick[n], (v) => { printerPick[n] = v; render(); }))),
       field("Druckplatte, falls noch keine gewählt ist", select(Object.entries(D.PLATES), plate, (v) => { plate = v; localStorage.setItem(D.P + "studio-platte", v); render(); })));
-    box.append(h("h2", {}, profs.length + " Profile gefunden"), heads, ...items, button("Übernehmen", () => saveImport(targets)), waiting ? note(waiting + (waiting === 1 ? " Profil wartet" : " Profile warten") + " noch auf deine Auswahl und bleibt sonst weg.") : "");
+    box.append(heads, ...(factory.length ? [h("h2", {}, "Deine Filamente von Bambu Lab"), ...factory] : []), ...(profs.length ? [h("h2", {}, "Deine eigenen Profile (" + profs.length + ")"), ...items] : []), button("Übernehmen", () => saveImport(targets)), waiting ? note(waiting + (waiting === 1 ? " Profil wartet" : " Profile warten") + " noch auf deine Auswahl und bleibt sonst weg.") : "");
     return box;
   }
   async function saveImport(targets) {
@@ -1244,7 +1256,9 @@
       if (own && p.fid && !own.bambuId) own.bambuId = p.fid;
       links[base] = id; if (p.fid) links["id:" + p.fid] = id;
     }
-    if (!Object.values(pick).some((q) => q.to)) return toast("Es ist nichts ausgewählt.");
+    if (!Object.values(pick).some((q) => q.to) && !Object.values(sorts).some((s) => s.base)) return toast("Es ist nichts ausgewählt.");
+    // Die Verbindung steht bei der Karte selbst. Sie bleibt, bis das Filament entfernt wird, auch wenn es leer ist.
+    for (const c of D.cards()) { const s = sorts[c.id]; if (s?.base && s.base !== c.bambuSorte) D.cardPatch(recs, c, { bambuSorte: s.base }); }
     const lost = missed(targets);
     for (const t of targets) { // Eine frühere Auswahl wächst um die Größen, die aus Bambu Studio dazukommen.
       const rec = recs.find((x) => D.cardOf(x) === (made[t.card] ?? t.card)), own = D.chosenSizes(rec), s = D.mm(t.nozzle.diameter);
@@ -1262,7 +1276,7 @@
     list.push([D.LINKS, links]);
     if (!write(list)) return;
     const saved = targets.filter((t) => t.changes.length).length, same = targets.length - saved, cards = stock.size, many = (n, one, more) => n > 0 && n + " " + (n === 1 ? one : more);
-    profs = []; pick = {};
+    profs = []; pick = {}; works = []; sorts = {};
     toast([many(cards, "Filament angelegt", "Filamente angelegt"), many(saved, "Druckprofil gespeichert", "Druckprofile gespeichert"), many(same, "war schon aktuell", "waren schon aktuell"), many(lost.length, "ausgelassen, Düse fehlt", "ausgelassen, Düse fehlt")].filter(Boolean).join(", ") + "."); go("bestand"); remind(add.keys());
   }
 
