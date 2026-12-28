@@ -42,8 +42,10 @@
       return out;
     }
     if (plain(local) && plain(remote) && (base === undefined || plain(base))) {
-      const out = {};
+      const out = {}, unit = ctx.rolls && PLACE.some((k) => k in local || k in remote);
+      if (unit) Object.assign(out, mergePlace(base && spot(base), spot(local), spot(remote), ctx));
       for (const k of new Set([...Object.keys(remote), ...Object.keys(local)])) {
+        if (unit && PLACE.includes(k)) continue;
         const v = mergeValue(base?.[k], local[k], remote[k], ctx);
         if (v !== undefined) out[k] = v;
       }
@@ -59,6 +61,16 @@
     ctx.conflicts++;
     return ctx.preferLocal ? local : remote;
   }
+  // Lagerort, Platznummer, Reservierung und Projekt gehören zusammen. Es gilt immer der ganze Satz von einem Gerät.
+  const PLACE = ["locationId", "fach", "heim", "heimfach", "projekt"];
+  const spot = (r) => Object.fromEntries(PLACE.filter((k) => r[k] !== undefined).map((k) => [k, r[k]]));
+  function mergePlace(base, local, remote, ctx) {
+    if (same(local, remote)) return remote;
+    if (base !== undefined && same(local, base)) return remote;
+    if (base !== undefined && same(remote, base)) return local;
+    ctx.conflicts++;
+    return ctx.preferLocal ? local : remote;
+  }
   function parse(s) {
     try {
       const v = JSON.parse(s);
@@ -68,14 +80,60 @@
     }
   }
 
+  const ROLLS = "filament-trockenbox-rolls", STOCK = "filament-bestand:", PLACES = "filament-lagerorte";
+  const listOf = (records, k) => { const v = parse(records[k] ?? ""); return idList(v) ? v : []; };
+  const cardOf = (r) => r.sourceId || "eigene-rolle-" + r.id;
+  const cardOfKey = (k) => k.startsWith("filament-x2d:") ? k.slice(13).replace(/:secondary$/, "") : k.startsWith("filament-druckprofil:") ? k.split(":").slice(3).join(":") : "";
+  // Nach dem Zusammenführen muss der Bestand in sich stimmen. Jede Korrektur zählt als Widerspruch und wird gemeldet.
+  function repair(records, sources, ctx) {
+    // Gelöscht auf einem Gerät, weiterbenutzt auf dem anderen: Filament oder Lagerort bleibt erhalten.
+    const bring = (key, id, needed) => {
+      const list = listOf(records, key), found = [];
+      for (const want of needed) {
+        if (list.some((x) => id(x) === want) || found.some((x) => id(x) === want)) continue;
+        const old = sources.flatMap((s) => listOf(s, key)).find((x) => id(x) === want);
+        if (old) found.push(old);
+      }
+      if (found.length) { records[key] = JSON.stringify([...list, ...found]); ctx.conflicts += found.length; }
+    };
+    const stocks = Object.keys(records).filter((k) => k.startsWith(STOCK)), used = new Set(stocks.filter((k) => listOf(records, k).length).map((k) => k.slice(STOCK.length)));
+    for (const c of new Set(Object.keys(records).map(cardOfKey).filter(Boolean))) {
+      if (used.has(c) || !sources.some((s) => STOCK + c in s)) continue;
+      used.add(c);
+      if (!(STOCK + c in records)) { records[STOCK + c] = "[]"; ctx.conflicts++; }
+    }
+    bring(ROLLS, cardOf, used);
+    const rolls = (r) => Object.keys(r).filter((k) => k.startsWith(STOCK)).flatMap((k) => listOf(r, k).filter((x) => !x.archived).map((roll) => ({ k, id: roll.id, key: k + "|" + roll.id, roll })));
+    const all = rolls(records);
+    bring(PLACES, (p) => p.id, new Set(all.flatMap((x) => [x.roll.locationId, x.roll.heim]).filter((x) => typeof x === "string" && x)));
+    // Zwei Rollen auf demselben Platz: Die Rolle, die im Cloudstand schon dort war, behält ihn. Die andere bleibt ohne Nummer.
+    // Eine Rolle im Drucker oder Projekt hält zwei Plätze: den dort und den reservierten.
+    const claims = (x) => [[x.roll.locationId, x.roll.fach, ["fach"]], [x.roll.heim, x.roll.heimfach, ["heim", "heimfach"]]].filter(([p, n]) => p && n).map(([p, n, fields]) => ({ ...x, s: p + "|" + n, fields }));
+    const [mine, cloud] = sources.slice(0, 2).map((r) => new Set(rolls(r).flatMap(claims).map((x) => x.key + "|" + x.s))), at = new Map(), lost = [];
+    for (const x of all.flatMap(claims)) {
+      const y = at.get(x.s);
+      if (!y) { at.set(x.s, x); continue; }
+      if (y.key === x.key || [mine, cloud].some((m) => m.has(x.key + "|" + x.s) && m.has(y.key + "|" + x.s))) continue; // stand schon vorher so da
+      const wins = cloud.has(x.key + "|" + x.s);
+      if (wins) at.set(x.s, x);
+      lost.push(wins ? y : x);
+    }
+    for (const { k, id, fields } of lost) {
+      records[k] = JSON.stringify(listOf(records, k).map((r) => (r.id === id ? Object.fromEntries(Object.entries(r).filter(([f]) => !fields.includes(f))) : r)));
+      ctx.conflicts++;
+    }
+  }
+
   // base === null: Gerät war noch nie verbunden. Dann gewinnt bei Widerspruch der Cloudstand.
   function mergeRecords(base, local, remote) {
     const ctx = { conflicts: 0, preferLocal: base !== null, known: base !== null };
     const records = {};
     for (const k of new Set([...Object.keys(remote), ...Object.keys(local)])) {
+      ctx.rolls = k.startsWith(STOCK);
       const v = mergeValue(base?.[k], local[k], remote[k], ctx);
       if (v !== undefined) records[k] = v;
     }
+    repair(records, [local, remote, base ?? {}], ctx);
     return { records, conflicts: ctx.conflicts };
   }
   const recordsValid = (r) => plain(r) && Object.entries(r).every(([k, v]) => isKey(k) && typeof v === "string");

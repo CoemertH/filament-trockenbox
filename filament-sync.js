@@ -47,7 +47,7 @@
   }, true);
   window.addEventListener("hashchange", () => (lastEdit = 0));
   const editing = () =>
-    Date.now() - lastEdit < 10 * 60e3 || dialog.open ||
+    Date.now() - lastEdit < 10 * 60e3 || !!document.querySelector("dialog[open]") ||
     (document.activeElement?.matches("input,textarea,select") ?? false) ||
     !$("filament-scanner").hidden;
 
@@ -55,6 +55,10 @@
     if (!d || d.schema !== 1 || !Number.isInteger(d.revision) || !recordsValid(d.records))
       throw Error("Der Cloudstand hat ein unbekanntes Format. Auf diesem Gerät wurde nichts geändert.");
     return d;
+  }
+  function checkSize(records) {
+    if (new TextEncoder().encode(JSON.stringify(records)).length > 750000)
+      throw Error("Der Bestand ist zu groß für den Abgleich. Bitte eine Datensicherung erstellen.");
   }
   const stateDoc = () => fb.doc(db, "users", user.uid, "library", "state");
 
@@ -66,13 +70,13 @@
       const base = readBase(), local = localRecords();
       let result = mergeRecords(base, local, remote?.records ?? {});
       if (!remote || !same(result.records, remote.records)) {
-        if (new TextEncoder().encode(JSON.stringify(result.records)).length > 750000)
-          throw Error("Der Bestand ist zu groß für den Abgleich. Bitte eine Datensicherung erstellen.");
+        checkSize(result.records);
         remote = await fb.runTransaction(db, async (t) => {
           const snap = await t.get(stateDoc());
           const now = snap.exists() ? checkDoc(snap.data()) : { revision: 0, records: {} };
           result = mergeRecords(base, local, now.records);
           if (snap.exists() && same(result.records, now.records)) return now;
+          checkSize(result.records); // Der Cloudstand kann inzwischen gewachsen sein.
           const next = { schema: 1, revision: now.revision + 1, records: result.records };
           t.set(stateDoc(), { ...next, updatedAt: fb.serverTimestamp() });
           return next;
@@ -99,11 +103,19 @@
 
   // Übernimmt den zusammengeführten Stand und zeigt ihn an.
   function apply({ records, conflicts }, local) {
-    if (Object.keys(local).length)
-      store.setItem("fb-sync-vorher", JSON.stringify({ createdAt: new Date().toISOString(), records: local }));
-    for (const k of Object.keys(local)) if (!(k in records)) store.removeItem(k);
-    for (const [k, v] of Object.entries(records)) if (local[k] !== v) store.setItem(k, v);
-    store.setItem(baseKey(), JSON.stringify(records));
+    // Alles oder nichts: Reicht der Speicher nicht, bleibt der bisherige Stand vollständig.
+    const before = [], put = (k, v) => { before.push([k, store.getItem(k)]); v === null ? store.removeItem(k) : store.setItem(k, v); };
+    try {
+      if (Object.keys(local).length) put("fb-sync-vorher", JSON.stringify({ createdAt: new Date().toISOString(), records: local }));
+      for (const k of Object.keys(local)) if (!(k in records)) put(k, null);
+      for (const [k, v] of Object.entries(records)) if (local[k] !== v) put(k, v);
+      put(baseKey(), JSON.stringify(records));
+    } catch {
+      before.reverse();
+      for (const [k] of before) store.removeItem(k); // erst Platz schaffen, dann zurückschreiben
+      for (const [k, v] of before) if (v !== null) store.setItem(k, v);
+      throw Error("Der Speicher dieses Browsers ist voll. Der neue Stand wurde nicht übernommen, dein Bestand hier ist unverändert.");
+    }
     if (conflicts) sessionStorage.setItem("fb-sync-hinweis", String(conflicts));
     location.reload();
   }
