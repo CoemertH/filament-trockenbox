@@ -126,8 +126,10 @@
     }[e.code] || e.message || "Der Abgleich ist fehlgeschlagen.";
   }
 
-  async function connect() {
-    if (fb) return;
+  // Mehrere Auslöser kurz hintereinander teilen sich denselben Verbindungsaufbau. Scheitert er, darf es der nächste neu versuchen.
+  let connecting;
+  const connect = () => (connecting ??= open().catch((e) => { connecting = null; throw e; }));
+  async function open() {
     const [a, b, c] = await Promise.all(["app", "auth", "firestore"].map((n) => import(SDK + n + ".js")));
     const app = a.initializeApp(config);
     db = c.getFirestore(app);

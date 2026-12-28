@@ -1,7 +1,7 @@
 // Hält die App offline verfügbar. Online gilt immer die neueste Fassung.
-const CACHE = "filament-61";
-const FILES = ["./", "./index.html", "./filament.css?v=37", "./ios.css?v=61", "./filament-config.js?v=38", "./filament-privacy.js?v=36",
-  "./filament-merge.js?v=37", "./filament-sync.js?v=37", "./filament-runtime.js?v=61", "./filament-studio.js?v=57", "./filament-label-core.js?v=52", "./filament-label.js?v=52", "./etikett.html", "./etikett.js?v=52", "./filament-shell.js?v=60",
+const CACHE = "filament-62";
+const FILES = ["./", "./index.html", "./filament.css?v=62", "./ios.css?v=62", "./filament-config.js?v=38", "./filament-privacy.js?v=36",
+  "./filament-merge.js?v=37", "./filament-sync.js?v=62", "./filament-runtime.js?v=62", "./filament-studio.js?v=57", "./filament-label-core.js?v=52", "./filament-label.js?v=52", "./etikett.html", "./etikett.js?v=52", "./filament-shell.js?v=60",
   "./filament-qrcode.js", "./filament-jsqr.js", "./manifest.webmanifest", "./icon-180.png", "./icon-192.png"];
 self.addEventListener("install", (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener("activate", (e) => e.waitUntil(caches.keys()

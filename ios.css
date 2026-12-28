@@ -93,12 +93,12 @@ label:has(>input[type=checkbox]:not(.stock-move-choice input)){display:flex;flex
 #cards.inventory-view>article:after{content:"";position:absolute;left:4.1rem;right:0;bottom:0;height:.5px;background:var(--sep)}
 #cards.inventory-view>article:has(.open-roll:is(:hover,:active)){background:var(--press)}
 #cards.inventory-view .open-roll{border-radius:0}
-#cards.inventory-view .open-roll:after,.compact-drying-heading:after{color:var(--muted);opacity:.6}
+#cards.inventory-view .open-roll:after{color:var(--muted);opacity:.6}
 .inventory-view .inventory-title{font-weight:600;font-size:1.0625rem}
 .inventory-view .inventory-meta,.inventory-view .inventory-count{font-size:.875rem;margin:0}
-.swatch,.inventory-view .swatch,.compact-drying-heading .swatch{border:1px solid var(--swatch-line);box-shadow:inset 0 0 0 .32rem color-mix(in srgb,var(--swatch) 78%,#000);position:relative}
-.inventory-view .swatch,.compact-drying-heading .swatch{width:2.4rem}
-.card-heading>.swatch:after,.compact-drying-heading .swatch:after{content:"";position:absolute;inset:34%;border-radius:50%;background:var(--cell);border:1px solid var(--swatch-line)}
+.swatch,.inventory-view .swatch{border:1px solid var(--swatch-line);box-shadow:inset 0 0 0 .32rem color-mix(in srgb,var(--swatch) 78%,#000);position:relative}
+.inventory-view .swatch{width:2.4rem}
+.card-heading>.swatch:after{content:"";position:absolute;inset:34%;border-radius:50%;background:var(--cell);border:1px solid var(--swatch-line)}
 
 /* Filamentkarte */
 #cards:not(.inventory-view)>article,#cards:not(.inventory-view)>article:target{background:none;padding:0;margin:0}
@@ -107,8 +107,7 @@ label:has(>input[type=checkbox]:not(.stock-move-choice input)){display:flex;flex
 .filament-section,article>details,.location-stock-group>details{margin-top:0}
 #cards:not(.inventory-view)>article>details{background:var(--cell);border-radius:var(--r);margin:.6rem 0;padding:0 1rem}
 #cards:not(.inventory-view)>article>details[open]{padding-bottom:1rem}
-.filament-actions,.role-shortcuts{display:flex;flex-wrap:wrap;gap:.6rem;margin:.75rem 0}
-.filament-actions button{flex:1}
+.role-shortcuts{display:flex;flex-wrap:wrap;gap:.6rem;margin:.75rem 0}
 summary,.filament-section>summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:.75rem;min-height:3.1rem;padding:.4rem 0;border:0!important;background:none;color:var(--text);font-weight:500}
 summary::-webkit-details-marker{display:none}
 summary:after,.color-picker summary:before{content:"";flex:none;width:.5rem;height:.5rem;border:solid var(--muted);border-width:0 2px 2px 0;transform:rotate(-45deg);opacity:.6;transition:transform .2s;margin:0 .2rem}
@@ -117,7 +116,6 @@ details[open]>summary:after{transform:rotate(45deg)}
 .color-picker{border:0;padding:0}
 summary.compact-section-heading,summary.compact-location-heading{flex-wrap:nowrap}
 summary>.compact-meta{margin-left:auto;text-align:right}
-.compact-drying-heading:after{border:0;width:auto;height:auto;transform:none}
 .drying-dashboard-card .drying-history>summary{background:var(--soft);color:var(--tint);border-radius:999px;padding:.4rem 1rem;display:inline-flex;min-height:2.75rem}
 .drying-dashboard-card{padding:.4rem 1rem!important}
 .compact-section-content{border-color:var(--sep)}
@@ -329,7 +327,6 @@ header h1,main:has(#all-rolls:not([hidden])) header h1,#page-navigation:has(#all
 .role-shortcuts+label{margin-top:1rem!important}
 #inventory-tabs a{justify-content:center;text-align:center}
 .action-grid:not(#einstellungen>nav){grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr))}
-.compact-drying-heading strong{display:block;overflow:visible;-webkit-line-clamp:none}
 @media(max-width:59.99rem) and (pointer:coarse){#tabbar a{font-size:min(.6rem,11px)}#tabbar{width:min(calc(100% - 20px),30rem)}main{padding-left:calc(env(safe-area-inset-left) + min(1rem,20px));padding-right:calc(env(safe-area-inset-right) + min(1rem,20px))}#cards .card-heading{hyphens:auto}#cards:not(.inventory-view)>article>.card-heading .swatch{width:min(4rem,80px)}}
 #project-panel label:has(>input[type=checkbox]:last-child){flex-direction:row}
 #project-panel form a{margin:.25rem 0!important}
@@ -481,3 +478,15 @@ main button{hyphens:auto;overflow-wrap:anywhere}
 
 @media(max-width:59.99rem) and (pointer:coarse){#tabbar a{flex:1 1 auto}#tabbar a span{white-space:nowrap}}
 @media(max-width:22.4rem) and (pointer:coarse){#tabbar a{font-size:min(.53rem,11px)}}
+
+/* Filament anlegen */
+.capture-actions:has(~#form:is([data-step="2"],[data-step="3"],[data-step="4"]):not([hidden])){display:none}
+#form>button.action-secondary{width:100%;margin:.75rem 0 0}
+#form[data-step="2"]>button.action-secondary{width:calc(50% - .3rem)}
+#form[data-step="2"]>button.action-secondary+button.action-secondary{margin-left:.6rem}
+#form>#card-save{margin-top:.6rem}
+#form>.capture-batch :is(input,select){background-color:var(--fill)}
+#form>.capture-batch{border:0;border-radius:var(--r);padding:1rem}
+#form>.capture-batch>legend{float:left;width:100%;padding:0;font-weight:600}
+#filament-editor>.work-panel>.role-shortcuts{display:grid;gap:.6rem}
+#filament-editor>.work-panel>.role-shortcuts>*{width:100%;margin:0;text-align:center;justify-content:center}
