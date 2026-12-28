@@ -31,6 +31,12 @@
   }
   const printerName = (s) => words(s).filter((w) => !["bambu", "lab", "bbl"].includes(w)).join("");
 
+  // K-Wert aus der Notiz des Profils, zum Beispiel „K=0,021“ oder „K-Wert: 0.021“.
+  function noteK(j) {
+    const text = list(j.filament_notes).join("\n").replace(/\\[nr]/g, "\n");
+    const m = /(?:^|[\s,;(])K(?:[-\s]?(?:Wert|Faktor|Factor|Value))?\s*[=:]?\s*(\d*[.,]\d+)(?![\d.,]*\d)/im.exec(text), k = m ? app.kValue(m[1]) : "";
+    return Number(k) > 0 && Number(k) <= 2 ? k : "";
+  }
   function valuesOf(profile, position, plate, old) {
     const j = profile.data, variants = list(j.filament_extruder_variant);
     let i = variants.indexOf(position ? "Bowden Standard" : "Direct Drive Standard");
@@ -49,7 +55,8 @@
     out.fluss = at("filament_max_volumetric_speed");
     out.flussverhaeltnis = at("filament_flow_ratio");
     // Ohne eingeschaltete Funktion steht hier nur ein Platzhalter.
-    if (String(list(j.enable_pressure_advance)[0]) === "1") out.kWert = at("pressure_advance");
+    if (String(list(j.enable_pressure_advance)[0]) === "1") out.kWert = app.kValue(at("pressure_advance"));
+    out.kWert = noteK(j) || out.kWert;
     Object.assign(out, beds);
     for (const k of Object.keys(out)) if (!out[k]) delete out[k];
     return out;
