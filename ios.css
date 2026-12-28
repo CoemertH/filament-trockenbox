@@ -333,3 +333,54 @@ header h1,main:has(#all-rolls:not([hidden])) header h1,#page-navigation:has(#all
 @media(max-width:59.99rem) and (pointer:coarse){#tabbar a{font-size:min(.6rem,11px)}#tabbar{width:min(calc(100% - 20px),30rem)}main{padding-left:calc(env(safe-area-inset-left) + min(1rem,20px));padding-right:calc(env(safe-area-inset-right) + min(1rem,20px))}#cards .card-heading{hyphens:auto}#cards:not(.inventory-view)>article>.card-heading .swatch{width:min(4rem,80px)}}
 #project-panel label:has(>input[type=checkbox]:last-child){flex-direction:row}
 #project-panel form a{margin:.25rem 0!important}
+
+/* Fassung 59: kompakter, mehr auf einen Blick */
+/* Filter als Zeilen: Name links, Wert rechts */
+#overview{display:grid;grid-template-columns:minmax(0,1fr)}
+#overview>#inventory-filter-options{grid-area:2/1;margin:0}
+#overview>#inventory-result-count{grid-area:2/1;justify-self:end;align-self:start;margin:0;padding:0 1.7rem 0 0;line-height:2.75rem;font-size:.875rem;pointer-events:none}
+#inventory-filter-options>summary{min-height:2.75rem;padding:0;font-size:1rem}
+#inventory-filter-options .fields{display:block;margin:0!important;padding:0 1rem;border-radius:1rem 1rem 0 0;font-size:1rem}
+#inventory-filter-options .fields>label,#inventory-filter-options[open] .available-filter{display:flex;align-items:center;justify-content:space-between;gap:.75rem;min-height:2.9rem;margin:0;font-size:1rem}
+#inventory-filter-options .fields>label+label{border-top:.5px solid var(--sep)}
+#inventory-filter-options[open] .available-filter{padding:.3rem 1rem;border-radius:0 0 1rem 1rem;margin-bottom:.75rem;box-shadow:inset 0 .5px var(--sep)}
+#inventory-filter-options .fields select{flex:0 1 auto;width:auto;min-width:0;max-width:70%;margin:0 -.3rem 0 auto;padding:.4rem 1.6rem .4rem .4rem;background-color:transparent;color:var(--muted);font-size:1rem;text-align:right;text-align-last:right;text-overflow:ellipsis;background-position:right .2rem center!important}
+/* Zeilen im Bestand: zwei statt vier */
+#cards.inventory-view>article{padding:.55rem 2rem .55rem .9rem;min-height:3.6rem}
+#cards.inventory-view>article:after{left:3.75rem}
+.inventory-view .card-heading{align-items:center;margin:0}
+.inventory-view .card-heading-text{flex:1;min-width:0;container-type:inline-size}
+.inventory-view .inventory-meta{margin-top:.05rem}
+.inventory-view .inventory-count{color:var(--muted);line-height:1.4}
+.inventory-view .cal-status:not(:empty){font-size:.8rem;line-height:1.5}
+@container (min-width:14em){.inventory-view .card-heading-text>.inventory-title,.inventory-view .card-heading-text>.inventory-meta{max-width:62%}}
+.compact-meta[hidden]{display:none}
+#drying-dashboard-rolls>.drying-dashboard-card{padding:.25rem .9rem!important}
+.available-filter{margin-top:.2rem}
+/* Filamentkarte und Einstellungen etwas flacher */
+#cards:not(.inventory-view)>article>.card-heading{padding:.8rem 1rem;margin-bottom:.6rem}
+#cards:not(.inventory-view)>article>.role-shortcuts{margin:.6rem 0}
+#cards:not(.inventory-view)>article>.role-shortcuts>*{padding:.5rem .3rem;min-height:3.9rem;gap:.2rem}
+#cards:not(.inventory-view)>article>details>summary{min-height:2.85rem}
+#settings-form fieldset>label{min-height:2.75rem}#settings-form fieldset>label:has(select){padding:0}
+#settings-form fieldset{margin-top:2.3rem}
+:is(#einstellungen>nav.action-grid,.capture-actions)>.action-card{padding:.6rem 1rem;min-height:3.5rem}
+@media(max-width:59.99rem) and (pointer:coarse){
+header,#page-navigation+header,#page-navigation[hidden]+header,main:has(#all-rolls:not([hidden])) header{padding:0 0 .5rem}
+header h1,main:has(#all-rolls:not([hidden])) header h1,#page-navigation:has(#all-rolls:not([hidden]))+header h1{font-size:min(1.65rem,44px)}
+#page-navigation{margin:0}#home-intro{display:none}
+.page-heading{min-height:2.75rem}.quick-add{top:0}#cards:not(.inventory-view)>article>.card-heading .swatch{width:min(3.2rem,72px)}
+#inventory-tabs{margin:0 0 .6rem}#inventory-tabs a{min-height:2.4rem}
+/* Startmenü: Symbol neben dem Namen */
+#main-menu.workshop-dashboard{gap:.6rem}
+#main-menu .dashboard-card,#main-menu .dashboard-scan,#main-menu .dashboard-capture{display:grid;grid-template-columns:auto minmax(0,1fr);align-content:center;align-items:center;gap:0 .7rem;min-height:4.1rem;padding:.6rem .8rem;border-radius:1.15rem}
+#main-menu .dashboard-card .dashboard-icon{grid-row:1/span 2;width:2.1rem;height:2.1rem;padding:.42rem;border-radius:.65rem}
+#main-menu .dashboard-card strong{margin:0;font-size:1rem;line-height:1.2}
+#main-menu .dashboard-card strong:nth-child(2){grid-column:2}
+#main-menu .dashboard-detail{grid-column:2;font-size:.8rem;line-height:1.25}
+#main-menu :is(.dashboard-capture,.dashboard-project,.dashboard-drying:not([data-due])) .dashboard-detail{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#main-menu :is(.dashboard-capture,.dashboard-project,.dashboard-drying:not([data-due])){grid-template-rows:auto}
+}
+.inventory-view .card-heading-text{position:relative}
+@container (min-width:14em){.inventory-view .card-heading-text>.inventory-count,.inventory-view .card-heading-text>.cal-status:not(:empty){position:absolute;right:0;top:0;margin:0;max-width:40%;text-align:right}.inventory-view .card-heading-text>.cal-status:not(:empty){top:auto;bottom:0;max-width:none}.inventory-view .card-heading-text:not(:has(>.cal-status:not(:empty)))>.inventory-meta{max-width:none}}
+@media(max-width:59.99rem) and (pointer:coarse){#main-menu :is(.dashboard-capture,.dashboard-project,.dashboard-drying:not([data-due])) strong{grid-row:1/span 2;align-self:center}}
