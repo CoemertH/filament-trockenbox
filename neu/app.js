@@ -879,7 +879,7 @@
     }
     draw(); if (bluetooth) core.remember(() => {});
     const label = h("section", {}, h("h2", {}, "Etikett drucken"), h("div", { class: "card" }, field("Filament", pick), whichField, noCode, canvas, canPrint && field("Anzahl", counter(copies)), canPrint && print, share, status,
-      note(bluetooth ? "Schalte den Nelko P21 ein und beende die Nelko-App auf dem iPhone." : phone ? "Gedruckt wird über den Browser Bluefy. Beende vorher die Nelko-App." : "Safari darf nicht auf den Etikettendrucker zugreifen. Öffne die App dafür in Chrome.")));
+      note(bluetooth ? "Schalte den Etikettendrucker ein. Beende vorher alle anderen Programme, die auf ihn zugreifen, zum Beispiel die App des Herstellers auf dem iPhone." : phone ? "Gedruckt wird über den Browser Bluefy. Schalte den Etikettendrucker ein und beende vorher die App des Herstellers." : "Safari darf nicht auf den Etikettendrucker zugreifen. Öffne die App dafür in Chrome.")));
     const scan = (camera || phone) && h("section", {}, h("h2", {}, "Etikett scannen"), h("div", { class: "card" }, button("Kamera starten", openScanner), h("p", { id: "scan-note", class: "note", role: "status" }), h("label", { class: "button soft" }, "QR-Foto auswählen", h("input", { type: "file", accept: "image/*", hidden: true, onchange: (e) => scanPhoto(e.target.files[0]) }))));
     return wanted ? [label, dueBox] : [scan, dueBox, label];
   }
@@ -936,6 +936,29 @@
   }
 
   /* ---------- Einstellungen ---------- */
+  /* ---------- Neue Version ---------- */
+  // Der Browser hebt die Seite bis zu zehn Minuten auf. Hier wird sie frisch geholt und die Fassung verglichen.
+  const VERSION = document.querySelector('meta[name="app-version"]').content;
+  async function newest() {
+    const r = await fetch(location.pathname, { cache: "reload" });
+    const v = r.ok && (await r.text()).match(/name="app-version" content="(\d+)"/)?.[1];
+    if (!v) throw Error("Fassung nicht lesbar");
+    return Number(v) > Number(VERSION) ? v : "";
+  }
+  async function checkNow() {
+    try { const v = await newest(); if (!v) return toast("Du hast die neueste Fassung."); toast("Fassung " + v + " wird geladen …"); location.reload(); }
+    catch { toast("Suche ging nicht. Prüfe deine Internetverbindung."); }
+  }
+  let lastCheck = 0;
+  async function checkQuietly() {
+    if (document.hidden || Date.now() - lastCheck < 60000 || document.getElementById("update")) return;
+    lastCheck = Date.now();
+    try {
+      const v = await newest();
+      if (v && !document.getElementById("update")) document.querySelector("main").prepend(h("p", { id: "update", role: "status" }, h("span", {}, "Fassung " + v + " ist da."), h("button", { type: "button", onclick: () => location.reload() }, "Jetzt laden")));
+    } catch { /* offline, beim nächsten Mal */ }
+  }
+  document.addEventListener("visibilitychange", checkQuietly); window.addEventListener("focus", checkQuietly); setTimeout(checkQuietly, 1500);
   function pageSettings() {
     head("Einstellungen");
     const sync = document.getElementById("sync-state").textContent;
@@ -943,7 +966,8 @@
       group("Einrichten", row({ name: "Lagerorte", value: String(shelfPlaces().length || ""), href: "einstellungen/lagerorte" }), row({ name: "Drucker und Düsen", value: D.printers().map((p) => p.name.replace(/^Bambu Lab /, "")).join(", "), href: "einstellungen/drucker" })),
       group("Daten", row({ name: "Aus Bambu Studio übernehmen", sub: phone ? "Geht am Mac" : "", href: "einstellungen/import" }), row({ name: "Datensicherung", href: "einstellungen/sicherung" }),
         !D.probe && h("button", { type: "button", class: "row row-go", "data-sync-open": true }, h("span", { class: "row-main" }, h("strong", {}, "Geräteabgleich"), h("small", { "data-sync-status": true }, sync)))),
-      h("p", { class: "note center" }, "Fassung " + document.querySelector('meta[name="app-version"]').content + (D.probe ? " (Testversion)" : ""), h("br"), h("a", { href: "../datenschutz.html" }, "Datenschutz"), " · ", h("a", { href: "../drittanbieter.html" }, "Software-Lizenzen"))];
+      group("Version", row({ name: "Nach neuer Version suchen", value: "Fassung " + VERSION, link: true, onclick: checkNow })),
+      h("p", { class: "note center" }, "Fassung " + VERSION + (D.probe ? " (Testversion)" : ""), h("br"), h("a", { href: "../datenschutz.html" }, "Datenschutz"), " · ", h("a", { href: "../drittanbieter.html" }, "Software-Lizenzen"))];
   }
   function pagePlacesEdit() {
     head("Lagerorte", "einstellungen", "", "", "Einstellungen");

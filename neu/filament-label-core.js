@@ -237,8 +237,8 @@ window.FilamentLabel = (() => {
     } catch (e) {
       const cancelled = e.name === "NotFoundError" || /^\D*2\D*$/.test(String(e.message ?? e)); // Bluefy meldet beim Abbrechen nur „2“
       if (!e.plain && !cancelled) { release(); link = null; }
-      say(e.plain ? e.message : cancelled ? "Kein Drucker ausgewählt. Fehlt „P21“ in der Liste, schalte den Drucker aus und wieder ein und beende die Nelko-App."
-        : "Die Verbindung hat nicht geklappt. Schalte den Drucker aus und wieder ein und beende die Nelko-App auf dem iPhone. Dann drücke noch einmal." + (bluefy ? " Prüfe auch, ob Bluefy in den iPhone-Einstellungen Bluetooth benutzen darf. (" + (e.message || e.name || e) + ")" : ""));
+      say(e.plain ? e.message : cancelled ? "Kein Drucker ausgewählt. Fehlt „P21“ in der Liste, schalte den Drucker aus und wieder ein und beende die App des Herstellers."
+        : "Die Verbindung hat nicht geklappt. Schalte den Drucker aus und wieder ein und beende die App des Herstellers auf dem iPhone. Dann drücke noch einmal." + (bluefy ? " Prüfe auch, ob Bluefy in den iPhone-Einstellungen Bluetooth benutzen darf. (" + (e.message || e.name || e) + ")" : ""));
       return false;
     } finally { await letGo(); }
   }
