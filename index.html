@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com; style-src 'self' 'unsafe-inline'; connect-src 'self' https://www.gstatic.com https://*.googleapis.com; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
-<meta name="app-version" content="59">
+<meta name="app-version" content="60">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex,nofollow,noarchive">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -18,7 +18,7 @@
 <link rel="apple-touch-icon" href="./icon-180.png">
 <link rel="icon" type="image/png" href="./icon-192.png">
 <link rel="stylesheet" href="./filament.css?v=37">
-<link rel="stylesheet" href="./ios.css?v=59">
+<link rel="stylesheet" href="./ios.css?v=60">
 </head>
 <body>
 <main>
@@ -267,7 +267,6 @@
 <p id="demo-notice" class="work-panel" hidden>Das sind Beispielkarten. Sie zählen nicht zu deinem Bestand. <a id="demo-add" class="role-action-link" href="#filament-anlegen" hidden>Eigene Rolle zu diesem Filament hinzufügen</a>
 </p>
 <section id="trocknung" aria-labelledby="page-title" hidden>
-<p>Die Ampel zeigt geplante Termine anhand deiner Intervalle und Einträge.</p>
 <label class="available-filter">
 <input id="drying-show-sealed" type="checkbox"> Originalverpackte Rollen anzeigen</label>
 <p id="drying-dashboard-status" role="status">
@@ -281,7 +280,6 @@
 <a href="#bestand-lagerort">Nach Lagerort</a>
 </nav>
 <section id="bestand-lagerort" aria-labelledby="page-title" hidden>
-<p>Hier siehst du, welche Rollen an welchem Lagerort liegen.</p>
 <div id="location-stock-groups">
 </div>
 </section>
@@ -373,12 +371,6 @@
 <div id="studio-result"></div>
 </section>
 <section id="meine-drucker" aria-labelledby="page-title" hidden>
-<div id="printer-list">
-</div>
-<button id="printer-add" class="action-card action-primary" type="button" aria-expanded="false" aria-controls="printer-form" aria-labelledby="printer-add-title" aria-describedby="printer-add-help">
-<strong id="printer-add-title">Drucker hinzufügen</strong>
-<small id="printer-add-help">Name und Düsen festlegen</small>
-</button>
 <form id="printer-form" hidden>
 <div class="fields">
 <label>Druckermodell oder Name<input name="name" required maxlength="80" placeholder="z. B. Bambu Lab A1">
@@ -391,6 +383,12 @@
 </div>
 <button>Drucker speichern</button>
 </form>
+<div id="printer-list">
+</div>
+<button id="printer-add" class="action-card action-primary" type="button" aria-expanded="false" aria-controls="printer-form" aria-labelledby="printer-add-title" aria-describedby="printer-add-help">
+<strong id="printer-add-title">Drucker hinzufügen</strong>
+<small id="printer-add-help">Name und Düsen festlegen</small>
+</button>
 <p id="printer-status" role="status">
 </p>
 </section>
@@ -996,10 +994,10 @@
 <script src="./filament-privacy.js?v=36"></script>
 <script src="./filament-merge.js?v=37"></script>
 <script src="./filament-sync.js?v=37"></script>
-<script src="./filament-runtime.js?v=59"></script>
+<script src="./filament-runtime.js?v=60"></script>
 <script src="./filament-studio.js?v=57"></script>
 <script src="./filament-label-core.js?v=52"></script>
 <script src="./filament-label.js?v=52"></script>
-<script src="./filament-shell.js?v=43"></script>
+<script src="./filament-shell.js?v=60"></script>
 </body>
 </html>

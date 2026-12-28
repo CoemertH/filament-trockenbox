@@ -4,17 +4,26 @@
   const tabs = [...document.querySelectorAll("#tabbar a")], add = document.getElementById("quick-add");
   function tabOf(r) {
     if (!r) return "home";
-    if (/^(einstellungen|meine-drucker|datensicherung|studio-import)/.test(r)) return "settings";
+    if (/^(einstellungen|drucker\/|meine-drucker|datensicherung|studio-import)/.test(r)) return "settings";
     if (/^projekt/.test(r)) return "project";
     if (/^(filament-scannen|scan-)/.test(r)) return "scan";
-    if (/^trocknung/.test(r)) return "drying";
+    if (/^trocknung/.test(r) || /^rolle\/.*trocknung(%2F|\/)/.test(r)) return "drying";
     return "stock";
   }
+  const rolle = ["#filament-anlegen", "Filament erfassen"], projekt = ["#projekt/neu", "Neues Projekt"];
+  const plus = { "filament-bestand": rolle, "bestand-lagerort": rolle, projekt, "projekt/historie": projekt, "meine-drucker": ["#meine-drucker", "Drucker hinzufügen"] };
+  add.addEventListener("click", (e) => {
+    if (location.hash !== "#meine-drucker") return;
+    e.preventDefault();
+    document.getElementById("printer-add").click();
+  });
   function update() {
     const r = location.hash.slice(1), tab = tabOf(r);
     document.body.dataset.tab = tab;
     document.body.dataset.root = String(["", "filament-bestand", "bestand-lagerort", "filament-scannen", "trocknung", "einstellungen"].includes(r));
-    add.hidden = !/^(filament-bestand|bestand-lagerort)$/.test(r);
+    const neu = plus[r];
+    add.hidden = !neu;
+    if (neu) { add.href = neu[0]; add.setAttribute("aria-label", neu[1]); }
     for (const a of tabs) a.dataset.tab === tab ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
   }
   window.addEventListener("hashchange", update);
