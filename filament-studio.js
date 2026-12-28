@@ -9,9 +9,8 @@
 
   /* ---------- Profile lesen ---------- */
   const PLATES = {
-    textured: ["textured_plate_temp", "Texturierte PEI-Platte"],
-    smooth: ["hot_plate_temp", "Glatte PEI-Platte"],
-    supertack: ["supertack_plate_temp", "Cool Plate SuperTack"]
+    textured: "textured_plate_temp", smooth: "hot_plate_temp", supertack: "supertack_plate_temp",
+    cool: "cool_plate_temp", eng: "eng_plate_temp", effect: "effect_plate_temp"
   };
   const LABELS = { duese: ["Düse", " °C"], platte: ["Platte", ""], bett: ["Bett", " °C"], fluss: ["Volumenstrom", " mm³/s"], flussverhaeltnis: ["Fluss", ""], kWert: ["K-Wert", ""] };
   const plain = (s) => String(s).toLocaleLowerCase("de").replace(/ß/g, "ss").normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
@@ -32,18 +31,26 @@
   }
   const printerName = (s) => words(s).filter((w) => !["bambu", "lab", "bbl"].includes(w)).join("");
 
-  function valuesOf(profile, position, plate) {
+  function valuesOf(profile, position, plate, old) {
     const j = profile.data, variants = list(j.filament_extruder_variant);
     let i = variants.indexOf(position ? "Bowden Standard" : "Direct Drive Standard");
     if (i < 0) i = Math.max(0, variants.indexOf("Direct Drive Standard"));
     const at = (k) => number(list(j[k])[i] ?? list(j[k])[0]);
-    const out = {}, bed = at(PLATES[plate][0]);
+    const out = {}, beds = {};
+    // 0 heißt in Bambu Studio: Diese Platte ist für das Filament nicht vorgesehen.
+    for (const [k, field] of Object.entries(PLATES)) {
+      const raw = list(j[field])[i] ?? list(j[field])[0];
+      if (raw !== undefined) beds["bett:" + k] = parseFloat(raw) === 0 ? "0" : number(raw);
+    }
+    // Eine auf der Karte gewählte Platte bleibt.
+    const name = old.platte || app.plates[plate], bed = beds[app.plateKey(name)];
     out.duese = at("nozzle_temperature");
-    if (bed) { out.platte = PLATES[plate][1]; out.bett = bed; }
+    if (bed && bed !== "0") { out.platte = name; out.bett = bed; }
     out.fluss = at("filament_max_volumetric_speed");
     out.flussverhaeltnis = at("filament_flow_ratio");
     // Ohne eingeschaltete Funktion steht hier nur ein Platzhalter.
     if (String(list(j.enable_pressure_advance)[0]) === "1") out.kWert = at("pressure_advance");
+    Object.assign(out, beds);
     for (const k of Object.keys(out)) if (!out[k]) delete out[k];
     return out;
   }
@@ -91,8 +98,9 @@
       const nozzles = printer.fresh ? [{ id: "0", position: 0, diameter: "0,4" }] : app.nozzles(printer);
       for (const n of nozzles) {
         if (Number(String(n.diameter || "0,4").replace(",", ".")) !== p.diameter) continue;
-        const old = printer.fresh ? {} : app.profile(card, printer.id, n.id), next = valuesOf(p, n.position, plate);
+        const old = printer.fresh ? {} : app.profile(card, printer.id, n.id), next = valuesOf(p, n.position, plate, old);
         const changes = Object.keys(LABELS).filter((k) => next[k] && next[k] !== (old[k] ?? ""));
+        if (Object.keys(next).some((k) => k.startsWith("bett:") && next[k] !== old[k])) changes.push("betten");
         out.set([card, printer.id, n.id].join("|"), { base: p.base, card, printer, nozzle: n, old, next, changes });
       }
     }
@@ -111,7 +119,7 @@
     result.replaceChildren();
     if (!profiles.length) return;
     const all = cards(), found = targets(), head = el("div", "", "work-panel fields");
-    head.append(select("Druckplatte", Object.entries(PLATES).map(([k, v]) => [k, v[1]]), plate, (v) => { plate = v; localStorage.setItem("studio-platte", v); }));
+    head.append(select("Druckplatte, falls auf der Karte noch keine gewählt ist", Object.entries(app.plates), plate, (v) => { plate = v; localStorage.setItem("studio-platte", v); }));
     for (const name of Object.keys(printerChoice).sort())
       head.append(select("Drucker „" + name + "“", [["", "Nicht übernehmen"], ...app.printers().map((p) => [p.id, p.name]), [NEW, "Neu anlegen"]], printerChoice[name], (v) => { printerChoice[name] = v; }));
     result.append(head);
@@ -123,7 +131,7 @@
       for (const t of rows) {
         const p = el("p", "", "studio-values");
         p.append(el("b", t.printer.name + " · " + (t.printer.fresh ? "0,4 mm" : app.nozzleLabel(t.printer, t.nozzle))));
-        const text = t.changes.map((k) => LABELS[k][0] + " " + (t.old[k] ? t.old[k] + " → " : "") + t.next[k] + LABELS[k][1]).join(" · ");
+        const text = t.changes.map((k) => k === "betten" ? "Betttemperaturen aller Platten" : LABELS[k][0] + " " + (t.old[k] ? t.old[k] + " → " : "") + t.next[k] + LABELS[k][1]).join(" · ");
         p.append(el("span", text || "Schon aktuell"));
         box.append(p);
       }

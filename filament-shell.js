@@ -26,6 +26,19 @@
   window.addEventListener("popstate", update);
   update();
 
+  // Schmales Fenster am Mac: Die Seitenleiste klappt ein, der Pfeil öffnet sie.
+  const toggle = document.getElementById("nav-toggle"), bar = document.getElementById("tabbar");
+  function nav(open) {
+    document.body.classList.toggle("nav-open", open);
+    toggle.setAttribute("aria-expanded", String(open));
+    toggle.setAttribute("aria-label", open ? "Navigation schließen" : "Navigation öffnen");
+  }
+  toggle.onclick = () => nav(!document.body.classList.contains("nav-open"));
+  document.getElementById("nav-shade").onclick = () => nav(false);
+  bar.addEventListener("click", (e) => { if (e.target.closest("a")) nav(false); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && document.body.classList.contains("nav-open")) { nav(false); toggle.focus(); } });
+  matchMedia("(min-width:60rem)").addEventListener("change", () => nav(false));
+
   // Fassung anzeigen und auf eine neue prüfen. Beim Neuladen darf der Browser sonst bis zu zehn Minuten die alte zeigen.
   const now = Number(document.querySelector('meta[name="app-version"]').content);
   const note = document.getElementById("version-status"), check = document.getElementById("version-check"), banner = document.getElementById("update-banner");
