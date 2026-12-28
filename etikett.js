@@ -1,0 +1,20 @@
+// Kleine Druckseite: bekommt genau ein Etikett über die Adresse, braucht keine Anmeldung und keinen Bestand.
+(async () => {
+  "use strict";
+  const core = window.FilamentLabel, $ = (id) => document.getElementById(id), status = $("status"), print = $("print");
+  let made;
+  try {
+    const { label, copies } = core.unpack(new URLSearchParams(location.search).get("e") ?? "");
+    made = await core.render(label);
+    $("box").hidden = false; $("copies").value = copies; core.show($("label"), made);
+  } catch { $("hint").textContent = "Hier fehlt das Etikett. Öffne die Filamentbibliothek und tippe dort auf „Auf Nelko P21 drucken“."; return; }
+  if (!navigator.bluetooth) { $("hint").textContent = "Dieser Browser kann kein Bluetooth. Öffne die Seite am iPhone in Bluefy, am Mac in Chrome."; return; }
+  $("hint").textContent = "Schalte den Drucker ein und beende die Nelko-App. Danach kannst du zur Filamentbibliothek zurückwechseln.";
+  print.disabled = false;
+  print.onclick = async () => {
+    print.disabled = true;
+    const copies = $("copies").value = core.number($("copies").value);
+    await core.print(made, copies, (m) => { status.textContent = m; });
+    print.disabled = false;
+  };
+})();
