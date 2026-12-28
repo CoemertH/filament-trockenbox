@@ -478,3 +478,6 @@ main input+a.role-action-link{margin-top:.6rem}
 #location-stock-groups.selecting-stock .location-stock-content li>a.list-row{display:none}
 .segments{grid-template-columns:minmax(0,1fr) minmax(max-content,1fr)}.segments>a{padding:0 .6rem}
 main button{hyphens:auto;overflow-wrap:anywhere}
+
+@media(max-width:59.99rem) and (pointer:coarse){#tabbar a{flex:1 1 auto}#tabbar a span{white-space:nowrap}}
+@media(max-width:22.4rem) and (pointer:coarse){#tabbar a{font-size:min(.53rem,11px)}}
