@@ -40,11 +40,17 @@ window.Bambu = (() => {
     return { base: bases.find((b) => kindOf(b) === kindOf(c.name)) ?? "", known: false };
   }
   // Zu welchen Karten passt eine Rolle im AMS? Eigene Profile erkennt man an ihrer Nummer, Bambu Lab an Sorte und Farbton.
+  // Allgemeine Profile wie „Generic PLA“ sagen nichts über Marke und Farbe.
+  const generic = (x) => !x.bambu && !/^P/i.test(x.profil);
+  const hexOf = (s) => (/^#[0-9a-f]{6}$/i.test(s) ? [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16)) : null);
+  const far = (c, x) => { const a = hexOf(c.hex), b = hexOf(x.farbe); return a && b ? Math.max(...a.map((v, i) => Math.abs(v - b[i]))) : NaN; };
+  // Eigenes Profil, aber eine deutlich andere Farbe: lieber fragen.
+  const amsSure = (x, c) => x.bambu || (!generic(x) && !(far(c, x) > 96));
   function amsCards(x, all) {
-    const own = D.links()["id:" + x.profil], hex = (s) => [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16));
-    const close = (c) => (/^#[0-9a-f]{6}$/i.test(c.hex) && x.farbe ? hex(c.hex).every((v, i) => Math.abs(v - hex(x.farbe)[i]) <= 24) : false);
-    if (!x.bambu) return all.filter((c) => x.profil && (c.bambuId === x.profil || c.id === own));
-    return all.filter((c) => c.factory && x.name && (c.bambuSorte ? c.bambuSorte === x.name : kindOf(c.name) === kindOf(x.name)) && (close(c) || (x.farbname && plain(c.color) === plain(x.farbname))));
+    const own = D.links()["id:" + x.profil], base = (s) => plain(s).replace("+", "");
+    if (generic(x)) return all.filter((c) => !!x.material && base(c.material) === base(x.material) && far(c, x) <= 24);
+    if (!x.bambu) return all.filter((c) => c.bambuId === x.profil || c.id === own);
+    return all.filter((c) => c.factory && x.name && (c.bambuSorte ? c.bambuSorte === x.name : kindOf(c.name) === kindOf(x.name)) && (far(c, x) <= 24 || (x.farbname && plain(c.color) === plain(x.farbname))));
   }
   // K-Wert aus der Notiz des Profils, zum Beispiel „K=0,021“ oder „K-Wert: 0.021“.
   function noteK(j) {
@@ -104,5 +110,5 @@ window.Bambu = (() => {
     return { name: name.join(" ").replace(/^Bambu (?!Lab)/i, "Bambu Lab "), color: color.join(" "), farbton: /^#[0-9a-f]{6}$/i.test(shade) ? shade : "", rolls: 1, place: "" };
   }
   const printerKey = (s) => words(s).filter((w) => !["bambu", "lab", "bbl"].includes(w)).join("");
-  return { parse, system, factory, amsCards, values, match, suggest, typeOf, printerKey };
+  return { parse, system, factory, amsCards, amsSure, generic, values, match, suggest, typeOf, printerKey };
 })();

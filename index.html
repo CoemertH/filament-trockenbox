@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com; style-src 'self' 'unsafe-inline'; connect-src 'self' http://127.0.0.1:47653 https://www.gstatic.com https://*.googleapis.com; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
-<meta name="app-version" content="92" data-name="1.5">
+<meta name="app-version" content="93" data-name="1.6">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex,nofollow,noarchive">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -17,7 +17,7 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png">
 <link rel="apple-touch-icon" href="./icon-180.png">
-<link rel="stylesheet" href="./app.css?v=92">
+<link rel="stylesheet" href="./app.css?v=93">
 </head>
 <body>
 <nav id="tabbar" aria-label="Hauptbereiche">
@@ -31,7 +31,7 @@
 <main>
 <p id="damaged" class="warn" hidden>Einige gespeicherte Daten sind nicht lesbar. Sie bleiben unverändert liegen. Spiele unter „Datensicherung“ eine Sicherung ein.</p>
 <a id="back" hidden href="#bestand"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg><span></span></a>
-<header><h1 id="title"></h1><a id="plus" hidden href="#anlegen"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></a></header>
+<header><h1 id="title"></h1><button type="button" id="ams-sync" hidden aria-label="Mit AMS abgleichen" title="Mit AMS abgleichen"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M19.500 10A8 8 0 0 0 5 7.500L3.500 9.500M3.500 4.500v5h5M4.500 14A8 8 0 0 0 19 16.500l1.500-2M20.500 19.500v-5h-5"/></svg></button><a id="plus" hidden href="#anlegen"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></a></header>
 <div id="view"></div>
 </main>
 <div id="filament-scanner" hidden><video playsinline muted autoplay></video><p role="status"></p><button type="button" class="button" id="scan-stop">Abbrechen</button></div>
@@ -40,15 +40,15 @@
 <dialog id="sync-dialog" class="sheet" aria-labelledby="sync-title"><div class="sheet-heading"><h2 id="sync-title">Geräteabgleich</h2><button type="button" id="sync-close">Fertig</button></div><div id="sync-body"></div><p id="sync-message" role="status"></p></dialog>
 <div id="sync-banner" role="status" hidden><span>Neuer Stand vom anderen Gerät</span><button type="button">Laden</button></div>
 <script src="./filament-config.js?v=38"></script>
-<script src="./filament-merge.js?v=92"></script>
-<script src="./filament-sync.js?v=92"></script>
-<script src="./karten.js?v=92"></script>
-<script src="./daten.js?v=92"></script>
-<script src="./bambu.js?v=92"></script>
-<script src="./hersteller.js?v=92"></script>
+<script src="./filament-merge.js?v=93"></script>
+<script src="./filament-sync.js?v=93"></script>
+<script src="./karten.js?v=93"></script>
+<script src="./daten.js?v=93"></script>
+<script src="./bambu.js?v=93"></script>
+<script src="./hersteller.js?v=93"></script>
 <script src="./filament-privacy.js?v=36"></script>
 <script src="./filament-qrcode.js"></script>
-<script src="./filament-label-core.js?v=92"></script>
-<script src="./app.js?v=92"></script>
+<script src="./filament-label-core.js?v=93"></script>
+<script src="./app.js?v=93"></script>
 </body>
 </html>
