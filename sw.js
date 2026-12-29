@@ -1,7 +1,7 @@
 // Hält die App offline verfügbar. Online gilt immer die neueste Fassung.
-const CACHE = "filament-98", PREFIX = "filament-";
-const FILES = ["./", "./index.html", "./app.css?v=98", "./karten.js?v=98", "./daten.js?v=98", "./farben.js?v=98", "./bambu.js?v=98", "./hersteller.js?v=98", "./filament-privacy.js?v=36", "./filament-qrcode.js", "./filament-jsqr.js",
-  "./filament-label-core.js?v=98", "./filament-config.js?v=38", "./filament-merge.js?v=98", "./filament-sync.js?v=98", "./manifest.webmanifest", "./app.js?v=98", "./etikett.html", "./etikett.js?v=98", "./icon-180.png", "./icon-192.png"];
+const CACHE = "filament-99", PREFIX = "filament-";
+const FILES = ["./", "./index.html", "./app.css?v=99", "./karten.js?v=99", "./daten.js?v=99", "./farben.js?v=99", "./bambu.js?v=99", "./hersteller.js?v=99", "./filament-privacy.js?v=36", "./filament-qrcode.js", "./filament-jsqr.js",
+  "./filament-label-core.js?v=99", "./filament-config.js?v=38", "./filament-merge.js?v=99", "./filament-sync.js?v=99", "./manifest.webmanifest", "./kalibrieren.js?v=99", "./app.js?v=99", "./etikett.html", "./etikett.js?v=99", "./icon-180.png", "./icon-192.png"];
 self.addEventListener("install", (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: "reload" })))).then(() => self.skipWaiting())));
 self.addEventListener("activate", (e) => e.waitUntil(caches.keys()
   .then((keys) => Promise.all(keys.filter((k) => k.startsWith(PREFIX) && k !== CACHE).map((k) => caches.delete(k))))

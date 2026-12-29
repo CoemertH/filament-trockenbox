@@ -152,7 +152,7 @@ window.Daten = (() => {
   }
   const cardWrite = (c, change) => [ROLLS, cardPatch(records(), c, change)];
   function removeCard(id) {
-    const w = [[STOCK + id, null], ["filament-spulengewicht:" + id, null], ["filament-x2d:" + id, null], ["filament-x2d:" + id + ":secondary", null]];
+    const w = [[STOCK + id, null], ["filament-spulengewicht:" + id, null], ["filament-x2d:" + id, null], ["filament-x2d:" + id + ":secondary", null], ["filament-kalibrierung:" + id, null]];
     for (const k of keys()) if (k.startsWith("filament-druckprofil:") && k.endsWith(":" + id)) w.push([k, null]);
     const interval = read("filament-trocknungsintervalle", {}, isMap);
     if (id in interval) { delete interval[id]; w.push(["filament-trocknungsintervalle", interval]); }

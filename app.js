@@ -194,7 +194,7 @@
     by.setAttribute("aria-label", "Nach Hersteller filtern"); by.className = "search";
     draw();
     return [capacityLine(), stockTabs("f"), kinds.length > 1 || vendors.length > 1 ? h("div", { class: "find" }, search, vendors.length > 1 && by, kinds.length > 1 && kind) : search, chips.children.length ? chips : null,
-      placeHints(), amountHint(), results];
+      placeHints(), K.hint(), amountHint(), results];
   }
   /* ---------- Einrichtung: erst Lagerort, dann Drucker, dann Filament ---------- */
   let morePlaces = false, noPrinter = false;
@@ -579,7 +579,7 @@
   function pagePlaces() {
     head("Bestand", "", "anlegen", "Filament anlegen");
     const gone = D.cards().filter((c) => !c.rolls.length), any = D.allRolls().length > 0, some = D.places().length > 0;
-    return [capacityLine(), stockTabs("l"), placeHints(), amsHint(), amountHint(), any && some && !phone && note("Ziehe eine Rolle mit der Maus auf einen anderen Platz."),
+    return [capacityLine(), stockTabs("l"), placeHints(), amsHint(), K.hint(), amountHint(), any && some && !phone && note("Ziehe eine Rolle mit der Maus auf einen anderen Platz."),
       (some || any || gone.length > 0) && shelves(gone),
       group("", row({ name: "Lagerorte verwalten", href: "einstellungen/lagerorte" }))];
   }
@@ -640,9 +640,9 @@
   }
   function calibration(c) {
     const all = D.profiles(c.id), used = all.filter((x) => D.hasValues(x.values) || x.values.kalibriert === "ja"), built = used.filter((x) => !x.nozzle.extra), list = built.length ? built : used.length ? used : all.slice(0, 1); // Weitere Größen stehen unter „Druckwerte“.
-    return list.map((x) => h("section", {}, h("h2", {}, "Kalibrierung" + (list.length > 1 ? " · " + D.nozzleText(x.printer, x.nozzle) : "")), calSwitch(c, x)));
+    return list.map((x) => h("section", {}, h("h2", {}, "Kalibrierung" + (list.length > 1 ? " · " + D.nozzleText(x.printer, x.nozzle) : "")), calSwitch(c, x))).concat(group("", K.cardRow(c)));
   }
-  const VALUE_ROWS = [["duese", "Düse", "°C"], ["platte", "Druckplatte", ""], ["bett", "Druckbett", "°C"], ["flussverhaeltnis", "Flussverhältnis", ""], ["kWert", "K-Wert", ""], ["fluss", "Volumenstrom", "mm³/s"]];
+  const VALUE_ROWS = [["duese1", "Düse, erste Schicht", "°C"], ["duese", "Düse", "°C"], ["platte", "Druckplatte", ""], ["bett1", "Druckbett, erste Schicht", "°C"], ["bett", "Druckbett", "°C"], ["flussverhaeltnis", "Flussverhältnis", ""], ["kWert", "K-Wert", ""], ["fluss", "Volumenstrom", "mm³/s"]];
   let chosen = "";
   function pageValues(c, edit) {
     head("Druckwerte", "filament/" + enc(c.id) + (edit ? "/druckwerte" : ""), "", "", edit ? "Abbrechen" : c.name);
@@ -671,10 +671,10 @@
       } },
         note(now.printer.name + " · " + D.nozzleText(now.printer, now.nozzle)), h("div", { class: "card" }, VALUE_ROWS.map(([k, l, u]) => field(l + (u ? " (" + u + ")" : ""), f[k])), field("Notizen", f.notiz)), h("button", { class: "button" }, "Speichern"));
     }
-    const bed = v[D.plateKey(v.platte)];
-    return [pick, has ? group("", VALUE_ROWS.filter(([k]) => v[k]).map(([k, l, u]) => row({ name: l, value: (k === "kWert" ? D.kValue(v[k]) : v[k]) + (u ? " " + u : "") })), bed === "0" && row({ name: "Diese Platte ist im Profil nicht vorgesehen", state: "Prüfen", tone: "warn" })) : note(c.factory ? "Standardwert. Bambu Lab ist ab Werk kalibriert, du musst nichts eintragen. Die Zahlen je Düsengröße holst du am Mac aus Bambu Studio." : "Hier fehlen noch Werte. Lege das Profil in Bambu Studio an und übernimm es am Mac unter „Einstellungen“."),
+    const bed = v[D.plateKey(v.platte)], extra = (k) => (k === "duese1" && v.duese1 === v.duese) || (k === "bett1" && v.bett1 === v.bett); // Gleiche erste Schicht nicht doppelt zeigen.
+    return [pick, has ? group("", VALUE_ROWS.filter(([k]) => v[k] && !extra(k)).map(([k, l, u]) => row({ name: l, value: (k === "kWert" ? D.kValue(v[k]) : v[k]) + (u ? " " + u : "") })), bed === "0" && row({ name: "Diese Platte ist im Profil nicht vorgesehen", state: "Prüfen", tone: "warn" })) : note(c.factory ? "Standardwert. Bambu Lab ist ab Werk kalibriert, du musst nichts eintragen. Die Zahlen je Düsengröße holst du am Mac aus Bambu Studio." : "Hier fehlen noch Werte. Lege das Profil in Bambu Studio an und übernimm es am Mac unter „Einstellungen“."),
       v.notiz && group("Notizen", h("p", { class: "row pre" }, v.notiz)),
-      c.factory ? group("", calRow()) : h("section", {}, h("h2", {}, "Kalibrierung"), calSwitch(c, now)),
+      c.factory ? group("", calRow()) : [h("section", {}, h("h2", {}, "Kalibrierung"), calSwitch(c, now)), group("", K.cardRow(c))],
       group("", row({ name: has ? "Werte ändern" : "Werte von Hand eintragen", href: "filament/" + enc(c.id) + "/druckwerte/aendern" }), !phone && row({ name: "Aus Bambu Studio übernehmen", href: "einstellungen/import" }))];
   }
   function pageMaker(c) {
@@ -757,11 +757,13 @@
   }
   const blank = () => ({ vendor: "", name: "", material: "", color: "", farbton: "", count: 1, place: defaultPlace(), nr: 0 });
   let draft = null, draftFor = "";
+  // Aus der Kalibrierung heraus anlegen: Danach geht es dort weiter.
+  const createForCal = () => { go("anlegen"); draft.cal = true; render(); };
   function pageCreate(cid) {
     const c = cid && D.card(cid);
     if (!draft || draftFor !== (cid ?? "")) { draft = blank(); draftFor = cid ?? ""; if (c) { draft.nr = null; if (shelfPlaces().length > 1) draft.place = null; } }
     if (draft.place && !shelfPlaces().some((p) => p.id === draft.place)) draft.place = c ? null : defaultPlace();
-    head(c ? "Neue Rolle" : "Neues Filament", c ? "filament/" + enc(cid) : "bestand", "", "", "Abbrechen");
+    head(c ? "Neue Rolle" : "Neues Filament", c ? "filament/" + enc(cid) : draft.cal ? "kalibrieren" : "bestand", "", "", "Abbrechen");
     if (!shelfPlaces().length && !draft.anywhere) return [note("Lege zuerst fest, wo die Rolle liegen soll. Danach geht es mit dem Filament weiter."), placeForm(null, (id) => { draft.place = id; render(); }), button("Ohne Lagerort weitermachen", () => { draft.anywhere = true; render(); }, "plain")];
     // Bei einer weiteren Rolle wird der Platz bewusst gewählt, nichts ist voreingestellt.
     const ok = h("button", { class: "button" }, "Speichern"), s = { to: draft.place, nr: draft.nr, count: draft.count };
@@ -792,9 +794,9 @@
       list.push([D.STOCK + id, [...D.stock(id), ...rolls]]);
       if (D.buy(id)) list.push(D.buyWrite(id, false));
       if (!write(list)) return;
-      draft = null;
+      const cal = draft.cal; draft = null;
       toast((card ? rollCount(d.count) + " angelegt" : "Rolle angelegt") + (d.place ? ". Lege " + (d.count === 1 ? "sie" : "die Rollen") + " in „" + D.placeName(d.place) + "“" + (rolls.some((r) => r.fach) ? " auf " + rolls.map((r) => r.fach).filter(Boolean).map((n, i) => (D.slotCode(d.place, n) || (i ? "" : "Platz ") + n)).join(", ") : "") + "." : "."));
-      go("filament/" + enc(id)); remind([d.place]);
+      go((cal ? "kalibrieren/" : "filament/") + enc(id)); remind([d.place]);
     }
     return h("form", { onsubmit: run }, c ? h("div", { class: "list" }, row({ card: c, name: c.name, sub: [brandOf(c), c.color].filter(Boolean).join(" · ") })) : basics(draft),
       h("div", { class: "card" }, h("div", { class: "field" }, h("span", {}, "Rollen"), stepper(draft.count, 1, 20, (n) => { draft.count = n; s.count = n; s.draw(); })), pick), ok);
@@ -857,12 +859,14 @@
     d.addEventListener("cancel", () => d.remove());
     document.body.append(d); d.showModal();
   }
+  const careTabs = (on) => segment([["trocknung", "Trocknung"], ["kalibrieren", "Kalibrieren"]], on, (v) => { careView = v; go(v, true); }, "Ansicht");
+  let careView = "trocknung";
   function pageDry() {
-    head("Trocknung"); const map = D.slotMap();
+    careView = "trocknung"; head("Pflege"); const map = D.slotMap();
     const all = D.allRolls().map((x) => ({ ...x, last: D.lastDry(x.roll) })).sort((a, b) => a.last.localeCompare(b.last));
     const line = (x) => row({ card: x.card, name: x.card.name, sub: [brandOf(x.card), x.card.color, x.card.rolls.length > 1 && spot(x.roll, x.key, map)].filter(Boolean).join(" · "), value: x.last ? de(x.last) : "", href: rollHref(x.card, x.roll) });
     const done = all.filter((x) => x.last), never = all.filter((x) => !x.last);
-    return all.length ? [note("Tippe auf eine Rolle, um eine Trocknung zu erfassen."), done.length > 0 && group("Zuletzt getrocknet, älteste zuerst", done.map(line)), never.length > 0 && group("Noch nicht erfasst", never.map(line))] : note("Noch keine Rolle im Bestand.");
+    return all.length ? [careTabs("trocknung"), note("Tippe auf eine Rolle, um eine Trocknung zu erfassen."), done.length > 0 && group("Zuletzt getrocknet, älteste zuerst", done.map(line)), never.length > 0 && group("Noch nicht erfasst", never.map(line))] : [careTabs("trocknung"), note("Noch keine Rolle im Bestand.")];
   }
 
   /* ---------- Projekte ---------- */
@@ -1304,6 +1308,7 @@
         q.to === NEW && h("div", { class: "pair" }, field("Name", input({ value: d.name, maxLength: 100, oninput: (e) => { d.name = e.target.value; } })), field("Farbe", input({ value: d.color, maxLength: 60, placeholder: "z. B. Gelb", oninput: (e) => { d.color = e.target.value; } })),
           field("Rollen im Bestand", h("input", { type: "number", min: 0, max: 20, value: d.rolls, oninput: (e) => { d.rolls = Math.min(20, Math.max(0, Math.floor(Number(e.target.value)) || 0)); } })), field("Lagerort", select(placeOptions(undefined, false), d.place, (v) => { d.place = v; }))),
         hits.map((t) => h("p", { class: "note" }, h("b", {}, t.printer.name + " · " + (t.printer.fresh ? t.nozzle.diameter + " mm" : D.nozzleText(t.printer, t.nozzle)) + ": "), !t.changes.length ? "Schon aktuell" : VALUE_ROWS.filter(([k]) => t.changes.includes(k)).map(([k, l, u]) => l + " " + (t.old[k] ? t.old[k] + " → " : "") + t.next[k] + (u ? " " + u : "")).join(" · ") || "Betttemperaturen der Platten")),
+        hits.flatMap((t) => K.differs(t.card, t.printer.id, t.nozzle.id, t.next)).map((x) => h("p", { class: "note warn" }, "Weicht von deiner Kalibrierung ab. " + x + ". Trage den ermittelten Wert erst in Bambu Studio ein, sonst wird er hier ersetzt.")),
         q.to && !hits.length && !lost.some((p) => p.base === base) && h("p", { class: "note warn" }, "Hier kommen keine Druckwerte mit: In Bambu Studio gibt es dieses Profil nur für " + [...new Set(profs.filter((p) => p.base === base).map((p) => p.printer))].join(", ") + ". Wähle oben, zu welchem Drucker es gehört, oder lege das Profil in Bambu Studio für deinen Drucker an."),
         lost.filter((p) => p.base === base).map((p) => h("p", { class: "note warn" }, "Wird ausgelassen: " + missText(p) + ". Ergänze sie zuerst unter „Drucker und Düsen“.")));
     });
@@ -1684,6 +1689,9 @@
   }
   view.addEventListener("contextmenu", cardMenu);
 
+  /* ---------- Kalibrierung ---------- */
+  const K = window.Kalibrieren({ D, B, h, head, note, button, field, input, select, segment, group, row, toast, go, ask, write, render: () => render(), brandOf, cardLevel, enc, de, create: createForCal });
+
   /* ---------- Seiten ---------- */
   function head(text, to = null, add = "", addLabel = "", backText = "Zurück") {
     title.textContent = text; title.hidden = !text; document.title = (text || "Filament") + " · Filamentbibliothek";
@@ -1691,7 +1699,7 @@
     sync.hidden = phone || add !== "anlegen" || !D.places().some((p) => p.drucker && D.meta(p.drucker).ams !== "nein");
     plus.hidden = !add; if (add) { plus.href = "#" + add; plus.setAttribute("aria-label", addLabel); }
   }
-  const TABS = { bestand: 0, filament: 0, anlegen: 0, umlagern: 0, mengen: 0, scan: 1, etikett: 1, projekte: 2, projekt: 2, trocknung: 3, einstellungen: 4 };
+  const TABS = { bestand: 0, filament: 0, anlegen: 0, umlagern: 0, mengen: 0, scan: 1, etikett: 1, projekte: 2, projekt: 2, trocknung: 3, kalibrieren: 3, pflege: 3, einstellungen: 4 };
   function page() {
     const r = location.hash.slice(1).split("/").map((s) => { try { return decodeURIComponent(s); } catch { return s; } });
     const missing = () => { head("Nicht gefunden", "bestand", "", "", "Bestand"); return note("Diesen Eintrag gibt es nicht mehr."); };
@@ -1713,7 +1721,13 @@
       }
       case "scan": return pageScan();
       case "etikett": return pageScan(D.card(r[1])?.id, r[2]);
+      case "pflege": return careView === "kalibrieren" ? K.overview(careTabs("kalibrieren")) : pageDry();
       case "trocknung": return pageDry();
+      case "kalibrieren": {
+        if (!r[1]) { careView = "kalibrieren"; return K.overview(careTabs("kalibrieren")); }
+        if (r[1] === "auswahl") return K.choose();
+        const c = D.card(r[1]); return c ? K.page(c) : missing();
+      }
       case "einstellungen": return { ams: pageAmsSetup, freunde: pageFriends, lagerorte: pagePlacesEdit, drucker: pagePrinters, sicherung: pageBackup, import: pageImport, kopie: () => window.Probe?.page({ h, head, note, button, field, group, row, toast, go, ask, D }) ?? missing() }[r[1]]?.() ?? pageSettings();
       default: { // Adresse von einem gedruckten Etikett
         const id = D.fromCode(r[0]);
