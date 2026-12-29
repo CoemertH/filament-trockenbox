@@ -1300,7 +1300,7 @@
     let a; try { const r = await fetch(HELPER + path, { method: "POST", headers: { "X-Filament": "1" }, cache: "no-store", signal: AbortSignal.timeout(seconds * 1000) }); a = r.ok ? await r.json() : { stand: "fehler" }; }
     catch { a = { stand: "weg" }; }
     amsBusy = ""; amsNote = a.stand === "ok" ? "" : a.stand === "weg" ? "Das Hilfsprogramm auf diesem Mac antwortet nicht. Benutze die App in Chrome. Fragt Chrome, ob die Seite auf Geräte im lokalen Netzwerk zugreifen darf, erlaube es." : AMS_TEXT[a.stand] ?? AMS_TEXT.fehler;
-    ams = { stand: a.stand, list: a.stand === "ok" ? a.rollen.filter((x) => x.belegt) : [] };
+    ams = { stand: a.stand, list: a.stand === "ok" ? a.rollen.filter((x) => x.belegt) : [], empty: a.stand === "ok" ? a.rollen.filter((x) => !x.belegt).map((x) => x.nr) : [] };
     if (ams.list.length) matchAms(); else if (a.stand === "ok") amsNote = "Im AMS liegt gerade keine Rolle.";
     if (location.hash === "#einstellungen/ams") render();
   }
@@ -1308,8 +1308,8 @@
   // Vorschlag je Fach. Zuerst der Chip, dann der Platz am Drucker, dann die einzige Rolle dieser Karte. Mehrdeutiges bleibt offen.
   function matchAms() {
     const all = D.cards(), rolls = D.allRolls(), used = new Set(), fits = ams.list.map((x) => B.amsCards(x, all)), at = (p, n) => D.slots(p.id, rolls).at.get(n);
-    const place = D.places().filter((p) => p.drucker).map((p) => [ams.list.filter((x, i) => fits[i].some((c) => c.id === at(p, x.nr)?.card.id)).length, p]).sort((a, b) => b[0] - a[0])[0]?.[1];
-    ams.place = place?.id ?? "";
+    const place = D.places().filter((p) => p.drucker && (ams.place === undefined || p.id === ams.place)).map((p) => [ams.list.filter((x, i) => fits[i].some((c) => c.id === at(p, x.nr)?.card.id)).length, p]).sort((a, b) => b[0] - a[0])[0]?.[1];
+    ams.place ??= place?.id ?? "";
     amsPick = ams.list.map((x) => { const c = B.suggest({ base: x.name || x.sorte || "Filament", data: {} }); return { to: "", ask: false, gone: "", name: c.name, color: x.farbname || c.color }; });
     const take = (i, x) => { amsPick[i].to = "r:" + x.key; used.add(x.key); }, open = (i) => amsKnown(ams.list[i]) && !amsPick[i].to && !amsPick[i].gone;
     ams.list.forEach((x, i) => { if (!x.chip || !amsKnown(x)) return; const hit = rolls.find((r) => r.roll.chip === x.chip); if (hit) return take(i, hit); const old = all.find((c) => c.all.some((r) => r.archived && r.chip === x.chip)); if (old) amsPick[i].gone = D.label(old); });
@@ -1319,6 +1319,14 @@
     for (const f of near) ams.list.forEach((_, i) => { if (!open(i) || amsPick[i].ask) return; const l = f(i); if (l.length === 1) take(i, l[0]); else if (l.length > 1) amsPick[i].ask = true; });
     ams.list.forEach((x, i) => { if (!open(i) || amsPick[i].ask) return; if (fits[i].length === 1) amsPick[i].to = "k:" + fits[i][0].id; else if (!fits[i].length && x.bambu && x.name) amsPick[i].to = NEW; else amsPick[i].ask = true; });
     ams.fits = fits.map((l) => l.map((c) => c.id));
+  }
+  // Der Abgleich legt die Rollen in der App in dasselbe Fach wie im AMS. Ihr fester Platz im Lagerort bleibt reserviert.
+  // Wer dort in der App noch liegt, aber nicht mehr im AMS ist, geht auf seinen festen Platz zurück, sonst zu „Ohne Lagerort“.
+  function amsMoves() {
+    const size = D.slotCount(ams.place), rolls = D.allRolls(), at = D.slots(ams.place, rolls).at, moves = new Map(), gone = [], full = new Set(ams.empty);
+    ams.list.forEach((x, i) => { const to = amsPick[i].to; if (!to || x.nr > size) return; full.add(x.nr); const r = to.startsWith("r:") && rolls.find((r) => "r:" + r.key === to); if (r) moves.set(r.key, relocate(r, ams.place, x.nr)); });
+    for (const n of full) { const x = at.get(n); if (!x || moves.has(x.key)) continue; const h = home(x.roll), back = h && !D.slots(h.id, rolls).at.has(h.nr) ? h : null; moves.set(x.key, relocate(x, back?.id ?? "", back?.nr)); gone.push({ x, to: back ? slotName(back.id, back.nr) : "„Ohne Lagerort“" }); }
+    return { size, moves, gone };
   }
   function pageAms() {
     head("Mit AMS abgleichen", "einstellungen", "", "", "Einstellungen");
@@ -1330,20 +1338,22 @@
   function amsList() {
     const rolls = D.allRolls(), all = D.cards(), map = D.slotMap(), name = (x) => [x.bambu ? x.name.replace(/^Bambu /, "Bambu Lab ").replace(/ Matte$/, " Matt") : x.name || x.sorte, x.bambu && x.farbname].filter(Boolean).join(" · ");
     const rollOpt = (r) => ["r:" + r.key, D.label(r.card) + " (" + spot(r.roll, r.key, map) + ")"], cardOpt = (c) => ["k:" + c.id, "Neue Rolle: " + D.label(c)];
-    const count = amsPick.filter((q) => q.to).length, waiting = amsPick.filter((q, i) => q.ask && !q.to && amsKnown(ams.list[i])).length;
+    const { size, gone } = amsMoves(), printers = D.places().filter((p) => p.drucker), count = amsPick.filter((q) => q.to).length, waiting = amsPick.filter((q, i) => q.ask && !q.to && amsKnown(ams.list[i])).length;
     const cards = ams.list.map((x, i) => {
       const q = amsPick[i], known = amsKnown(x), fit = ams.fits[i], first = rolls.filter((r) => fit.includes(r.card.id)), hit = rolls.find((r) => "r:" + r.key === q.to), old = hit && D.restText(hit.roll);
-      const text = !known ? "Der Drucker kennt die Menge nicht." : q.gone ? "In der App ist diese Rolle leer: " + q.gone + ". Hole sie dort zuerst zurück." : q.to === NEW ? "Fehlt in der App und wird neu angelegt." : q.to.startsWith("k:") ? "Bekommt in der App eine neue Rolle." : hit ? (old ? "Bisher " + old : "Bisher offen") : q.ask ? "Welche Rolle ist das?" : "Wird nicht übernommen.";
+      const text = !known ? "Der Drucker kennt die Menge nicht." : q.gone ? "In der App ist diese Rolle leer: " + q.gone + ". Hole sie dort zuerst zurück." : q.to === NEW ? "Fehlt in der App und wird neu angelegt." : q.to.startsWith("k:") ? "Bekommt in der App eine neue Rolle." : hit ? (old ? "Bisher " + old : "Bisher offen") + (x.nr <= size && !(hit.roll.locationId === ams.place && map.get(hit.key) === x.nr) ? " · kommt in der App in Fach " + x.nr : "") : q.ask ? "Welche Rolle ist das?" : "Wird nicht übernommen.";
       const opts = [["", q.ask ? "Bitte wählen" : "Nicht übernehmen"], ...first.map(rollOpt), ...all.filter((c) => fit.includes(c.id)).map(cardOpt), [NEW, "Neues Filament anlegen"], ...rolls.filter((r) => !first.includes(r)).map(rollOpt), ...all.filter((c) => !fit.includes(c.id)).map(cardOpt)];
       return h("div", { class: "card", "data-fach": x.nr }, h("div", { class: "row-pick" }, spool(x.farbe, known ? D.level({ rest: x.rest }) : ""), h("span", { class: "row-main" }, h("strong", {}, "Fach " + x.nr + " · " + name(x)), h("small", { class: q.ask && !q.to ? "warn" : "" }, text)), h("b", {}, known ? x.rest + " %" : "?")),
         known && !q.gone && field("Rolle in der App", select(opts, q.to, (v) => { q.to = v; render(); })),
         q.to === NEW && h("div", { class: "pair" }, field("Name", input({ value: q.name, maxLength: 100, oninput: (e) => { q.name = e.target.value; } })), field("Farbe", input({ value: q.color, maxLength: 60, oninput: (e) => { q.color = e.target.value; } }))));
     });
     const ok = button(count === 1 ? "1 Restmenge übernehmen" : count + " Restmengen übernehmen", saveAms); ok.disabled = !count;
-    return [h("h2", {}, "Im AMS"), ...cards, ok, waiting ? note(waiting + (waiting === 1 ? " Fach wartet" : " Fächer warten") + " noch auf deine Auswahl und bleibt sonst weg.") : ""];
+    return [printers.length > 1 && h("div", { class: "card" }, field("Drucker", select(printers.map((p) => [p.id, p.name]), ams.place, (v) => { ams.place = v; matchAms(); render(); }))), h("h2", {}, "Im AMS"), ...cards,
+      ams.place && ams.list.some((x) => x.nr > size) && note("Bei „" + D.placeName(ams.place) + "“ sind in der App nur " + size + " Plätze eingetragen. Rollen aus höheren Fächern bekommen nur ihre Menge."),
+      gone.length > 0 && group("Nicht mehr im AMS", gone.map((g) => row({ card: g.x.card, level: D.level(g.x.roll), name: g.x.card.name, sub: [g.x.card.vendor, g.x.card.color].filter(Boolean).join(" · "), value: "Geht zurück: " + g.to }))), ok, waiting ? note(waiting + (waiting === 1 ? " Fach wartet" : " Fächer warten") + " noch auf deine Auswahl und bleibt sonst weg.") : ""];
   }
   function saveAms() {
-    const now = Date.now(), changes = new Map(), fresh = new Map(), recs = D.records(), cards = D.cards(), rolls = D.allRolls(), size = D.slotCount(ams.place), taken = new Set(D.slots(ams.place).at.keys()); let made = 0;
+    const now = Date.now(), changes = new Map(), fresh = new Map(), recs = D.records(), cards = D.cards(), rolls = D.allRolls(), { size, moves } = amsMoves(); let made = 0;
     for (const [i, x] of ams.list.entries()) {
       const q = amsPick[i], value = { rest: x.rest, restAm: now, ...(x.chip ? { chip: x.chip } : {}) }; if (!q.to) continue;
       if (q.to.startsWith("r:")) {
@@ -1359,20 +1369,22 @@
           if (!rec) { rec = { id: crypto.randomUUID(), material: name, farbe: color, materialart: mat, hersteller: D.brandIn(name)[0], farbton: x.farbe || "", ...(x.gewicht ? { gewicht: x.gewicht + " g" } : {}), ...(x.bambu ? { bambuSorte: x.name } : x.profil ? { bambuId: x.profil } : {}) }; recs.push(rec); }
           id = D.cardOf(rec); value.rec = rec;
         }
-        // Eine neue Rolle liegt in der App im selben Fach wie im AMS, wenn es dort frei ist.
-        const free = x.nr <= size && !taken.has(x.nr); if (free) taken.add(x.nr);
+        // Eine neue Rolle liegt in der App im selben Fach wie im AMS. amsMoves macht es frei.
+        const free = x.nr <= size;
         const { rest, ...base } = D.newRoll(free ? ams.place : ""); made++;
         fresh.set(id, [...(fresh.get(id) ?? []), { ...base, ...value, ...(free ? { fach: x.nr } : {}) }]);
       }
       // Ein Chip gehört nur zu einer Rolle.
       if (x.chip) for (const r of rolls) if (r.roll.chip === x.chip && "r:" + r.key !== q.to && !changes.has(r.key)) changes.set(r.key, { chip: undefined });
     }
+    const spots = D.slotMap(rolls), placed = [...moves].filter(([key, m]) => m.locationId === ams.place && !(spots.get(key) === m.fach && rolls.find((r) => r.key === key).roll.locationId === ams.place)).length;
+    for (const [key, m] of moves) changes.set(key, { ...changes.get(key), ...m });
     const list = new Map(D.rollWrites(changes));
     for (const [id, l] of fresh) list.set(D.STOCK + id, [...(list.get(D.STOCK + id) ?? D.stock(id)), ...l.map(({ rec, ...x }) => x)]);
     if ([...fresh.values()].flat().some((x) => x.rec)) list.set(D.ROLLS, recs);
     const before = [...list.keys()].map((k) => [k, D.text(k)]), n = amsPick.filter((q) => q.to).length;
     if (!write([...list])) return;
-    ams = null; amsPick = []; go(stockView); toast((n === 1 ? "1 Restmenge" : n + " Restmengen") + " übernommen" + (made ? ", " + rollCount(made) + " neu angelegt" : "") + ".", () => { if (write(before)) render(); });
+    ams = null; amsPick = []; go(stockView); toast((n === 1 ? "1 Restmenge" : n + " Restmengen") + " übernommen" + (placed ? ", " + rollCount(placed) + " ins AMS gelegt" : "") + (made ? ", " + rollCount(made) + " neu angelegt" : "") + ".", () => { if (write(before)) render(); });
   }
 
   /* ---------- Seiten ---------- */
