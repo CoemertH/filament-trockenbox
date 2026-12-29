@@ -169,7 +169,10 @@ window.Daten = (() => {
   // Restmenge in Prozent. Von Hand gibt es fünf Stufen, aus dem AMS kommt die genaue Zahl. null heißt: noch offen.
   // Frühere Angaben: „voll“ ist 100, „fast“ ist 20. „angebrochen“ sagt zu wenig aus und bleibt offen.
   const STEPS = ["100", "80", "60", "40", "20"], OLD = { voll: 100, fast: 20, angebrochen: null };
-  const percent = (r) => (typeof r.rest === "number" && r.rest >= 0 && r.rest <= 100 ? r.rest : r.rest in OLD ? OLD[r.rest] : r.packaging === "sealed" ? 100 : null);
+  // Gewogen: [Zeitpunkt, Gramm beim Wiegen, Prozent jetzt, Leergewicht]. Eine Liste, damit der Abgleich zwischen Geräten sie nur als Ganzes übernimmt.
+  // Solange es sie gibt, gilt sie. „rest“ und „restAm“ merken sich daneben nur noch, was das AMS zuletzt gemeldet hat.
+  const weighed = (r) => (Array.isArray(r.waage) && r.waage.length === 4 && r.waage.every((x) => Number.isFinite(x) && x >= 0) && r.waage[2] <= 100 ? { am: r.waage[0], g: r.waage[1], p: r.waage[2], leer: r.waage[3] } : null);
+  const percent = (r) => (weighed(r) ? r.waage[2] : typeof r.rest === "number" && r.rest >= 0 && r.rest <= 100 ? r.rest : r.rest in OLD ? OLD[r.rest] : r.packaging === "sealed" ? 100 : null);
   const level = (r) => { const p = percent(r); return p === null ? "" : String(Math.min(100, Math.max(20, Math.round(p / 20) * 20))); };
   const fill = (r) => { const p = percent(r); return p === null ? "" : String(p); }; // für das Rollenbild
   const restText = (r) => { const p = percent(r); return p === null ? "" : Math.round(p) + " %"; };
@@ -194,12 +197,14 @@ window.Daten = (() => {
     for (const [key, change] of changes) {
       const [cid, rid] = key.split("|");
       if (!byCard.has(cid)) byCard.set(cid, stock(cid));
-      const list = byCard.get(cid), i = list.findIndex((r) => r.id === rid);
+      const list = byCard.get(cid), i = list.findIndex((r) => r.id === rid), was = list[i];
       if (i < 0) continue;
       list[i] = { ...list[i], ...change };
       if (nr.has(key)) list[i].fach = nr.get(key);
       else if (moves(change)) delete list[i].fach;
       for (const k of Object.keys(change)) if (change[k] === undefined) delete list[i][k];
+      // Ohne Chip hängt der AMS-Wert am Fach. Nach einem Umzug darf eine gewogene Rolle nicht mehr daran gemessen werden.
+      if (weighed(list[i]) && !was.chip && !("restAm" in change) && (list[i].locationId !== was.locationId || list[i].fach !== was.fach)) delete list[i].restAm;
     }
     return [...byCard].map(([cid, list]) => [STOCK + cid, list]);
   }
@@ -339,10 +344,20 @@ window.Daten = (() => {
     return n >= 50 ? n : 1000;
   }
   const gramsLeft = (c, r) => (percent(r) === null ? null : Math.round((full(c) * percent(r)) / 100));
-  // Spanne in Gramm: aus dem AMS auf 5 Prozent genau, von Hand geschätzt auf 10. Das frühere „voll“ hieß mindestens 70.
+  // Was nach dem Wiegen gilt: der gewogene Wert, abzüglich dessen, was das AMS seitdem weniger meldet.
+  // same: Die Rolle lag schon beim letzten Abgleich in diesem Fach (oder hat einen Chip). Sonst beginnt der Vergleich erst jetzt.
+  function useUp(c, r, now, gewicht, same) {
+    const w = weighed(r), old = same && r.restAm > w.am && typeof r.rest === "number" ? r.rest : null, drop = old === null ? 0 : Math.max(0, old - now);
+    // Springt der AMS-Wert genau auf den gewogenen, wurde er dort eingetragen und nichts verbraucht.
+    const typed = old !== null && old - w.p > 5 && Math.abs(now - w.p) <= 1;
+    const p = typed ? w.p : Math.max(0, w.p - (drop * (gewicht > 0 ? gewicht : full(c))) / full(c));
+    return [w.am, w.g, Math.round(p * 100) / 100, w.leer];
+  }
+  // Spanne in Gramm: gewogen auf 3 Prozent, aus dem AMS auf 5 Prozent genau, von Hand geschätzt auf 10. Das frühere „voll“ hieß mindestens 70.
   function grams(c, r) {
     const p = percent(r); if (p === null) return null;
-    return [r.rest === "voll" ? 70 : p - (r.restAm ? 5 : 10), p + (r.restAm ? 5 : 10)].map((x) => (Math.min(100, Math.max(0, x)) * full(c)) / 100);
+    const d = weighed(r) ? 3 : r.restAm ? 5 : 10;
+    return [!weighed(r) && r.rest === "voll" ? 70 : p - d, p + d].map((x) => (Math.min(100, Math.max(0, x)) * full(c)) / 100);
   }
   // Grob und vorsichtig: „reicht“ nur, wenn schon der untere Wert genügt.
   function enough(c, need) {
@@ -398,7 +413,7 @@ window.Daten = (() => {
   function before() { try { const v = JSON.parse(text("vorher")); return v && (probe || v.konto === undefined || v.konto === owner) ? v : null; } catch { return null; } }
 
   return { konto, before, probe, P, plan, save, read, text, keys, plain, today, COLORS, MATERIALS, VENDORS: Object.keys(VENDORS), vendorName, brandIn, colorHex, material, records, cardOf, cards, card, label, shortCode, fromCode, sameCard, fullTitle, cardWrite, cardPatch, removeCard,
-    ROLLS, STOCK, PLACES, PRINTERS, PROJECTS, LINKS, stock, STEPS, percent, level, fill, restText, gramsLeft, newRoll, newRolls, slots, slotMap, slotCount, CODE, placeCode, slotCode, suggestCode, lastDry, rollWrites, allRolls, buy, buyWrite, places, placeName, free, freeText,
+    ROLLS, STOCK, PLACES, PRINTERS, PROJECTS, LINKS, stock, STEPS, weighed, useUp, full, percent, level, fill, restText, gramsLeft, newRoll, newRolls, slots, slotMap, slotCount, CODE, placeCode, slotCode, suggestCode, lastDry, rollWrites, allRolls, buy, buyWrite, places, placeName, free, freeText,
     capacity, emptyMark, SIZES, mm, sized, mixed, cardSizes, chosenSizes, PLATES, plateKey, meta, metaWrite, ownPrinters, printers, rawNozzles, nozzles, nozzleText, profileKey, profile, profiles, hasValues, kValue, state, links, projects, enough, all, checkBackup, restore,
     broken: () => broken.size > 0 };
 })();

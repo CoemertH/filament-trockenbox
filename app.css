@@ -132,3 +132,4 @@ a.move-start{display:inline-flex;align-items:center;text-decoration:none}.segmen
 
 .beta{font-style:normal;font-size:.72rem;font-weight:600;letter-spacing:.02em;vertical-align:.45em;padding:.2rem .55rem;border-radius:99rem;background:var(--tint-bg);color:var(--tint)}
 .measure{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.6rem}.card output{color:var(--soft);font-size:.9rem}.pair .button.plain{padding-inline:.4rem}.card .button+.button{margin-top:.1rem}
+.weigh{margin-top:.7rem}

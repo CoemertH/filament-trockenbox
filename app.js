@@ -452,14 +452,41 @@
   }
   const LEFT = D.STEPS.map((v) => [v, v + " %"]);
   // Eine Angabe von Hand ersetzt den Wert aus dem AMS, bis wieder abgeglichen wird.
-  const amount = (v) => ({ rest: v ? Number(v) : undefined, restAm: undefined });
+  const amount = (v) => ({ rest: v ? Number(v) : undefined, restAm: undefined, waage: undefined });
   // Prozent auf der Rolle. Am Mac zeigt ein Klick die Gramm.
   function amountRow(c, r) {
-    if (D.percent(r) === null || (phone && !r.restAm)) return h("div", { id: "amount-row", hidden: true });
-    let g = false; const text = () => (g ? "etwa " + D.gramsLeft(c, r) + " g" : D.restText(r));
-    const e = row({ name: r.restAm ? "Aus dem AMS" : "Auf der Rolle", sub: r.restAm ? "Stand " + new Date(r.restAm).toLocaleString("de-DE", { dateStyle: "medium", timeStyle: "short" }) : "", value: text(), onclick: phone ? undefined : () => { g = !g; e.querySelector(".row-side span").textContent = text(); } });
+    const w = D.weighed(r), used = w && w.g - D.gramsLeft(c, r);
+    if (D.percent(r) === null || (phone && !r.restAm && !w)) return h("div", { id: "amount-row", hidden: true });
+    let g = !!w; const text = () => (g ? (w && used <= 0 ? "" : "etwa ") + D.gramsLeft(c, r) + " g" : D.restText(r));
+    const e = row({ name: w ? "Gewogen" : r.restAm ? "Aus dem AMS" : "Auf der Rolle", sub: w ? "Am " + new Date(w.am).toLocaleDateString("de-DE", { dateStyle: "medium" }) + (used > 0 ? ", seitdem " + used + " g verbraucht" : "") : r.restAm ? "Stand " + new Date(r.restAm).toLocaleString("de-DE", { dateStyle: "medium", timeStyle: "short" }) : "", value: text(), onclick: phone ? undefined : () => { g = !g; e.querySelector(".row-side span").textContent = text(); } });
     if (!phone) e.title = "Klicken für Gramm oder Prozent";
     return h("div", { class: "list space", id: "amount-row" }, e);
+  }
+  /* Wiegen: Waage ablesen, Leergewicht abziehen, speichern. */
+  const TARE = [["180", "SUNLU V2 · 180 g"], ["220", "SUNLU V2 mit Bambu-Refill · 220 g"], ["245", "Bambu-Rolle · 245 g"], ["", "Andere Rolle"]];
+  // Leergewicht: wie zuletzt bei dieser Rolle, sonst nach Marke, sonst wie zuletzt bei einer Rolle derselben Marke.
+  function tareOf(c, r) {
+    const own = D.weighed(r)?.leer; if (own) return own;
+    if (c.factory) return 245; if (c.vendor === "SUNLU") return 180;
+    return (c.vendor && D.cards().filter((x) => x.vendor === c.vendor).flatMap((x) => x.all.map(D.weighed)).filter(Boolean).sort((a, b) => b.am - a.am)[0]?.leer) || 0;
+  }
+  function weigh(c, r) {
+    const full = D.full(c), first = tareOf(c, r), num = (e) => (e.value.trim() === "" ? NaN : e.valueAsNumber), gram = (props) => h("input", { type: "number", min: 0, step: "any", inputmode: "decimal", ...props });
+    const scale = gram({ placeholder: "z. B. 580" }), tare = gram({ value: first || "" }), out = h("p", { role: "status", id: "weigh-out" });
+    const known = TARE.some(([v]) => v && Number(v) === first), pick = select(TARE, known ? String(first) : "", () => { own.hidden = !!pick.value; if (pick.value) tare.value = pick.value; else { tare.value = ""; tare.focus(); } check(); });
+    const own = field("Leergewicht in Gramm", tare, c.vendor ? "Merkt sich die App für " + c.vendor : "Gewicht der Rolle ohne Filament"); own.hidden = !!pick.value;
+    const left = () => { const n = num(scale) - num(tare); return num(tare) > 0 && n >= 0 && n <= full * 1.05 ? Math.min(full, Math.round(n)) : null; };
+    const check = () => {
+      const n = num(scale) - num(tare), g = left(); ok.disabled = g === null; out.className = !isNaN(n) && num(tare) > 0 && g === null ? "warn" : "";
+      out.replaceChildren(isNaN(n) || !(num(tare) > 0) ? "" : g !== null ? h("strong", {}, g + " g Filament übrig") : n < 0 ? "Das ist weniger als die leere Rolle. Stimmt die Auswahl?" : "Das wären " + Math.round(n) + " g Filament, auf die Rolle passen " + full + " g. Stimmt die Auswahl?");
+    };
+    scale.addEventListener("input", check); tare.addEventListener("input", check);
+    const ok = sheet("Wiegen", [note(D.label(c)), h("div", { class: "card" }, field("Was zeigt die Waage an? (g)", scale), out, field("Leere Rolle", pick), own)], () => {
+      const g = left(); if (g === null) return false;
+      if (!write(D.rollWrites(new Map([[c.id + "|" + r.id, { waage: [Date.now(), g, Math.round((g / full) * 10000) / 100, num(tare)] }]])))) return false;
+      toast(g + " g gespeichert."); render();
+    });
+    check(); scale.focus();
   }
   // Holt die zuletzt geleerte Rolle zurück. Gibt es keine, entsteht eine neue.
   async function restore(c, to, nr, rest) {
@@ -471,7 +498,7 @@
     if (lost) todo.set(lost.key, { heimfach: undefined });
     const moved = commit([...D.rollWrites(todo), ...(fresh ? [[D.STOCK + c.id, [...D.stock(c.id), fresh]]] : []), D.buyWrite(c.id, false)], new Map([[key, r?.altfach ? { code: D.slotCode(r.locationId, r.altfach), spot: r.locationId + "|" + r.altfach } : { code: "", spot: "" }]]));
     if (!moved) return false;
-    const undo = r && !lost && (() => { if (write([...D.rollWrites(new Map([[key, Object.fromEntries(["archived", "altfach", "leerSeit", "rest", "restAm", "locationId", "fach", "altesEtikett"].map((k) => [k, r[k]]))]])), D.buyWrite(c.id, bought)])) render(); });
+    const undo = r && !lost && (() => { if (write([...D.rollWrites(new Map([[key, Object.fromEntries(["archived", "altfach", "leerSeit", "rest", "restAm", "waage", "locationId", "fach", "altesEtikett"].map((k) => [k, r[k]]))]])), D.buyWrite(c.id, bought)])) render(); });
     const text = c.name + " " + c.color + " ist zurück: " + spot({ locationId: to }, key) + ".", say = () => toast(text, undo || undefined);
     say(); render(); offerLabels(moved, say).then((open) => open || remind([to]));
     return true;
@@ -835,7 +862,7 @@
     const key = c.id + "|" + r.id, change = (x) => write(D.rollWrites(new Map([[key, x]]))), rec = window.Hersteller.drying(c.specs.trocknung), last = D.lastDry(r);
     const project = r.projekt && D.projects().find((p) => p.id === r.projekt);
     const due = labelsDue().find((x) => x.key === key), nr = D.slotMap().get(key), at = home(r), code = at && slotName(at.id, at.nr), away = at && !(at.id === r.locationId && at.nr === nr), tip = [rec.temperature && rec.temperature + " °C", rec.hours && rec.hours + " Std."].filter(Boolean).join(" · ");
-    return [h("section", {}, h("h2", {}, "Restmenge"), segment([...LEFT, ["leer", "Leer"]], D.level(r), (v) => { if (v === "leer") return emptyRoll(c, r); if (change(amount(v))) { Object.assign(r, amount(v)); document.getElementById("amount-row").replaceWith(amountRow(c, r)); document.querySelector("#view .spool")?.replaceWith(spool(c.hex, v)); toast("Restmenge gespeichert."); remind([r.locationId]); document.getElementById("open-amount")?.remove(); } }, "Restmenge"), !D.level(r) && h("p", { class: "note amount", id: "open-amount" }, "Die Menge ist noch offen. Bitte auswählen."), amountRow(c, r)),
+    return [h("section", {}, h("h2", {}, "Restmenge"), segment([...LEFT, ["leer", "Leer"]], D.level(r), (v) => { if (v === "leer") return emptyRoll(c, r); if (change(amount(v))) { Object.assign(r, amount(v)); document.getElementById("amount-row").replaceWith(amountRow(c, r)); document.querySelector("#view .spool")?.replaceWith(spool(c.hex, v)); toast("Restmenge gespeichert."); remind([r.locationId]); document.getElementById("open-amount")?.remove(); } }, "Restmenge"), !D.level(r) && h("p", { class: "note amount", id: "open-amount" }, "Die Menge ist noch offen. Bitte auswählen."), amountRow(c, r), button("Wiegen", () => weigh(c, r), "soft weigh")),
       group("Lagerort", row({ name: (isPrinter(r.locationId) ? "Im Drucker: " : "") + D.placeName(r.locationId), value: nr ? slotName(r.locationId, nr) : "" }),
         away && row({ name: "Fester Platz", sub: "Bleibt für diese Rolle reserviert", value: code }),
         away && !r.projekt && row({ name: "Zurück auf " + code + " legen", link: true, onclick: () => drop(key, at.id, at.nr, true) }),
@@ -1400,7 +1427,8 @@
   const amsKnown = (x) => Number.isInteger(x.rest) && x.rest >= 0 && x.rest <= 100;
   const amsTitle = (x, q) => (x.bambu ? q.name.trim() : D.fullTitle(D.vendorName(q.brand), q.name.trim()));
   // Ohne Chip lässt sich eine Rolle nicht sicher erkennen. Ist sie viel voller als zuletzt, ist es wohl eine andere.
-  const amsFuller = (x, r) => amsKnown(x) && D.percent(r) !== null && x.rest > D.percent(r) + (r.restAm ? 5 : 25);
+  // Eine gewogene Rolle wird mit dem letzten AMS-Wert verglichen, nicht mit dem gewogenen.
+  const amsFuller = (x, r) => D.weighed(r) ? amsKnown(x) && !!r.restAm && x.rest > Math.max(r.rest, D.percent(r)) + 5 : amsKnown(x) && D.percent(r) !== null && x.rest > D.percent(r) + (r.restAm ? 5 : 25);
   // Vorschlag je Fach. Zuerst der Chip, dann der Platz am Drucker, dann die einzige Rolle dieser Karte. Mehrdeutiges wird gefragt.
   function matchAms() {
     const all = D.cards(), rolls = D.allRolls(), used = new Set(), fits = ams.list.map((x) => B.amsCards(x, all)), at = (p, n) => D.slots(p.id, rolls).at.get(n);
@@ -1601,6 +1629,7 @@
     const now = Date.now(), changes = new Map(), fresh = new Map(), recs = D.records(), rolls = D.allRolls(), { size, moves, back } = amsMoves(), news = [], tints = new Map(); let known = 0, painted = 0;
     for (const [i, x] of ams.list.entries()) {
       const q = amsPick[i], value = { ...(amsKnown(x) ? { rest: x.rest, restAm: now } : {}), ...(x.chip ? { chip: x.chip } : {}) }; if (!amsStep(q)) continue;
+      if (q.to.startsWith("r:") && amsKnown(x)) { const m = rolls.find((r) => "r:" + r.key === q.to); if (m && D.weighed(m.roll)) value.waage = D.useUp(m.card, m.roll, x.rest, x.gewicht, x.chip ? m.roll.chip === x.chip : m.roll.locationId === ams.place && D.slotMap(rolls).get(m.key) === x.nr); }
       if (q.to.startsWith("r:")) { changes.set(q.to.slice(2), x.chip ? value : { ...value, chip: undefined }); known += amsKnown(x); }
       else {
         let id = q.to.slice(2);
