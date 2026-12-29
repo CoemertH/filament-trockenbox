@@ -28,11 +28,11 @@ button.row,a.row{cursor:pointer}a.row:active,button.row:active{background:var(--
 .hero h1{font-size:1.35rem}.pre{white-space:pre-wrap;display:block}
 .good{color:var(--tint)}.row-side .good{color:var(--soft)}.row-side em:is(.good,.warn,.deep):before{content:"";display:inline-block;width:.42rem;height:.42rem;border-radius:50%;background:var(--warn);margin-right:.35rem;vertical-align:.08em}.row-side em.good:is(.good):before{background:var(--tint)}.row-side em.deep:is(.deep):before{background:var(--deep)}.warn{color:var(--warn)}.deep{color:var(--deep)}
 /* Spule: Nabe, Wicklung in der Filamentfarbe, Rand. Je voller die Rolle, desto dicker die Wicklung. */
-.spool{--p:100;width:2.3rem;height:2.3rem;border-radius:50%;flex:none;background:radial-gradient(circle closest-side,var(--cell) 0 34%,var(--ring) 36% 39%,transparent 41% 87%,var(--ring) 88% 90%,var(--flange) 91%),linear-gradient(135deg,rgba(255,255,255,.2),transparent 65%),conic-gradient(var(--c,var(--flange)) calc(var(--p)*1%),var(--e,var(--c,var(--flange))) 0);box-shadow:inset 0 0 0 1px var(--ring)}
+.spool{--p:100;width:2.25rem;height:2.25rem;border-radius:50%;flex:none;background:radial-gradient(circle closest-side,var(--cell) 0 34%,var(--ring) 36% 39%,transparent 41% 87%,var(--ring) 88% 90%,var(--flange) 91%),linear-gradient(135deg,rgba(255,255,255,.2),transparent 65%),conic-gradient(var(--c,var(--flange)) calc(var(--p)*1%),var(--e,var(--c,var(--flange))) 0);box-shadow:inset 0 0 0 1px var(--ring)}
 .spool-leer{background:radial-gradient(circle closest-side,var(--cell) 0 34%,var(--ring) 36% 39%,transparent 41% 87%,var(--ring) 88% 90%,var(--flange) 91%),repeating-conic-gradient(var(--c,var(--flange)) 0 25%,var(--flange) 0 50%) 50%/.6rem .6rem}.spool-open{background:none;box-shadow:none;border:1.5px dashed var(--ring)}
 .shelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(4.7rem,1fr));overflow:hidden;border-top:1px solid var(--sep);border-bottom:1px solid var(--sep)}
 .slot{position:relative;display:grid;justify-items:center;align-content:start;gap:.1rem;min-width:0;padding:1.2rem .3rem .6rem;box-shadow:1px 0 var(--sep),0 1px var(--sep);color:inherit;text-decoration:none;text-align:center;line-height:1.2}
-.slot b{position:absolute;top:.3rem;left:.45rem;font-size:.8rem;font-weight:600;color:var(--soft);font-variant-numeric:tabular-nums}.slot .spool{width:2.7rem;height:2.7rem;margin-bottom:.25rem}
+.slot b{position:absolute;top:.3rem;left:.45rem;font-size:.8rem;font-weight:600;color:var(--soft);font-variant-numeric:tabular-nums}.slot .spool{width:2.75rem;height:2.75rem}.slot .reel .cal-dot{width:.875rem;height:.875rem}.slot .reel,.slot>.spool{margin-bottom:.25rem}
 .slot strong{font-size:.8rem;font-weight:600;max-width:100%;overflow-wrap:anywhere;hyphens:auto}.slot small{font-size:.72rem;color:var(--soft);max-width:100%;overflow-wrap:anywhere;hyphens:auto}a.slot:active{background:var(--fill)}
 .shelf:last-child{border-bottom:0}
 .place-head strong{font-weight:600!important}.place-free{color:var(--tint);font-weight:600}.place-over .place-head{background:var(--deep-bg);color:#fff}.place-over .place-head :is(small,.row-side){color:#ffe3e1}.place-over .place-head:after{border-color:#fff;opacity:.8}
@@ -97,7 +97,7 @@ main{margin-left:16rem;max-width:58rem;padding:1.8rem 2.2rem 3rem}
 .moving{opacity:.3}.over.slot{background:var(--tint-bg);box-shadow:inset 0 0 0 2px var(--tint)}.over.place{outline:2px solid var(--tint);outline-offset:2px}
 .ghost{position:fixed;z-index:8;left:0;top:0;pointer-events:none}.ghost .spool{position:absolute;width:4rem;height:4rem;left:-2rem;top:-2rem;background-color:var(--cell);box-shadow:0 8px 22px #0006,inset 0 0 0 1px var(--ring)}
 .counter{padding:.2rem .25rem .2rem 0;gap:.3rem;min-width:0}.counter input{flex:1;min-width:0;width:2rem;padding:.4rem 0 .4rem .75rem;min-height:0;background:none;border:0;-moz-appearance:textfield;appearance:textfield}.counter input::-webkit-inner-spin-button,.counter input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}.counter button{touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;flex:none}.counter:focus-within{outline:2px solid var(--tint);outline-offset:1px}.counter input:focus{outline:none;box-shadow:none}.sign{text-transform:uppercase}.sign::placeholder{text-transform:none}
-.slot-away .spool{opacity:.35}.fields{display:grid;gap:.7rem}.fields .note{margin:0;padding:0}
+.slot-away .reel{opacity:.35}.fields{display:grid;gap:.7rem}.fields .note{margin:0;padding:0}
 .place-head small{color:var(--tint);font-weight:600}.move-start{flex:none;min-height:2.75rem;margin:-.3rem 0;padding:0 .95rem;border:0;border-radius:999px;background:var(--tint-bg);color:var(--tint);font:inherit;font-size:.92rem;font-weight:600;cursor:pointer}.place-head{flex-wrap:wrap}
 .move-bar{position:sticky;bottom:0;z-index:2;display:grid;gap:.6rem;padding:.75rem 1rem 1rem;background:var(--cell);border-top:1px solid var(--sep)}.move-bar[hidden]{display:none}
 @media(max-width:59.99rem){.move-bar{bottom:calc(env(safe-area-inset-bottom) + 5.2rem)}}
@@ -114,9 +114,8 @@ h1{font-size:min(1.9rem,11vw)}.segment button{font-size:min(.9rem,4.6vw)}
 .find:has(:nth-child(3))>:first-child{grid-column:1/-1}.find>*{min-width:0}
 @media(min-width:60rem){.find:has(:nth-child(3)){grid-template-columns:2fr 1fr 1fr}.find:has(:nth-child(3))>:first-child{grid-column:auto}}
 .cal-dot{display:inline-block;width:.72rem;height:.72rem;border-radius:50%;flex:none;background:#e2b23c;box-shadow:inset 0 0 0 1px rgba(0,0,0,.14)}.cal-dot.on{background:#3f9c63}
-/* Ampel direkt rechts neben dem Rollensymbol. Im Regal bleibt die Rolle mittig, der Punkt steht daneben. */
-.reel{display:inline-flex;align-items:center;gap:.3rem;flex:none;position:relative}.row:has(.reel){gap:.6rem}
-.slot .reel .cal-dot{position:absolute;left:calc(100% + .12rem);top:calc(50% - .425rem);width:.6rem;height:.6rem}
+/* Die Kalibrierampel füllt die Mitte der Rolle. Der helle Ring trennt sie von grünem oder orangem Filament. */
+.reel{display:inline-grid;place-items:center;flex:none;position:relative}.reel .cal-dot{position:absolute;inset:0;margin:auto;width:.75rem;height:.75rem;box-shadow:0 0 0 .09rem #fff,0 0 0 .13rem var(--ring)}
 /* Offene Restmenge, Belegung und Mehrfachauswahl */
 .amount{color:var(--warn);font-weight:600}.row small .amount{display:block}.slot .amount{font-size:.7rem}
 .capacity{display:inline-block;padding:.3rem .8rem;border-radius:99rem;background:var(--cell);font-size:.95rem}.capacity.fits{color:var(--tint);background:var(--tint-bg)}.capacity.over{color:#fff;background:var(--deep-bg)}

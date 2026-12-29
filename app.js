@@ -273,7 +273,7 @@
     const block = (id, name, printer) => {
       const here = rolls.filter((x) => (x.roll.locationId || "") === id), left = id ? D.free(id, rolls) : null, grid = D.slotCount(id) ? D.slots(id, rolls) : null, away = id ? rolls.filter((x) => x.roll.heim === id && x.roll.heimfach && x.roll.locationId !== id).length : 0;
       if (!id && !here.length) return;
-      const tile = (n, x) => h("a", { class: "slot", "data-key": x.key, "data-nr": n, draggable: "false", href: "#" + rollHref(x.card, x.roll), "aria-label": "Platz " + n + ": " + D.label(x.card) + ", " + calText(x.card) + (D.level(x.roll) ? "" : ", " + OPEN) }, h("b", {}, D.slotCode(id, n) || n), reel(x.card, D.fill(x.roll)), h("strong", {}, x.card.color), h("small", {}, brandOf(x.card)), h("small", {}, x.card.name), D.level(x.roll) && h("small", {}, D.restText(x.roll)), !D.level(x.roll) && openTag(), printer && bare.has(x.key) && h("span", { class: "amount" }, "Kein Lagerplatz"));
+      const tile = (n, x) => h("a", { class: "slot", "data-key": x.key, "data-nr": n, draggable: "false", href: "#" + rollHref(x.card, x.roll), "aria-label": "Platz " + n + ": " + D.label(x.card) + ", " + calText(x.card) + ", " + (D.level(x.roll) ? D.restText(x.roll) : OPEN) }, h("b", {}, D.slotCode(id, n) || n), reel(x.card, D.fill(x.roll)), h("strong", {}, x.card.color), h("small", {}, brandOf(x.card)), h("small", {}, x.card.name), !D.level(x.roll) && openTag(), printer && bare.has(x.key) && h("span", { class: "amount" }, "Kein Lagerplatz"));
       const empty = (n, back) => h("div", { class: "slot slot-empty" + (back ? " slot-away" : ""), "data-nr": n }, h("b", {}, D.slotCode(id, n) || n), back ? reel(back.card, D.fill(back.roll)) : spool(""), h("small", {}, back ? back.card.color + (back.roll.projekt ? " im Projekt" : " im Drucker") : "frei"));
       const info = [printer && "Drucker", left < 0 ? "Überfüllt, " + D.freeText(left) : D.freeText(left), away > 0 && away + " reserviert"].filter(Boolean).join(" · ");
       const box = h("div", { class: "list place" + (left < 0 ? " place-over" : ""), "data-place": id }), bar = h("div", { class: "move-bar", hidden: true });
@@ -285,7 +285,7 @@
           if (!await ask("Plätze nummerieren?", (n === 1 ? "Eine Rolle bekommt" : n + " Rollen bekommen") + " die nächsten freien Nummern. Lege sie danach im Lagerort auf diesen Platz. Die Nummer kannst du bei jeder Rolle ändern.", [["ja", "Nummern vergeben", ""], ["", "Abbrechen"]])) return;
           if (write(D.rollWrites(new Map(grid.rest.map((x) => [x.key, { locationId: id }]))))) { toast("Nummern vergeben."); render(); }
         } }),
-        ...(grid ? grid.rest : here).map((x) => { const e = row({ card: x.card, level: D.fill(x.roll), name: x.card.name, sub: [[brandOf(x.card), x.card.color, x.card.rolls.length > 1 && grid && D.restText(x.roll)].filter(Boolean).join(" · "), !D.level(x.roll) && openTag()], value: grid ? "Ohne Nummer" : D.restText(x.roll), href: rollHref(x.card, x.roll) }); e.dataset.key = x.key; e.draggable = false; return e; }), bar].filter(Boolean));
+        ...(grid ? grid.rest : here).map((x) => { const e = row({ card: x.card, level: D.fill(x.roll), name: x.card.name, sub: [[brandOf(x.card), x.card.color].filter(Boolean).join(" · "), !D.level(x.roll) && openTag()], value: grid ? "Ohne Nummer" : "", href: rollHref(x.card, x.roll) }); e.dataset.key = x.key; e.draggable = false; return e; }), bar].filter(Boolean));
       blocks.push(box);
     };
     known.forEach((p) => block(p.id, p.name, !!p.drucker));
