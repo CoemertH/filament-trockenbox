@@ -106,6 +106,16 @@
     const rolls = (r) => Object.keys(r).filter((k) => k.startsWith(STOCK)).flatMap((k) => listOf(r, k).filter((x) => !x.archived).map((roll) => ({ k, id: roll.id, key: k + "|" + roll.id, roll })));
     const all = rolls(records);
     bring(PLACES, (p) => p.id, new Set(all.flatMap((x) => [x.roll.locationId, x.roll.heim]).filter((x) => typeof x === "string" && x)));
+    // Beide Geräte haben dieselbe neue Rolle aus dem AMS aufgenommen. Die aus dem Cloudstand bleibt, die andere war nur doppelt.
+    const [here, there, past] = sources.map((r) => new Map(rolls(r).map((x) => [x.key, x]))), cloudChips = new Map([...there.values()].filter((x) => x.roll.chip).map((x) => [x.roll.chip, x]));
+    for (const x of all.filter((x) => x.roll.chip && here.has(x.key) && !there.has(x.key) && !past.has(x.key))) {
+      const twin = cloudChips.get(x.roll.chip); if (!twin || !listOf(records, twin.k).some((r) => r.id === twin.id && !r.archived)) continue;
+      const left = listOf(records, x.k).filter((r) => r.id !== x.id), id = x.k.slice(STOCK.length), own = (r) => listOf(r, ROLLS).some((c) => cardOf(c) === id);
+      // Das eigens dafür angelegte Filament geht mit, wenn sonst nichts darauf verweist.
+      const only = !left.length && !own(sources[1]) && !own(sources[2]) && !Object.entries(records).some(([k, v]) => k !== x.k && k !== ROLLS && (k.includes(id) || v.includes(id)));
+      if (only) { delete records[x.k]; records[ROLLS] = JSON.stringify(listOf(records, ROLLS).filter((c) => cardOf(c) !== id)); } else records[x.k] = JSON.stringify(left);
+      all.splice(all.findIndex((y) => y.key === x.key), 1);
+    }
     // Zwei Rollen auf demselben Platz: Die Rolle, die im Cloudstand schon dort war, behält ihn. Die andere bleibt ohne Nummer.
     // Eine Rolle im Drucker oder Projekt hält zwei Plätze: den dort und den reservierten.
     const claims = (x) => [[x.roll.locationId, x.roll.fach, ["fach"]], [x.roll.heim, x.roll.heimfach, ["heim", "heimfach"]]].filter(([p, n]) => p && n).map(([p, n, fields]) => ({ ...x, s: p + "|" + n, fields }));
