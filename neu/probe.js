@@ -20,6 +20,8 @@ window.Probe = (() => {
   }
   // Die Testseite spricht mit einem eigenen Hilfsprogramm, damit das echte unberührt bleibt.
   const hafen = location.hostname === "127.0.0.1" ? Number(localStorage.getItem("probe-hafen")) || 47653 : 47654;
+  let guests = [{ mail: "freund@example.com", name: "Beispiel" }];
+  window.FilamentFreunde = { admin: true, errorText: (e) => e.message, list: async () => guests, add: async (mail, name) => { const code = guests.find((g) => g.mail === mail)?.code || "ABCD-EFGH-2345"; guests = [...guests.filter((g) => g.mail !== mail), { mail, name, code }]; return code; }, remove: async (mail) => { guests = guests.filter((g) => g.mail !== mail); } };
   const begun = "probe-begonnen";
   if (!localStorage.getItem(begun)) { localStorage.setItem(begun, "1"); if (!window.Daten.keys().length) window.Daten.restore(sample()); }
   const real = () => Object.fromEntries(Object.keys(localStorage).filter((k) => k.startsWith("filament-")).map((k) => [k, localStorage.getItem(k)]));

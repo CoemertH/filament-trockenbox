@@ -74,6 +74,10 @@ window.Bambu = (() => {
     const name = old.platte || D.PLATES[plate], bed = beds[D.plateKey(name)];
     out.duese = at("nozzle_temperature");
     if (bed && bed !== "0") { out.platte = name; out.bett = bed; }
+    // Die erste Schicht nur merken, wenn sie abweicht oder schon einmal gemerkt wurde.
+    const first = at("nozzle_temperature_initial_layer"), firstBed = at(FIELDS[Object.keys(D.PLATES).find((k) => D.PLATES[k] === name)] + "_initial_layer");
+    if (first && (first !== out.duese || old.duese1)) out.duese1 = first;
+    if (out.bett && firstBed && (firstBed !== out.bett || old.bett1)) out.bett1 = firstBed;
     out.fluss = at("filament_max_volumetric_speed");
     out.flussverhaeltnis = at("filament_flow_ratio");
     out.kWert = noteK(j); // Leons Regel: Der K-Wert zählt nur aus der Notiz.
@@ -114,5 +118,5 @@ window.Bambu = (() => {
     return { name: name.join(" ").replace(/^Bambu (?!Lab)/i, "Bambu Lab "), color: color.join(" "), farbton: /^#[0-9a-f]{6}$/i.test(shade) ? shade : "", rolls: 1, place: "" };
   }
   const printerKey = (s) => words(s).filter((w) => !["bambu", "lab", "bbl"].includes(w)).join("");
-  return { parse, system, factory, amsCards, amsSure, generic, shades, shadeOf, values, match, suggest, typeOf, printerKey };
+  return { parse, system, factory, amsCards, amsSure, generic, shades, shadeOf, kindOf, values, match, suggest, typeOf, printerKey };
 })();

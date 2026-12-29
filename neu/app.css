@@ -83,8 +83,8 @@ main{margin-left:16rem;max-width:58rem;padding:1.8rem 2.2rem 3rem}
 
 /* Geräteabgleich */
 #sync-dialog .sheet-heading{display:flex;justify-content:space-between;align-items:center;margin-bottom:.7rem}#sync-dialog .sheet-heading h2{margin:0}
-#sync-dialog button{min-height:2.75rem;padding:.5rem 1.1rem;border:0;border-radius:99rem;background:var(--tint-bg);color:var(--tint);font:inherit;font-weight:600}#sync-dialog [type=submit]{background:var(--tint);color:var(--on-tint)}#sync-dialog .action-danger{color:var(--red)}#sync-dialog [type=submit].action-danger{background:var(--red);color:#fff}
-#sync-body,#sync-body form{display:grid;gap:.7rem}#sync-body label{display:grid;gap:.3rem;font-size:.84rem;color:var(--soft)}#sync-body input{font-size:1rem;color:var(--ink);background:var(--cell)}
+:is(#sync-dialog,#gate) button{min-height:2.75rem;padding:.5rem 1.1rem;border:0;border-radius:99rem;background:var(--tint-bg);color:var(--tint);font:inherit;font-weight:600}:is(#sync-dialog,#gate) :is([type=submit],.action-main){background:var(--tint);color:var(--on-tint)}:is(#sync-dialog,#gate) .action-danger{color:var(--red)}:is(#sync-dialog,#gate) [type=submit].action-danger{background:var(--red);color:#fff}
+:is(#sync-body,#gate-body),:is(#sync-body,#gate-body) form{display:grid;gap:.7rem}:is(#sync-body,#gate-body) label{display:grid;gap:.3rem;font-size:.84rem;color:var(--soft)}:is(#sync-body,#gate-body) input{font-size:1rem;color:var(--ink);background:var(--cell)}
 #sync-banner{position:fixed;z-index:4;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 5.8rem);display:flex;align-items:center;gap:.8rem;background:#2b2e2c;color:#fff;border-radius:1.2rem;padding:.4rem .6rem .4rem 1rem;box-shadow:0 4px 20px #0005;white-space:nowrap}
 #sync-banner button{border:0;border-radius:99rem;background:#a9cbbb;color:#14241d;font:inherit;font-weight:600;min-height:2.75rem;padding:0 1rem}.sync-hint{background:var(--cell);border-radius:1rem;padding:.7rem 1rem;margin-bottom:.6rem}
 @media(min-width:60rem){#sync-banner{bottom:1.5rem;left:calc(50% + 8rem)}}
@@ -127,3 +127,8 @@ a.move-start{display:inline-flex;align-items:center;text-decoration:none}.segmen
 .menu button:hover,.menu button:focus{background:var(--tint-bg);color:var(--tint);outline:none}.menu button.deep{color:var(--deep);margin-top:.3rem;position:relative}.menu button.deep:before{content:"";position:absolute;left:.7rem;right:.7rem;top:-.17rem;border-top:1px solid var(--sep)}
 /* AMS einrichten */
 .todo,.help ol{margin:0;padding:0 .4rem 0 1.7rem;display:grid;gap:.45rem;line-height:1.4}.todo li::marker,.help li::marker{color:var(--tint);font-weight:600}.help summary{color:var(--tint);font-weight:600;min-height:2.75rem;display:flex;align-items:center;cursor:pointer;list-style:none}.help summary::-webkit-details-marker{display:none}.help .note{margin:.6rem 0 0;padding:0}a.button{text-align:center;text-decoration:none}
+/* Anmeldung vor der App */
+#gate{display:none}html[data-gate] body>*:not(#gate){display:none!important}html[data-gate] #gate{display:grid;place-items:center;position:fixed;inset:0;overflow:auto;padding:calc(env(safe-area-inset-top) + 1.2rem) 1.1rem calc(env(safe-area-inset-bottom) + 1.2rem);background:var(--bg)}#gate>div{width:100%;max-width:24rem;display:grid;gap:.8rem}#gate h1{margin:0}#gate p{margin:0}#gate-message:empty{display:none}#gate-message{color:var(--deep);font-weight:600}
+
+.beta{font-style:normal;font-size:.72rem;font-weight:600;letter-spacing:.02em;vertical-align:.45em;padding:.2rem .55rem;border-radius:99rem;background:var(--tint-bg);color:var(--tint)}
+.measure{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.6rem}.card output{color:var(--soft);font-size:.9rem}.pair .button.plain{padding-inline:.4rem}.card .button+.button{margin-top:.1rem}

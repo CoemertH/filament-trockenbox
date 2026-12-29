@@ -8,6 +8,9 @@ window.Daten = (() => {
   const ROLLS = "filament-trockenbox-rolls", PLACES = "filament-lagerorte", PRINTERS = "filament-drucker", META = "filament-drucker-meta",
     VARIANTS = "filament-duesenvarianten", PROJECTS = "filament-projektliste", BUY = "filament-nachkaufen", LINKS = "filament-bambu", STOCK = "filament-bestand:";
   const broken = new Set();
+  // Dieses Fenster gehört zu einem Konto. Hat inzwischen ein anderes übernommen, wird nichts mehr gespeichert, auch keine verspätete Antwort.
+  const OWNER = "fb-sync-konto"; let owner = localStorage.getItem(OWNER);
+  const konto = (id) => { owner = id; };
 
   // over: ein nur gedachter Stand im Arbeitsspeicher, zum Vorausrechnen und Prüfen, ohne zu speichern.
   let over = null;
@@ -34,6 +37,7 @@ window.Daten = (() => {
   }
   // Alles oder nichts: Scheitert ein Eintrag, werden die vorigen zurückgenommen.
   function save(writes) {
+    if (!probe && localStorage.getItem(OWNER) !== owner) { location.reload(); return false; }
     if (writes.some(([k]) => broken.has(k))) return false;
     const done = [], s = store();
     try {
@@ -148,7 +152,7 @@ window.Daten = (() => {
   }
   const cardWrite = (c, change) => [ROLLS, cardPatch(records(), c, change)];
   function removeCard(id) {
-    const w = [[STOCK + id, null], ["filament-spulengewicht:" + id, null], ["filament-x2d:" + id, null], ["filament-x2d:" + id + ":secondary", null]];
+    const w = [[STOCK + id, null], ["filament-spulengewicht:" + id, null], ["filament-x2d:" + id, null], ["filament-x2d:" + id + ":secondary", null], ["filament-kalibrierung:" + id, null]];
     for (const k of keys()) if (k.startsWith("filament-druckprofil:") && k.endsWith(":" + id)) w.push([k, null]);
     const interval = read("filament-trocknungsintervalle", {}, isMap);
     if (id in interval) { delete interval[id]; w.push(["filament-trocknungsintervalle", interval]); }
@@ -351,6 +355,7 @@ window.Daten = (() => {
 
   /* ---------- Sicherung ---------- */
   const all = () => Object.fromEntries(keys().filter((k) => k !== "filament-letzte-sicherung" && k !== "filament-projektentwurf").map((k) => [k, text(k)]));
+  const LIMIT = 750000; // dieselbe Grenze wie beim Abgleich
   function checkBackup(b) {
     if (b?.version !== 1 || !isMap(b.records)) throw Error("Das ist keine Sicherung der Filamentbibliothek.");
     const out = {};
@@ -365,27 +370,34 @@ window.Daten = (() => {
     // Probe im Arbeitsspeicher: Lässt sich der ganze Bestand daraus aufbauen? Erst dann darf er den jetzigen ersetzen.
     const bad = () => Error("Die Sicherung enthält ungültige Angaben. Es wurde nichts geändert.");
     const twice = (l) => new Set(l.map((x) => x.id)).size !== l.length;
-    let fine = false;
+    let fine = false, lost = 0;
     try {
       fine = within(out, () => {
         const all = cards(); projects(); links(); read(BUY, {}, isMap); metaAll(); slotMap();
         if ([records(), places(), ownPrinters(), projects(), ...all.map((c) => c.all)].some(twice)) return false;
         for (const c of all) { label(c); state(c); for (const r of c.all) { level(r); lastDry(r); if (r.locationId != null && typeof r.locationId !== "string") return false; } }
         for (const p of printers(true)) nozzles(p, true).forEach((n) => nozzleText(p, n));
+        const known = new Set(all.map((c) => c.id));
+        lost = keys().filter((k) => k.startsWith(STOCK) && !known.has(k.slice(STOCK.length))).reduce((n, k) => n + read(k, [], isList).filter((r) => !r.archived).length, 0);
         return broken.size === 0;
       });
     } catch { /* unten */ }
     if (!fine) throw bad();
+    if (lost) throw Error((lost === 1 ? "Zu 1 Rolle" : "Zu " + lost + " Rollen") + " in dieser Sicherung fehlt das Filament. Sie wären danach unsichtbar. Es wurde nichts geändert.");
+    if (new Blob([JSON.stringify(out)]).size > LIMIT) throw Error("Die Sicherung ist zu groß für den Abgleich zwischen deinen Geräten. Es wurde nichts geändert.");
     return out;
   }
   function restore(records) {
     const now = all();
-    localStorage.setItem(P + "vorher", JSON.stringify({ version: 1, createdAt: new Date().toISOString(), records: now }));
     broken.clear();
-    return save([...Object.keys(now).filter((k) => !(k in records)).map((k) => [k, null]), ...Object.entries(records)]);
+    // Zusammen mit dem Bestand: Scheitert etwas, bleibt auch der bisherige Rückholstand.
+    return save([["vorher", JSON.stringify({ version: 1, createdAt: new Date().toISOString(), konto: owner, records: now })], ...Object.keys(now).filter((k) => !(k in records)).map((k) => [k, null]), ...Object.entries(records)]);
   }
 
-  return { probe, P, plan, save, read, text, keys, plain, today, COLORS, MATERIALS, VENDORS: Object.keys(VENDORS), vendorName, brandIn, colorHex, material, records, cardOf, cards, card, label, shortCode, fromCode, sameCard, fullTitle, cardWrite, cardPatch, removeCard,
+  // Der aufgehobene Stand gehört dem Konto, das ihn angelegt hat.
+  function before() { try { const v = JSON.parse(text("vorher")); return v && (probe || v.konto === undefined || v.konto === owner) ? v : null; } catch { return null; } }
+
+  return { konto, before, probe, P, plan, save, read, text, keys, plain, today, COLORS, MATERIALS, VENDORS: Object.keys(VENDORS), vendorName, brandIn, colorHex, material, records, cardOf, cards, card, label, shortCode, fromCode, sameCard, fullTitle, cardWrite, cardPatch, removeCard,
     ROLLS, STOCK, PLACES, PRINTERS, PROJECTS, LINKS, stock, STEPS, percent, level, fill, restText, gramsLeft, newRoll, newRolls, slots, slotMap, slotCount, CODE, placeCode, slotCode, suggestCode, lastDry, rollWrites, allRolls, buy, buyWrite, places, placeName, free, freeText,
     capacity, emptyMark, SIZES, mm, sized, mixed, cardSizes, chosenSizes, PLATES, plateKey, meta, metaWrite, ownPrinters, printers, rawNozzles, nozzles, nozzleText, profileKey, profile, profiles, hasValues, kValue, state, links, projects, enough, all, checkBackup, restore,
     broken: () => broken.size > 0 };
