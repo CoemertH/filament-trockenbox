@@ -39,6 +39,13 @@ window.Bambu = (() => {
     if (c.bambuSorte && bases.includes(c.bambuSorte)) return { base: c.bambuSorte, known: true };
     return { base: bases.find((b) => kindOf(b) === kindOf(c.name)) ?? "", known: false };
   }
+  // Zu welchen Karten passt eine Rolle im AMS? Eigene Profile erkennt man an ihrer Nummer, Bambu Lab an Sorte und Farbton.
+  function amsCards(x, all) {
+    const own = D.links()["id:" + x.profil], hex = (s) => [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16));
+    const close = (c) => (/^#[0-9a-f]{6}$/i.test(c.hex) && x.farbe ? hex(c.hex).every((v, i) => Math.abs(v - hex(x.farbe)[i]) <= 24) : false);
+    if (!x.bambu) return all.filter((c) => x.profil && (c.bambuId === x.profil || c.id === own));
+    return all.filter((c) => c.factory && x.name && (c.bambuSorte ? c.bambuSorte === x.name : kindOf(c.name) === kindOf(x.name)) && (close(c) || (x.farbname && plain(c.color) === plain(x.farbname))));
+  }
   // K-Wert aus der Notiz des Profils, zum Beispiel „K=0,021“ oder „K-Wert: 0.021“.
   function noteK(j) {
     const text = list(j.filament_notes).join("\n").replace(/\\[nr]/g, "\n");
@@ -97,5 +104,5 @@ window.Bambu = (() => {
     return { name: name.join(" ").replace(/^Bambu (?!Lab)/i, "Bambu Lab "), color: color.join(" "), farbton: /^#[0-9a-f]{6}$/i.test(shade) ? shade : "", rolls: 1, place: "" };
   }
   const printerKey = (s) => words(s).filter((w) => !["bambu", "lab", "bbl"].includes(w)).join("");
-  return { parse, system, factory, values, match, suggest, typeOf, printerKey };
+  return { parse, system, factory, amsCards, values, match, suggest, typeOf, printerKey };
 })();

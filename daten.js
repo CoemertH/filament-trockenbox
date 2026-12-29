@@ -162,10 +162,13 @@ window.Daten = (() => {
 
   /* ---------- Rollen ---------- */
   const stock = (id) => read(STOCK + id, [], isList);
-  const LEVELS = { voll: "Voll", angebrochen: "Angebrochen", fast: "Fast leer" };
-  // Alte Rollen kannten nur die Verpackung. Was dort nicht stand, bleibt offen und wird nicht geraten.
-  const level = (r) => (LEVELS[r.rest] ? r.rest : r.packaging === "sealed" ? "voll" : r.packaging === "opened" ? "angebrochen" : "");
-  const newRoll = (locationId) => ({ id: crypto.randomUUID(), weight: "", packaging: "unknown", locationId, rest: "voll" });
+  // Restmenge in Prozent. Von Hand gibt es fünf Stufen, aus dem AMS kommt die genaue Zahl. null heißt: noch offen.
+  // Frühere Angaben: „voll“ ist 100, „fast“ ist 20. „angebrochen“ sagt zu wenig aus und bleibt offen.
+  const STEPS = ["100", "80", "60", "40", "20"], OLD = { voll: 100, fast: 20, angebrochen: null };
+  const percent = (r) => (typeof r.rest === "number" && r.rest >= 0 && r.rest <= 100 ? r.rest : r.rest in OLD ? OLD[r.rest] : r.packaging === "sealed" ? 100 : null);
+  const level = (r) => { const p = percent(r); return p === null ? "" : String(Math.min(100, Math.max(20, Math.round(p / 20) * 20))); };
+  const restText = (r) => { const p = percent(r); return p === null ? "" : Math.round(p) + " %"; };
+  const newRoll = (locationId) => ({ id: crypto.randomUUID(), weight: "", packaging: "unknown", locationId, rest: 100 });
   const lastDry = (r) => (Array.isArray(r.drying) ? r.drying : []).reduce((m, d) => (typeof d?.date === "string" && d.date > m ? d.date : m), "");
   // changes: Map von „Karte|Rolle“ auf neue Angaben. undefined entfernt eine Angabe.
   function rollWrites(changes) {
@@ -324,10 +327,15 @@ window.Daten = (() => {
 
   /* ---------- Projekte ---------- */
   const projects = () => read(PROJECTS, [], (v) => isList(v) && v.every((p) => typeof p.name === "string" && Array.isArray(p.lines) && p.lines.every((l) => isMap(l) && typeof l.cardId === "string")));
-  function grams(c, r) {
+  function full(c) {
     const m = /(\d+(?:[.,]\d+)?)\s*(kg|g)?/i.exec(c.specs.gewicht), n = m ? parseFloat(m[1].replace(",", ".")) * (/kg/i.test(m[2] ?? "") ? 1000 : 1) : 0;
-    const f = (n >= 50 ? n : 1000) / 1000;
-    return { voll: [700 * f, 1000 * f], angebrochen: [200 * f, 700 * f], fast: [0, 200 * f] }[level(r)] ?? null;
+    return n >= 50 ? n : 1000;
+  }
+  const gramsLeft = (c, r) => (percent(r) === null ? null : Math.round((full(c) * percent(r)) / 100));
+  // Spanne in Gramm: aus dem AMS auf 5 Prozent genau, von Hand geschätzt auf 10. Das frühere „voll“ hieß mindestens 70.
+  function grams(c, r) {
+    const p = percent(r); if (p === null) return null;
+    return [r.rest === "voll" ? 70 : p - (r.restAm ? 5 : 10), p + (r.restAm ? 5 : 10)].map((x) => (Math.min(100, Math.max(0, x)) * full(c)) / 100);
   }
   // Grob und vorsichtig: „reicht“ nur, wenn schon der untere Wert genügt.
   function enough(c, need) {
@@ -375,7 +383,7 @@ window.Daten = (() => {
   }
 
   return { probe, P, plan, save, read, text, keys, plain, today, COLORS, MATERIALS, VENDORS: Object.keys(VENDORS), vendorName, brandIn, colorHex, material, records, cardOf, cards, card, label, shortCode, fromCode, sameCard, fullTitle, cardWrite, cardPatch, removeCard,
-    ROLLS, STOCK, PLACES, PRINTERS, PROJECTS, LINKS, stock, LEVELS, level, newRoll, newRolls, slots, slotMap, slotCount, CODE, placeCode, slotCode, suggestCode, lastDry, rollWrites, allRolls, buy, buyWrite, places, placeName, free, freeText,
+    ROLLS, STOCK, PLACES, PRINTERS, PROJECTS, LINKS, stock, STEPS, percent, level, restText, gramsLeft, newRoll, newRolls, slots, slotMap, slotCount, CODE, placeCode, slotCode, suggestCode, lastDry, rollWrites, allRolls, buy, buyWrite, places, placeName, free, freeText,
     capacity, emptyMark, SIZES, mm, sized, mixed, cardSizes, chosenSizes, PLATES, plateKey, meta, metaWrite, ownPrinters, printers, rawNozzles, nozzles, nozzleText, profileKey, profile, profiles, hasValues, kValue, state, links, projects, enough, all, checkBackup, restore,
     broken: () => broken.size > 0 };
 })();
