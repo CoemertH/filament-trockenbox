@@ -184,6 +184,8 @@ window.Daten = (() => {
       if (Number.isInteger(wish) && wish >= 1 && wish <= slotCount(now.locationId) && !used.has(wish)) { used.add(wish); nr.set(key, wish); }
       else later.push([key, now.locationId]);
     }
+    // Wer in den Drucker geht, behält seinen festen Platz. Den bekommt im selben Zug keine andere Rolle.
+    for (const [key, change] of moving) { const [cid, rid] = key.split("|"), now = { ...stock(cid).find((r) => r.id === rid), ...change }; if (now.heim && now.heimfach && !now.archived) usedIn(now.heim).add(Number(now.heimfach)); }
     for (const [key, id] of later) { const [n] = nextSlots(id, 1, usedIn(id), everyone.filter((x) => !moving.some(([k]) => k === x.key))); if (n) nr.set(key, n); }
     for (const [key, change] of changes) {
       const [cid, rid] = key.split("|");

@@ -422,7 +422,7 @@
       }
       if (s.nr && !list.some(([n]) => n === String(s.nr))) s.nr = must ? null : 0;
       if (s.nr === null && size && !auto) s.nr = 0;
-      s.ready = s.to !== null && (s.nr !== null || !size || s.count > 1);
+      s.auto = size ? auto : 0; s.ready = s.to !== null && (s.nr !== null || !size || s.count > 1);
       const number = size > 0 && !(s.count > 1) && select([...(s.nr === null ? [["", "Bitte wählen"]] : []), ["0", auto ? (own?.id === s.to ? "Reserviert: " : "Nächster freier: ") + slotName(s.to, auto) : "Kein Platz frei"], ...list], String(s.nr ?? ""), (v) => { s.nr = v === "" ? null : Number(v); draw(); });
       box.replaceChildren(field("Lagerort", place), ...(number ? [field("Platz", number)] : [])); paint?.();
     };
@@ -439,7 +439,13 @@
   }
   function changePlace(c, r) {
     const key = c.id + "|" + r.id, s = { to: r.locationId ?? "", nr: D.slotMap().get(key) ?? 0 };
-    sheet("Lagerort ändern", h("div", { class: "card" }, placePicker(s, { x: { key, roll: r }, printers: true, swap: true })), (close) => { close(); drop(key, s.to, s.nr, true); });
+    sheet("Lagerort ändern", h("div", { class: "card" }, placePicker(s, { x: { key, roll: r }, printers: true, swap: true })), (close) => {
+      // „Nächster freier: S01“ heißt genau S01, auch wenn die Rolle schon in diesem Lagerort liegt.
+      const nr = s.nr || s.auto, now = D.slotMap().get(key), at = spot(r, key);
+      close();
+      if (s.to !== (r.locationId ?? "") || (nr && nr !== now)) return drop(key, s.to, nr, true);
+      toast(s.to && D.slotCount(s.to) && !now ? "In „" + D.placeName(s.to) + "“ ist kein Platz frei. Die Rolle bleibt ohne Nummer." : "Nichts geändert: " + at + ".");
+    });
   }
   const LEFT = D.STEPS.map((v) => [v, v + " %"]);
   // Eine Angabe von Hand ersetzt den Wert aus dem AMS, bis wieder abgeglichen wird.
