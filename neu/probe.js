@@ -12,12 +12,14 @@ window.Probe = (() => {
   }
   // Beispieldaten, damit man sofort alles ausprobieren kann. Die Mengen und Plätze sind erfunden.
   function sample() {
-    const D = window.Daten, a = "00000000-0000-4000-8000-000000000001", b = "00000000-0000-4000-8000-000000000002", rest = ["voll", "angebrochen", "voll", "fast"];
+    const D = window.Daten, a = "00000000-0000-4000-8000-000000000001", b = "00000000-0000-4000-8000-000000000002", rest = [100, 60, 80, 20];
     const out = { "filament-lagerorte": [{ id: a, name: "Schrank", kuerzel: "S", platz: "14" }, { id: b, name: "Bambu Lab X2D", platz: "4", drucker: "x2d" }], "filament-drucker-meta": { __setup: '{"legacyX2d":true}' } };
     window.FilamentKarten.forEach((c, i) => { out[D.STOCK + c.id] = [{ ...D.newRoll(a), rest: rest[i % 4], fach: i + 1 }]; });
     out[D.PROJECTS] = [{ id: "00000000-0000-4000-8000-000000000003", name: "Beispiel: Stadtmodell", lines: window.FilamentKarten.filter((c) => /^sunlu-pla/.test(c.id)).map((c) => ({ cardId: c.id, label: c.title + " · " + c.color, gramm: "150" })) }];
     return Object.fromEntries(Object.entries(out).map(([k, v]) => [k, JSON.stringify(v)]));
   }
+  // Die Testseite spricht mit einem eigenen Hilfsprogramm, damit das echte unberührt bleibt.
+  const hafen = location.hostname === "127.0.0.1" ? Number(localStorage.getItem("probe-hafen")) || 47653 : 47654;
   const begun = "probe-begonnen";
   if (!localStorage.getItem(begun)) { localStorage.setItem(begun, "1"); if (!window.Daten.keys().length) window.Daten.restore(sample()); }
   const real = () => Object.fromEntries(Object.keys(localStorage).filter((k) => k.startsWith("filament-")).map((k) => [k, localStorage.getItem(k)]));
@@ -50,5 +52,5 @@ window.Probe = (() => {
         catch (e) { status.textContent = e.code || !e.message || /fetch|import/i.test(e.message) ? "Keine Verbindung. Bist du online?" : e.message; }
       }, here ? "soft" : ""), form, status, h("h2", {}, "Oder ohne deinen Bestand"), button("Beispieldaten laden", () => take(sample()), "soft"), button("Leer anfangen und Einrichtung ausprobieren", () => take({}), "soft"), note("Du kannst auch unter „Datensicherung“ eine Sicherungsdatei einspielen.")];
   }
-  return { page };
+  return { hafen, page };
 })();

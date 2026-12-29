@@ -1,7 +1,7 @@
 // Anzeige der Filamentbibliothek. Jede Seite hat eine Aufgabe, die Adresse nach # bestimmt die Seite.
 (() => {
   "use strict";
-  const D = window.Daten, view = document.getElementById("view"), title = document.getElementById("title"), back = document.getElementById("back"), plus = document.getElementById("plus");
+  const D = window.Daten, view = document.getElementById("view"), title = document.getElementById("title"), back = document.getElementById("back"), plus = document.getElementById("plus"), sync = document.getElementById("ams-sync");
   const phone = /iPhone|iPad|Android/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform));
 
   /* ---------- Bausteine ---------- */
@@ -20,9 +20,11 @@
   // Wechselt sofort die Seite, damit eine Meldung danach nicht vom Seitenwechsel geschlossen wird.
   const go = (hash, replace) => { if (location.hash === "#" + hash) return render(); history[replace ? "replaceState" : "pushState"](null, "", "#" + hash); window.dispatchEvent(new Event("hashchange")); };
   const enc = encodeURIComponent, de = (d) => d.split("-").reverse().join(".");
-  // Die Wicklung der gezeichneten Spule ist so dick wie die Restmenge.
-  const spool = (hex, level) => h("span", { class: "spool" + (hex ? "" : " spool-open") + (["fast", "angebrochen", "leer"].includes(level) ? " spool-" + level : ""), style: hex ? "--c:" + hex : "", "aria-hidden": "true" });
-  const cardLevel = (c) => { if (!c.rolls.length) return "leer"; const l = c.rolls.map((r) => D.level(r)); return ["voll", "", "angebrochen", "fast"].find((x) => l.includes(x)); };
+  // Das Rollenbild füllt sich wie in Bambu Studio: im Uhrzeigersinn ab oben, genau nach Prozent. „leer“ zeigt das Karomuster.
+  const spool = (hex, fill) => h("span", { class: "spool" + (hex ? "" : " spool-open") + (fill === "leer" ? " spool-leer" : ""), style: [hex && "--c:" + hex, fill !== "" && !isNaN(fill) && "--p:" + Math.round(fill), fill !== "" && fill < 100 && "--e:var(--flange)"].filter(Boolean).join(";"), "aria-hidden": "true" });
+  const cardLevel = (c) => { if (!c.rolls.length) return "leer"; const l = c.rolls.map((r) => D.percent(r)).filter((p) => p !== null); return l.length ? String(Math.max(...l)) : ""; };
+  // Die Marke steht immer dabei. Fehlt sie, wird nicht geraten.
+  const brandOf = (c) => c.vendor || "Marke fehlt";
   const spot = (r, key, map = D.slotMap()) => D.placeName(r.locationId) + (map.has(key) ? " · " + (D.slotCode(r.locationId, map.get(key)) || "Platz " + map.get(key)) : "");
   const cardSpot = (c, map) => { if (!c.rolls.length) return ""; const one = c.rolls.every((r) => r.locationId === c.rolls[0].locationId), nr = c.rolls.map((r) => map.get(c.id + "|" + r.id)); return one && nr.every(Boolean) ? D.placeCode(c.rolls[0].locationId) ? nr.sort((a, b) => a - b).map((n) => D.slotCode(c.rolls[0].locationId, n)).join(", ") : D.placeName(c.rolls[0].locationId).replace(/^Bambu Lab /, "") + " " + nr.sort((a, b) => a - b).join(", ") : rollCount(c.rolls.length); };
   const group = (head, ...rows) => h("section", {}, head && h("h2", {}, head), h("div", { class: "list" }, ...rows));
@@ -48,6 +50,12 @@
     const paint = (v) => { for (const b of box.children) b.setAttribute("aria-pressed", String(b.dataset.value === v)); };
     for (const [v, t] of options) box.append(h("button", { type: "button", "data-value": v, onclick: () => { paint(v); onpick(v); } }, t));
     paint(value);
+    return box;
+  }
+  // Wie segment, aber mehrere dürfen gewählt sein. Mindestens eine bleibt.
+  function multi(options, picked, onpick, label) {
+    const set = new Set(picked), box = h("div", { class: "segment multi", role: "group", "aria-label": label });
+    for (const v of options) { const b = h("button", { type: "button", "data-value": v, "aria-pressed": String(set.has(v)), onclick: () => { if (set.has(v) && set.size === 1) return toast("Mindestens eine Größe bleibt gewählt."); set.has(v) ? set.delete(v) : set.add(v); b.setAttribute("aria-pressed", String(set.has(v))); onpick(options.filter((x) => set.has(x))); } }, v); box.append(b); }
     return box;
   }
   const note = (...t) => h("p", { class: "note" }, ...t);
@@ -107,15 +115,49 @@
   /* ---------- Bestand ---------- */
   const rollCount = (n) => n + (n === 1 ? " Rolle" : " Rollen");
   function badge(c) {
-    if (!c.rolls.length) return D.buy(c.id) ? ["Nachkaufen", "warn"] : ["", ""];
+    if (!c.rolls.length) return D.buy(c.id) ? ["Nachkaufen", "warn"] : !c.all.length ? ["Rolle fehlt", "warn"] : ["", ""];
     const s = D.state(c);
     if (s === "profil") return ["Profil fehlt", "warn"];
     if (s === "teil") return ["Teilweise kalibriert", "warn"];
     if (s === "kalibrieren") return ["Kalibrierung offen", "warn"];
-    if (c.rolls.every((r) => D.level(r) === "fast")) return ["Fast leer", "warn"];
+    if (c.rolls.every((r) => D.level(r) === "20")) return ["Fast leer", "warn"];
     return ["Druckbereit", "good"];
   }
-  const cardRow = (c, map) => { const [state, tone] = badge(c); return row({ card: c, level: cardLevel(c), name: c.name, sub: [c.vendor, c.color].filter(Boolean).join(" · "), value: cardSpot(c, map), state, tone, href: "filament/" + enc(c.id) }); };
+  // Rollen ohne Restmenge fallen überall auf, bis sie angegeben ist.
+  const openAmounts = () => D.allRolls().filter((x) => !D.level(x.roll)), OPEN = "Menge offen", openTag = () => h("span", { class: "amount" }, OPEN);
+  function amountHint() {
+    const n = openAmounts().length;
+    return n > 0 && group("", row({ name: "Restmenge fehlt bei " + rollCount(n), sub: "Jetzt angeben", href: "mengen" }));
+  }
+  function pageAmounts() {
+    head("Restmenge", stockView, "", "", "Bestand");
+    const list = openAmounts();
+    if (!list.length) return [note("Bei allen Rollen ist die Restmenge angegeben."), button("Zum Bestand", () => go(stockView))];
+    return [note("Wie viel ist noch auf den Rollen? Geschätzt reicht."), ...list.map((x) => { const box = h("div", { class: "card" }), pic = reel(x.card, "");
+      box.append(h("div", { class: "row-pick" }, pic, h("span", { class: "row-main" }, h("strong", {}, [brandOf(x.card), x.card.name, x.card.color].join(" · ")), h("small", {}, spot(x.roll, x.key, D.slotMap())))),
+        segment(LEFT, "", (v) => { if (write(D.rollWrites(new Map([[x.key, amount(v)]])))) pic.querySelector(".spool").replaceWith(spool(x.card.hex, v)); }, "Restmenge " + x.card.name + " " + x.card.color)); return box; }), button("Fertig", () => go(stockView))];
+  }
+  // Belegung oben im Bestand: grün, solange alles passt, sonst rot.
+  function capacityLine() {
+    const { rolls, slots } = D.capacity(); if (!rolls && !slots) return null;
+    if (slots === null) return h("p", { class: "capacity" }, rollCount(rolls));
+    const over = rolls > slots;
+    return h("p", { class: "capacity " + (over ? "over" : "fits") }, h("b", {}, rolls + " von " + slots), " Lagerplätzen", over && " · " + (rolls - slots) + " zu viel");
+  }
+  // Filamente ohne Rolle: noch nie eine gehabt, leer geworden oder von Leon ausgeblendet.
+  let showHidden = false;
+  function withoutRolls(list, make = (c) => cardRow(c, new Map())) {
+    const never = list.filter((c) => !c.hidden && !c.all.length), empty = list.filter((c) => !c.hidden && c.all.length), hidden = list.filter((c) => c.hidden);
+    return [never.length > 0 && group("Noch keine Rolle", never.map(make), row({ name: never.length === 1 ? "Rolle dafür anlegen" : "Für alle eine Rolle anlegen", link: true, onclick: () => firstRolls(never) })), empty.length > 0 && group("Leer", empty.map(make)),
+      hidden.length > 0 && group("", row({ name: (showHidden ? "Ausgeblendete verbergen" : "Ausgeblendete zeigen") + " (" + hidden.length + ")", link: true, onclick: () => { showHidden = !showHidden; render(); } }), showHidden && hidden.map(make))].filter(Boolean);
+  }
+  // Je eine Rolle mit offener Menge und ohne Lagerort. Beides gibt die Person danach selbst an.
+  function firstRolls(list) {
+    const before = list.map((c) => [D.STOCK + c.id, D.stock(c.id)]);
+    if (write(list.map((c) => [D.STOCK + c.id, [...D.stock(c.id), openRoll("")]]))) { render(); toast(rollCount(list.length) + " angelegt. Gib noch Menge und Lagerort an.", () => { if (write(before)) render(); }); }
+  }
+  const openRoll = (place) => { const { rest, ...x } = D.newRoll(place); return x; };
+  const cardRow = (c, map) => { const [state, tone] = badge(c); return row({ card: c, level: cardLevel(c), name: c.name, sub: [[brandOf(c), c.color].filter(Boolean).join(" · "), c.rolls.some((x) => !D.level(x)) && openTag()], value: cardSpot(c, map), state, tone, href: "filament/" + enc(c.id) }); };
   let stockView = "bestand", query = "", filter = "", only = "", maker = "";
   const stockTabs = (on) => segment([["l", "Nach Lagerort"], ["f", "Nach Filament"]], on, (v) => go(v === "f" ? "bestand/filament" : "bestand/lagerort", true), "Ansicht");
   // Was bei den Lagerorten noch fehlt, steht in beiden Ansichten oben.
@@ -136,8 +178,8 @@
     function draw() {
       const w = D.plain(query).split(/\s+/).filter(Boolean);
       const hits = all.filter((c) => (!filter || badge(c)[0] === filter) && (!only || c.material === only) && (!maker || (c.vendor || "-") === maker) && w.every((x) => D.plain([c.title, c.vendor, c.color, c.material, ...c.rolls.map((r) => D.placeName(r.locationId))].join(" ")).includes(x)));
-      const have = hits.filter((c) => c.rolls.length), none = hits.filter((c) => !c.rolls.length);
-      results.replaceChildren(...[have.length && group("", have.map((c) => cardRow(c, map))), none.length && group("Leer", none.map((c) => cardRow(c, map))), !hits.length && note("Nichts gefunden.")].filter(Boolean));
+      const have = hits.filter((c) => c.rolls.length), none = hits.filter((c) => !c.rolls.length).map((c) => (w.length ? { ...c, hidden: false } : c)); // Die Suche findet auch Ausgeblendetes.
+      results.replaceChildren(...[have.length && group("", have.map((c) => cardRow(c, map))), ...withoutRolls(none), !hits.length && note("Nichts gefunden.")].filter(Boolean));
       for (const b of chips.children) b.setAttribute("aria-pressed", String(b.dataset.value === filter));
     }
     if (counts.size > 1) chips.append(...["", ...counts.keys()].map((s) => h("button", { type: "button", "data-value": s, onclick: () => { filter = s; draw(); } }, s || "Alle")));
@@ -151,8 +193,8 @@
     const by = select([["", "Alle Hersteller"], ...vendors.map((v) => [v, v === "-" ? "Ohne Hersteller" : v])], maker, (v) => { maker = v; draw(); });
     by.setAttribute("aria-label", "Nach Hersteller filtern"); by.className = "search";
     draw();
-    return [stockTabs("f"), kinds.length > 1 || vendors.length > 1 ? h("div", { class: "find" }, search, vendors.length > 1 && by, kinds.length > 1 && kind) : search, chips.children.length ? chips : null,
-      placeHints(), results];
+    return [capacityLine(), stockTabs("f"), kinds.length > 1 || vendors.length > 1 ? h("div", { class: "find" }, search, vendors.length > 1 && by, kinds.length > 1 && kind) : search, chips.children.length ? chips : null,
+      placeHints(), amountHint(), results];
   }
   /* ---------- Einrichtung: erst Lagerort, dann Drucker, dann Filament ---------- */
   let morePlaces = false, noPrinter = false;
@@ -199,7 +241,7 @@
     });
   }
   const nozzleSum = (p) => { const n = D.rawNozzles(p); return D.nozzles(p).length === 1 && n.length > 1 ? n.length + " Düsen · " + (n[0].diameter || "0,4") + " mm" : D.nozzles(p).map((x) => (x.diameter || "0,4") + " mm").join(" + "); };
-  const SIZES = ["0,2", "0,4", "0,6", "0,8"].map((x) => [x, x + " mm"]);
+  const SIZES = D.SIZES.map((x) => [x, x + " mm"]);
   // Die Plätze am Drucker sind ein Lagerort, der zum Drucker gehört.
   const printerPlace = (id) => D.places().find((p) => p.drucker === id);
   function printerPlaceWrite(id, name, platz) {
@@ -210,6 +252,7 @@
   const slotInput = (v) => h("input", { type: "number", min: 1, max: 99, step: 1, inputmode: "numeric", value: v ?? "", placeholder: "z. B. 4" });
   function printerForm(done) {
     const name = input({ required: true, maxLength: 80, placeholder: "z. B. Bambu Lab X2D" }), dia = select(SIZES, "0,4"), dia2 = select(SIZES, "0,4"), side = field("Größe der Nebendüse", dia2), slots = slotInput();
+    let has = "";
     let count = 1; side.hidden = true;
     const two = h("input", { type: "checkbox", onchange: () => { side.hidden = !two.checked; } });
     const twoRow = h("label", { class: "row-pick" }, two, h("span", { class: "row-main" }, h("strong", {}, "Nebendüse einrichten"), h("small", {}, "Nur wenn eine zweite Düse andere Werte braucht, zum Beispiel beim X2D.")));
@@ -217,22 +260,24 @@
       e.preventDefault(); const t = name.value.trim(), id = crypto.randomUUID(), extra = two.checked && count === 1; if (!t) return name.focus();
       if (D.printers(true).some((p) => D.plain(p.name) === D.plain(t))) return toast("Diesen Drucker gibt es schon.");
       const list = [[D.PRINTERS, [...D.ownPrinters(), { id, name: t, diameters: extra ? [dia.value, dia2.value] : Array(count).fill(dia.value) }]]];
-      if (count > 1) list.push(D.metaWrite(id, { separateNozzles: false }));
+      if (!has) return toast("Hast du ein Bambu AMS? Wähle Ja oder Nein.");
+      list.push(D.metaWrite(id, { ams: has === "ja" ? "offen" : "nein", ...(count > 1 ? { separateNozzles: false } : {}) }));
       if (slots.value) list.push(printerPlaceWrite(id, t, slots.value));
-      if (write(list)) { toast("Drucker angelegt."); done(); }
+      if (write(list)) { toast(has === "ja" && !phone ? "Drucker angelegt. Das AMS richtest du beim ersten Abgleich ein." : "Drucker angelegt."); done(); }
     } }, field("Name", name), h("div", { class: "pair" }, field("Düse", dia), h("div", { class: "field" }, h("span", {}, "Anzahl gleicher Düsen"), stepper(1, 1, 12, (n) => { count = n; twoRow.hidden = n > 1; side.hidden = n > 1 || !two.checked; }))), twoRow, side,
-      field("Plätze für Rollen am Drucker", counter(slots), "Zum Beispiel 4 bei einem AMS. Du siehst dann im Bestand, welche Rollen im Drucker sind."), h("button", { class: "button" }, "Drucker anlegen"));
+      h("div", { class: "field" }, h("span", {}, "Hast du ein Bambu AMS?"), segment([["ja", "Ja"], ["nein", "Nein"]], "", (v) => { has = v; if (v === "ja" && !slots.value) slots.value = "4"; }, "Hast du ein Bambu AMS?"), h("small", {}, "Damit liest die App später aus, welche Rollen eingelegt sind.")),
+      field("Plätze für Rollen am Drucker", counter(slots), "Bei einem AMS meist 4. Beim ersten Abgleich wird die Zahl geprüft."), h("button", { class: "button" }, "Drucker anlegen"));
   }
   // Lagerorte und Drucker als Regal mit nummerierten Plätzen.
   function shelves(gone = []) {
-    const rolls = D.allRolls(), blocks = [], known = [...shelfPlaces(), ...D.places().filter((p) => p.drucker)];
+    const rolls = D.allRolls(), bare = new Set(unplaced().map((x) => x.key)), blocks = [], known = [...shelfPlaces(), ...D.places().filter((p) => p.drucker)];
     const lost = rolls.filter((x) => x.roll.locationId && !known.some((p) => p.id === x.roll.locationId));
     for (const x of lost) x.roll.locationId = "";
     const block = (id, name, printer) => {
       const here = rolls.filter((x) => (x.roll.locationId || "") === id), left = id ? D.free(id, rolls) : null, grid = D.slotCount(id) ? D.slots(id, rolls) : null, away = id ? rolls.filter((x) => x.roll.heim === id && x.roll.heimfach && x.roll.locationId !== id).length : 0;
       if (!id && !here.length) return;
-      const tile = (n, x) => h("a", { class: "slot", "data-key": x.key, "data-nr": n, draggable: "false", href: "#" + rollHref(x.card, x.roll), "aria-label": "Platz " + n + ": " + D.label(x.card) + ", " + calText(x.card) }, h("b", {}, D.slotCode(id, n) || n), reel(x.card, D.level(x.roll)), h("strong", {}, x.card.color), h("small", {}, x.card.name));
-      const empty = (n, back) => h("div", { class: "slot slot-empty" + (back ? " slot-away" : ""), "data-nr": n }, h("b", {}, D.slotCode(id, n) || n), back ? reel(back.card, D.level(back.roll)) : spool(""), h("small", {}, back ? back.card.color + (back.roll.projekt ? " im Projekt" : " im Drucker") : "frei"));
+      const tile = (n, x) => h("a", { class: "slot", "data-key": x.key, "data-nr": n, draggable: "false", href: "#" + rollHref(x.card, x.roll), "aria-label": "Platz " + n + ": " + D.label(x.card) + ", " + calText(x.card) + ", " + (D.level(x.roll) ? D.restText(x.roll) : OPEN) }, h("b", {}, D.slotCode(id, n) || n), reel(x.card, D.fill(x.roll)), h("strong", {}, x.card.color), h("small", {}, brandOf(x.card)), h("small", {}, x.card.name), !D.level(x.roll) && openTag(), printer && bare.has(x.key) && h("span", { class: "amount" }, "Kein Lagerplatz"));
+      const empty = (n, back) => h("div", { class: "slot slot-empty" + (back ? " slot-away" : ""), "data-nr": n, ...(back ? { "data-menu": back.key } : {}) }, h("b", {}, D.slotCode(id, n) || n), back ? reel(back.card, D.fill(back.roll)) : spool(""), h("small", {}, back ? back.card.color + (back.roll.projekt ? " im Projekt" : " im Drucker") : "frei"));
       const info = [printer && "Drucker", left < 0 ? "Überfüllt, " + D.freeText(left) : D.freeText(left), away > 0 && away + " reserviert"].filter(Boolean).join(" · ");
       const box = h("div", { class: "list place" + (left < 0 ? " place-over" : ""), "data-place": id }), bar = h("div", { class: "move-bar", hidden: true });
       const start = phone && here.length > 0 && h("button", { type: "button", class: "move-start", "aria-label": "Rollen aus " + name + " verschieben", onclick: () => marker(box, bar, start, id, here) }, "Verschieben");
@@ -243,14 +288,14 @@
           if (!await ask("Plätze nummerieren?", (n === 1 ? "Eine Rolle bekommt" : n + " Rollen bekommen") + " die nächsten freien Nummern. Lege sie danach im Lagerort auf diesen Platz. Die Nummer kannst du bei jeder Rolle ändern.", [["ja", "Nummern vergeben", ""], ["", "Abbrechen"]])) return;
           if (write(D.rollWrites(new Map(grid.rest.map((x) => [x.key, { locationId: id }]))))) { toast("Nummern vergeben."); render(); }
         } }),
-        ...(grid ? grid.rest : here).map((x) => { const e = row({ card: x.card, level: D.level(x.roll), name: x.card.name, sub: [x.card.vendor, x.card.color, x.card.rolls.length > 1 && grid && D.LEVELS[D.level(x.roll)]].filter(Boolean).join(" · "), value: grid ? "Ohne Nummer" : D.LEVELS[D.level(x.roll)] ?? "", href: rollHref(x.card, x.roll) }); e.dataset.key = x.key; e.draggable = false; return e; }), bar].filter(Boolean));
+        ...(grid ? grid.rest : here).map((x) => { const e = row({ card: x.card, level: D.fill(x.roll), name: x.card.name, sub: [[brandOf(x.card), x.card.color].filter(Boolean).join(" · "), !D.level(x.roll) && openTag()], value: grid ? "Ohne Nummer" : "", href: rollHref(x.card, x.roll) }); e.dataset.key = x.key; e.draggable = false; return e; }), bar].filter(Boolean));
       blocks.push(box);
     };
     known.forEach((p) => block(p.id, p.name, !!p.drucker));
     block("", "Ohne Lagerort");
     const root = h("div", { class: "shelves" }, blocks);
     // Leere Filamente bleiben mit ihrer Farbe sichtbar und lassen sich am Mac wieder auf einen Platz ziehen.
-    if (gone.length) root.append(group("Leer", gone.map((c) => { const e = cardRow(c, new Map()); e.dataset.key = "leer:" + c.id; e.draggable = false; return e; })));
+    root.append(...withoutRolls(gone, (c) => { const e = cardRow(c, new Map()); if (c.all.length) { e.dataset.key = "leer:" + c.id; e.draggable = false; } return e; }));
     dragging(root);
     return root;
   }
@@ -380,7 +425,7 @@
       }
       if (s.nr && !list.some(([n]) => n === String(s.nr))) s.nr = must ? null : 0;
       if (s.nr === null && size && !auto) s.nr = 0;
-      s.ready = s.to !== null && (s.nr !== null || !size || s.count > 1);
+      s.auto = size ? auto : 0; s.ready = s.to !== null && (s.nr !== null || !size || s.count > 1);
       const number = size > 0 && !(s.count > 1) && select([...(s.nr === null ? [["", "Bitte wählen"]] : []), ["0", auto ? (own?.id === s.to ? "Reserviert: " : "Nächster freier: ") + slotName(s.to, auto) : "Kein Platz frei"], ...list], String(s.nr ?? ""), (v) => { s.nr = v === "" ? null : Number(v); draw(); });
       box.replaceChildren(field("Lagerort", place), ...(number ? [field("Platz", number)] : [])); paint?.();
     };
@@ -397,20 +442,36 @@
   }
   function changePlace(c, r) {
     const key = c.id + "|" + r.id, s = { to: r.locationId ?? "", nr: D.slotMap().get(key) ?? 0 };
-    sheet("Lagerort ändern", h("div", { class: "card" }, placePicker(s, { x: { key, roll: r }, printers: true, swap: true })), (close) => { close(); drop(key, s.to, s.nr, true); });
+    sheet("Lagerort ändern", h("div", { class: "card" }, placePicker(s, { x: { key, roll: r }, printers: true, swap: true })), (close) => {
+      // „Nächster freier: S01“ heißt genau S01, auch wenn die Rolle schon in diesem Lagerort liegt.
+      const nr = s.nr || s.auto, now = D.slotMap().get(key), at = spot(r, key);
+      close();
+      if (s.to !== (r.locationId ?? "") || (nr && nr !== now)) return drop(key, s.to, nr, true);
+      toast(s.to && D.slotCount(s.to) && !now ? "In „" + D.placeName(s.to) + "“ ist kein Platz frei. Die Rolle bleibt ohne Nummer." : "Nichts geändert: " + at + ".");
+    });
   }
-  const LEFT = [["voll", "Voll"], ["angebrochen", "Angebr."], ["fast", "Fast leer"]];
+  const LEFT = D.STEPS.map((v) => [v, v + " %"]);
+  // Eine Angabe von Hand ersetzt den Wert aus dem AMS, bis wieder abgeglichen wird.
+  const amount = (v) => ({ rest: v ? Number(v) : undefined, restAm: undefined });
+  // Prozent auf der Rolle. Am Mac zeigt ein Klick die Gramm.
+  function amountRow(c, r) {
+    if (D.percent(r) === null || (phone && !r.restAm)) return h("div", { id: "amount-row", hidden: true });
+    let g = false; const text = () => (g ? "etwa " + D.gramsLeft(c, r) + " g" : D.restText(r));
+    const e = row({ name: r.restAm ? "Aus dem AMS" : "Auf der Rolle", sub: r.restAm ? "Stand " + new Date(r.restAm).toLocaleString("de-DE", { dateStyle: "medium", timeStyle: "short" }) : "", value: text(), onclick: phone ? undefined : () => { g = !g; e.querySelector(".row-side span").textContent = text(); } });
+    if (!phone) e.title = "Klicken für Gramm oder Prozent";
+    return h("div", { class: "list space", id: "amount-row" }, e);
+  }
   // Holt die zuletzt geleerte Rolle zurück. Gibt es keine, entsteht eine neue.
   async function restore(c, to, nr, rest) {
     const r = lastEmpty(c), lost = nr ? await claim(to, nr) : null;
     if (lost === false) return false;
     if (!nr) { const a = await room(new Map([[to, 1]])); if (a.startsWith("umlagern:")) { go("umlagern/" + enc(a.slice(9))); return true; } if (a !== "ok") return false; nr = nextFree(to) || undefined; }
-    const bought = D.buy(c.id), fresh = r ? null : { ...D.newRolls(to, 1)[0], rest, ...(nr ? { fach: nr } : {}) }, key = c.id + "|" + (r ?? fresh).id, todo = new Map();
-    if (r) todo.set(key, { archived: undefined, altfach: undefined, leerSeit: undefined, rest, locationId: to, fach: nr });
+    const bought = D.buy(c.id), fresh = r ? null : { ...D.newRolls(to, 1)[0], rest: Number(rest), ...(nr ? { fach: nr } : {}) }, key = c.id + "|" + (r ?? fresh).id, todo = new Map();
+    if (r) todo.set(key, { archived: undefined, altfach: undefined, leerSeit: undefined, ...amount(rest), locationId: to, fach: nr });
     if (lost) todo.set(lost.key, { heimfach: undefined });
     const moved = commit([...D.rollWrites(todo), ...(fresh ? [[D.STOCK + c.id, [...D.stock(c.id), fresh]]] : []), D.buyWrite(c.id, false)], new Map([[key, r?.altfach ? { code: D.slotCode(r.locationId, r.altfach), spot: r.locationId + "|" + r.altfach } : { code: "", spot: "" }]]));
     if (!moved) return false;
-    const undo = r && !lost && (() => { if (write([...D.rollWrites(new Map([[key, Object.fromEntries(["archived", "altfach", "leerSeit", "rest", "locationId", "fach", "altesEtikett"].map((k) => [k, r[k]]))]])), D.buyWrite(c.id, bought)])) render(); });
+    const undo = r && !lost && (() => { if (write([...D.rollWrites(new Map([[key, Object.fromEntries(["archived", "altfach", "leerSeit", "rest", "restAm", "locationId", "fach", "altesEtikett"].map((k) => [k, r[k]]))]])), D.buyWrite(c.id, bought)])) render(); });
     const text = c.name + " " + c.color + " ist zurück: " + spot({ locationId: to }, key) + ".", say = () => toast(text, undo || undefined);
     say(); render(); offerLabels(moved, say).then((open) => open || remind([to]));
     return true;
@@ -428,7 +489,7 @@
   // Am Mac: ein leeres Filament auf einen Platz ziehen.
   async function dropEmpty(c, to, nr) {
     if (nr && D.slots(to).at.has(nr)) return toast(slotName(to, nr) + " ist belegt. Ziehe die Rolle auf einen freien Platz.");
-    const rest = await ask("Wie viel ist auf der Rolle?", "„" + D.label(c) + "“ kommt zurück in den Bestand" + (nr ? ", Platz " + slotName(to, nr).replace(/^Platz /, "") : "") + ".", [["voll", "Voll"], ["angebrochen", "Angebrochen"], ["fast", "Fast leer"], ["", "Abbrechen", "plain"]]);
+    const rest = await ask("Wie viel ist auf der Rolle?", "„" + D.label(c) + "“ kommt zurück in den Bestand" + (nr ? ", Platz " + slotName(to, nr).replace(/^Platz /, "") : "") + ".", [...LEFT, ["", "Abbrechen", "plain"]]);
     if (rest) restore(c, to, nr, rest);
   }
   const KEEP = ["locationId", "fach", "heim", "heimfach", "projekt", "altesEtikett"];
@@ -518,7 +579,7 @@
   function pagePlaces() {
     head("Bestand", "", "anlegen", "Filament anlegen");
     const gone = D.cards().filter((c) => !c.rolls.length), any = D.allRolls().length > 0, some = D.places().length > 0;
-    return [stockTabs("l"), placeHints(), any && some && !phone && note("Ziehe eine Rolle mit der Maus auf einen anderen Platz."),
+    return [capacityLine(), stockTabs("l"), placeHints(), amsHint(), amountHint(), any && some && !phone && note("Ziehe eine Rolle mit der Maus auf einen anderen Platz."),
       (some || any || gone.length > 0) && shelves(gone),
       group("", row({ name: "Lagerorte verwalten", href: "einstellungen/lagerorte" }))];
   }
@@ -536,7 +597,7 @@
     }
     return [note("Rollen in „" + (id ? D.placeName(id) : "Ohne Lagerort") + "“ antippen und ein Ziel wählen."), h("div", { class: "list" }, here.map((x) => checkRow(x, picked, paint, map.has(x.key) ? "Platz " + map.get(x.key) : undefined))), h("div", { class: "card" }, field("Ziel", target)), go2];
   }
-  const checkRow = (x, picked, paint, where) => h("label", { class: "row row-check" }, reel(x.card, D.level(x.roll)), h("span", { class: "row-main" }, h("strong", {}, x.card.name), h("small", {}, [where ?? x.card.vendor, x.card.color, D.LEVELS[D.level(x.roll)]].filter(Boolean).join(" · "))),
+  const checkRow = (x, picked, paint, where) => h("label", { class: "row row-check" }, reel(x.card, D.fill(x.roll)), h("span", { class: "row-main" }, h("strong", {}, x.card.name), h("small", {}, [where, brandOf(x.card), x.card.color, D.restText(x.roll)].filter(Boolean).join(" · "))),
     h("input", { type: "checkbox", checked: picked.has(x.key), onchange: (e) => { e.target.checked ? picked.add(x.key) : picked.delete(x.key); paint(); } }));
 
   /* ---------- Filament ---------- */
@@ -544,14 +605,14 @@
     // Eine Rolle: alles auf einer Seite. Mehrere Rollen: erst die Liste, dann die gewählte Rolle.
   function pageCard(c, r = c.rolls.length === 1 ? c.rolls[0] : null) {
     head("", stockView, "", "", "Bestand");
-    const [state, tone] = badge(c), printer = D.printers()[0], used = D.profiles(c.id).filter((x) => D.hasValues(x.values)), v = used[0]?.values, many = c.rolls.length > 1, empty = !c.rolls.length;
+    const [state, tone] = badge(c), printer = D.printers()[0], used = D.profiles(c.id).filter((x) => D.hasValues(x.values)), v = c.factory ? null : used[0]?.values, many = c.rolls.length > 1, empty = !c.rolls.length;
     const specs = ["druck", "druckbett", "trocknung"].filter((k) => c.specs[k]).length, place = (x) => spot(x, c.id + "|" + x.id), others = many ? c.rolls.filter((x) => x !== r) : [];
-    return [h("div", { class: "list" }, h("div", { class: "row hero" }, reel(c, r ? D.level(r) : cardLevel(c)), h("span", { class: "row-main" }, h("h1", {}, c.name), h("small", {}, [c.vendor, c.color].filter(Boolean).join(" · "))), h("span", { class: "row-side" }, h("em", { class: tone }, state)))),
-      empty && note("Dieses Filament ist leer. Druckwerte und Angaben bleiben gespeichert."),
+    return [h("div", { class: "list" }, h("div", { class: "row hero" }, reel(c, r ? D.fill(r) : cardLevel(c)), h("span", { class: "row-main" }, h("h1", {}, c.name), h("small", {}, [brandOf(c), c.color].filter(Boolean).join(" · "))), h("span", { class: "row-side" }, h("em", { class: tone }, state)))),
+      empty && note(c.all.length ? "Dieses Filament ist leer. Druckwerte und Angaben bleiben gespeichert." : "Für dieses Filament ist noch keine Rolle angelegt. Druckwerte und Angaben sind gespeichert."),
       empty && lastEmpty(c) && button("Leere Rolle zurückholen", () => bringBack(c)),
       empty && button("Neue Rolle anlegen", () => go("anlegen/" + enc(c.id)), lastEmpty(c) ? "soft" : ""),
       r && rollParts(c, r),
-      others.length > 0 && group(r ? "Weitere Rollen" : "Rollen", others.map((x) => row({ card: c, level: D.level(x), name: place(x), value: D.LEVELS[D.level(x)] ?? "Menge offen", href: rollHref(c, x) }))),
+      others.length > 0 && group(r ? "Weitere Rollen" : "Rollen", others.map((x) => row({ card: c, level: D.fill(x), name: place(x), value: D.restText(x) || OPEN, href: rollHref(c, x) }))),
       button("Etikett drucken", () => go("etikett/" + enc(c.id) + (r ? "/" + enc(labelCode({ card: c, roll: r, key: c.id + "|" + r.id }) || "ohne") : "")), empty ? "soft" : ""),
       group("Zum Drucken",
         v ? VALUE_ROWS.filter(([k]) => v[k] && ["duese", "platte", "bett", "kWert"].includes(k)).map(([k, l, u]) => row({ name: l, value: (k === "kWert" ? D.kValue(v[k]) : v[k]) + (u ? " " + u : "") })) : c.factory ? [] : [["druck", "Düse"], ["druckbett", "Druckbett"]].filter(([k]) => c.specs[k]).map(([k, l]) => row({ name: l, sub: "Laut Hersteller: " + c.specs[k] })),
@@ -563,7 +624,8 @@
         row({ name: "Filament bearbeiten", href: "filament/" + enc(c.id) + "/bearbeiten" }),
         !empty && row({ name: "Weitere Rolle anlegen", link: true, onclick: () => go("anlegen/" + enc(c.id)) }),
         !empty && lastEmpty(c) && row({ name: "Leere Rolle zurückholen", link: true, onclick: () => bringBack(c) }),
-        empty && row({ name: D.buy(c.id) ? "Nicht mehr nachkaufen" : "Zum Nachkaufen markieren", link: true, onclick: () => { if (write([D.buyWrite(c.id, !D.buy(c.id))])) render(); } }))];
+        empty && row({ name: D.buy(c.id) ? "Nicht mehr nachkaufen" : "Zum Nachkaufen markieren", link: true, onclick: () => { if (write([D.buyWrite(c.id, !D.buy(c.id))])) render(); } }),
+        empty && row({ name: c.hidden ? "Im Bestand wieder zeigen" : "Im Bestand ausblenden", link: true, onclick: () => { if (write([D.cardWrite(c, { ausgeblendet: c.hidden ? "" : D.emptyMark(c.all) })])) { toast(c.hidden ? "Wird im Bestand wieder gezeigt." : "Ausgeblendet. Druckwerte und Angaben bleiben gespeichert."); render(); } } }))];
   }
   // Bambu Lab gilt immer als kalibriert. Bei allen anderen setzt die Person den Haken selbst, je Düse mit Werten.
   // Ampel: grün heißt kalibriert, gelb heißt noch nicht oder nicht auf allen benutzten Düsen.
@@ -577,7 +639,7 @@
     }, "Kalibrierung");
   }
   function calibration(c) {
-    const all = D.profiles(c.id), used = all.filter((x) => D.hasValues(x.values) || x.values.kalibriert === "ja"), list = used.length ? used : all.slice(0, 1);
+    const all = D.profiles(c.id), used = all.filter((x) => D.hasValues(x.values) || x.values.kalibriert === "ja"), built = used.filter((x) => !x.nozzle.extra), list = built.length ? built : used.length ? used : all.slice(0, 1); // Weitere Größen stehen unter „Druckwerte“.
     return list.map((x) => h("section", {}, h("h2", {}, "Kalibrierung" + (list.length > 1 ? " · " + D.nozzleText(x.printer, x.nozzle) : "")), calSwitch(c, x)));
   }
   const VALUE_ROWS = [["duese", "Düse", "°C"], ["platte", "Druckplatte", ""], ["bett", "Druckbett", "°C"], ["flussverhaeltnis", "Flussverhältnis", ""], ["kWert", "K-Wert", ""], ["fluss", "Volumenstrom", "mm³/s"]];
@@ -610,10 +672,10 @@
         note(now.printer.name + " · " + D.nozzleText(now.printer, now.nozzle)), h("div", { class: "card" }, VALUE_ROWS.map(([k, l, u]) => field(l + (u ? " (" + u + ")" : ""), f[k])), field("Notizen", f.notiz)), h("button", { class: "button" }, "Speichern"));
     }
     const bed = v[D.plateKey(v.platte)];
-    return [pick, has ? group("", VALUE_ROWS.filter(([k]) => v[k]).map(([k, l, u]) => row({ name: l, value: (k === "kWert" ? D.kValue(v[k]) : v[k]) + (u ? " " + u : "") })), bed === "0" && row({ name: "Diese Platte ist im Profil nicht vorgesehen", state: "Prüfen", tone: "warn" })) : note(c.factory ? "Standardwert. Bambu Lab ist ab Werk kalibriert, du musst nichts eintragen." : "Hier fehlen noch Werte. Lege das Profil in Bambu Studio an und übernimm es am Mac unter „Einstellungen“."),
+    return [pick, has ? group("", VALUE_ROWS.filter(([k]) => v[k]).map(([k, l, u]) => row({ name: l, value: (k === "kWert" ? D.kValue(v[k]) : v[k]) + (u ? " " + u : "") })), bed === "0" && row({ name: "Diese Platte ist im Profil nicht vorgesehen", state: "Prüfen", tone: "warn" })) : note(c.factory ? "Standardwert. Bambu Lab ist ab Werk kalibriert, du musst nichts eintragen. Die Zahlen je Düsengröße holst du am Mac aus Bambu Studio." : "Hier fehlen noch Werte. Lege das Profil in Bambu Studio an und übernimm es am Mac unter „Einstellungen“."),
       v.notiz && group("Notizen", h("p", { class: "row pre" }, v.notiz)),
       c.factory ? group("", calRow()) : h("section", {}, h("h2", {}, "Kalibrierung"), calSwitch(c, now)),
-      group("", row({ name: has ? "Werte ändern" : "Werte von Hand eintragen", href: "filament/" + enc(c.id) + "/druckwerte/aendern" }), !phone && !c.factory && row({ name: "Aus Bambu Studio übernehmen", href: "einstellungen/import" }))];
+      group("", row({ name: has ? "Werte ändern" : "Werte von Hand eintragen", href: "filament/" + enc(c.id) + "/druckwerte/aendern" }), !phone && row({ name: "Aus Bambu Studio übernehmen", href: "einstellungen/import" }))];
   }
   function pageMaker(c) {
     head("Herstellerangaben", "filament/" + enc(c.id), "", "", [c.vendor, c.name].filter(Boolean).join(" "));
@@ -662,11 +724,19 @@
       if (v && v !== OTHER && (!d.name || d.name === own)) { own = d.name = v; name.value = v; }
     });
     mat.setAttribute("aria-label", "Material"); mat.required = true;
+    // Dieselben Farben wie in Bambu Studio. Bei Bambu Lab die der Sorte, sonst die Grundfarben. Eine eigene Farbe bleibt möglich.
+    const isBambu = () => /^bambu/i.test(d.vendor), swatches = h("div", { class: "swatches" });
+    const palette = h("details", { class: "palette", ontoggle: () => {
+      if (!palette.open) return;
+      const own = isBambu() ? B.shades(d.name) : [];
+      swatches.replaceChildren(...(own.length ? own : B.shades("PLA Basic")).map(([n, hex]) => h("button", { type: "button", onclick: () => { d.color = n; d.farbton = tone.value = hex; palette.parentElement.querySelector("input[list=colors]").value = n; palette.open = false; } }, h("i", { style: "--c:" + hex, "aria-hidden": "true" }), n)));
+    } }, h("summary", {}, "Aus den Bambu-Farben wählen"), swatches);
     const name = bind("name", { required: true, maxLength: 100, placeholder: "z. B. PETG HF" }, () => { const m = D.material(d.name); if (!chosen && known.includes(m)) { d.material = m; mat.value = m; } });
     return h("div", { class: "card" }, colorList(),
       field("Hersteller", maker), brand,
       field("Material", mat), free, field("Name", name),
-      h("div", { class: "color-line" }, field("Farbe", bind("color", { list: "colors", required: true, maxLength: 60, placeholder: "z. B. Gelb" }, () => { const x = D.colorHex(d.color); if (x) { tone.value = x; d.farbton = ""; } })), tone));
+      h("div", { class: "color-line" }, field("Farbe", bind("color", { list: "colors", required: true, maxLength: 60, placeholder: "z. B. Gelb" }, () => { const s = isBambu() && B.shadeOf(d.name, d.color), x = s || D.colorHex(d.color); if (x) { tone.value = x; d.farbton = s || ""; } })), tone), palette,
+      h("div", { class: "field" }, h("span", {}, "Düsengrößen in mm"), multi(D.SIZES, d.sizes ?? D.cardSizes(d.card), (l) => { d.sizes = l; }, "Düsengrößen"), h("small", {}, "Mehrere sind möglich. Jede Größe hat eigene Druckwerte, wie in Bambu Studio.")));
   }
   function stepper(value, min, max, onchange) {
     const out = h("output", {}, String(value)), set = (n) => { value = Math.min(max, Math.max(min, value + n)); out.textContent = value; less.disabled = value <= min; more.disabled = value >= max; onchange(value); };
@@ -716,7 +786,7 @@
       if (d.count === 1 && d.nr && isFree(d.place, d.nr)) rolls[0].fach = d.nr;
       let id = card?.id;
       if (!card) {
-        const rec = { id: crypto.randomUUID(), material: title, farbe: color, materialart: D.material(title, d.material), hersteller: vendor, farbton: d.farbton };
+        const rec = { id: crypto.randomUUID(), material: title, farbe: color, materialart: D.material(title, d.material), hersteller: vendor, farbton: d.farbton, ...(d.sizes ? { duesen: d.sizes.join("|") } : {}) };
         id = D.cardOf(rec); list.push([D.ROLLS, [...D.records(), rec]]);
       }
       list.push([D.STOCK + id, [...D.stock(id), ...rolls]]);
@@ -726,17 +796,18 @@
       toast((card ? rollCount(d.count) + " angelegt" : "Rolle angelegt") + (d.place ? ". Lege " + (d.count === 1 ? "sie" : "die Rollen") + " in „" + D.placeName(d.place) + "“" + (rolls.some((r) => r.fach) ? " auf " + rolls.map((r) => r.fach).filter(Boolean).map((n, i) => (D.slotCode(d.place, n) || (i ? "" : "Platz ") + n)).join(", ") : "") + "." : "."));
       go("filament/" + enc(id)); remind([d.place]);
     }
-    return h("form", { onsubmit: run }, c ? h("div", { class: "list" }, row({ card: c, name: c.name, sub: [c.vendor, c.color].filter(Boolean).join(" · ") })) : basics(draft),
+    return h("form", { onsubmit: run }, c ? h("div", { class: "list" }, row({ card: c, name: c.name, sub: [brandOf(c), c.color].filter(Boolean).join(" · ") })) : basics(draft),
       h("div", { class: "card" }, h("div", { class: "field" }, h("span", {}, "Rollen"), stepper(draft.count, 1, 20, (n) => { draft.count = n; s.count = n; s.draw(); })), pick), ok);
   }
   function pageEdit(c) {
     head("Filament bearbeiten", "filament/" + enc(c.id), "", "", "Abbrechen");
-    const d = { vendor: c.vendor, name: c.name, material: c.material, color: c.color, farbton: c.rec?.farbton ?? "", fixed: true };
+    const d = { vendor: c.vendor, name: c.name, material: c.material, color: c.color, farbton: c.rec?.farbton ?? "", fixed: true, card: c };
     return [h("form", { onsubmit: (e) => {
       e.preventDefault();
       const vendor = D.vendorName(d.vendor), title = D.fullTitle(vendor, d.name.trim()), color = d.color.trim(), mat = D.material(title, d.material);
       if (D.sameCard(title, color, mat, c.id)) return toast("Dieses Filament gibt es schon.");
-      const was = { material: c.title, farbe: c.color, materialart: c.material, hersteller: c.vendor, farbton: c.rec?.farbton ?? "" }, now = { material: title, farbe: color, materialart: mat, hersteller: vendor, farbton: d.farbton };
+      const was = { material: c.title, farbe: c.color, materialart: c.material, hersteller: c.vendor, farbton: c.rec?.farbton ?? "", duesen: c.rec?.duesen ?? "" }, now = { material: title, farbe: color, materialart: mat, hersteller: vendor, farbton: d.farbton, duesen: d.sizes ? d.sizes.join("|") : c.rec?.duesen ?? "" };
+      if (c.bambuSorte && title !== c.title) { was.bambuSorte = c.bambuSorte; now.bambuSorte = ""; } // Andere Sorte: beim nächsten Übernehmen neu zuordnen.
       if (write([D.cardWrite(c, Object.fromEntries(Object.entries(now).filter(([k, x]) => x !== was[k])))])) { toast("Gespeichert."); go("filament/" + enc(c.id)); }
     } }, basics(d), note("Dein gedrucktes Etikett funktioniert weiter, auch mit neuem Namen."), h("button", { class: "button" }, "Speichern")),
     h("div", { class: "list space" }, row({ name: "Filament entfernen", danger: true, onclick: async () => {
@@ -748,19 +819,21 @@
 
   /* ---------- Rolle ---------- */
   // Restmenge, Lagerort und Trocknung einer Rolle, für die Filamentkarte.
+  // Rolle leer melden. stay: Aus dem Rechtsklick-Menü bleibt man in der Übersicht.
+  async function emptyRoll(c, r, stay) {
+    const key = c.id + "|" + r.id;
+    const last = c.rolls.length === 1 && !D.buy(c.id);
+    const a = await ask("Ist die Rolle leer?", "Ihr Platz wird frei. " + (last ? "Es ist die letzte Rolle „" + D.label(c) + "“. " : "") + "Du kannst sie später zurückholen.", [...(last ? [["kauf", "Leer und nachkaufen", ""], ["ja", "Leer, nicht nachkaufen"]] : [["ja", "Ja, leer", ""]]), ["", "Abbrechen"]]);
+    if (!a) return stay || render();
+    if (!write([...D.rollWrites(new Map([[key, emptied({ roll: r, key })]])), ...(a === "kauf" ? [D.buyWrite(c.id, true)] : [])])) return;
+    const undo = () => { if (write([...D.rollWrites(new Map([[key, { archived: undefined, altfach: undefined, leerSeit: undefined, ...Object.fromEntries(KEEP.map((k) => [k, r[k]])) }]])), ...(a === "kauf" ? [D.buyWrite(c.id, false)] : [])])) render(); };
+    stay ? render() : go("filament/" + enc(c.id)); toast("Rolle ist leer, der Platz ist frei.", undo); remind([r.locationId]);
+  }
   function rollParts(c, r) {
     const key = c.id + "|" + r.id, change = (x) => write(D.rollWrites(new Map([[key, x]]))), rec = window.Hersteller.drying(c.specs.trocknung), last = D.lastDry(r);
     const project = r.projekt && D.projects().find((p) => p.id === r.projekt);
-    async function empty() {
-      const last = c.rolls.length === 1 && !D.buy(c.id);
-      const a = await ask("Ist die Rolle leer?", "Ihr Platz wird frei. " + (last ? "Es ist die letzte Rolle „" + D.label(c) + "“. " : "") + "Du kannst sie später zurückholen.", [...(last ? [["kauf", "Leer und nachkaufen", ""], ["ja", "Leer, nicht nachkaufen"]] : [["ja", "Ja, leer", ""]]), ["", "Abbrechen"]]);
-      if (!a) return render();
-      if (!write([...D.rollWrites(new Map([[key, emptied({ roll: r, key })]])), ...(a === "kauf" ? [D.buyWrite(c.id, true)] : [])])) return;
-      const undo = () => { if (write([...D.rollWrites(new Map([[key, { archived: undefined, altfach: undefined, leerSeit: undefined, ...Object.fromEntries(KEEP.map((k) => [k, r[k]])) }]])), ...(a === "kauf" ? [D.buyWrite(c.id, false)] : [])])) render(); };
-      go("filament/" + enc(c.id)); toast("Rolle ist leer, der Platz ist frei.", undo); remind([r.locationId]);
-    }
     const due = labelsDue().find((x) => x.key === key), nr = D.slotMap().get(key), at = home(r), code = at && slotName(at.id, at.nr), away = at && !(at.id === r.locationId && at.nr === nr), tip = [rec.temperature && rec.temperature + " °C", rec.hours && rec.hours + " Std."].filter(Boolean).join(" · ");
-    return [h("section", {}, h("h2", {}, "Restmenge"), segment([...LEFT, ["leer", "Leer"]], D.level(r), (v) => { if (v === "leer") return empty(); if (change({ rest: v })) { document.querySelector("#view .spool")?.replaceWith(spool(c.hex, v)); toast("Restmenge gespeichert."); remind([r.locationId]); } }, "Restmenge")),
+    return [h("section", {}, h("h2", {}, "Restmenge"), segment([...LEFT, ["leer", "Leer"]], D.level(r), (v) => { if (v === "leer") return emptyRoll(c, r); if (change(amount(v))) { Object.assign(r, amount(v)); document.getElementById("amount-row").replaceWith(amountRow(c, r)); document.querySelector("#view .spool")?.replaceWith(spool(c.hex, v)); toast("Restmenge gespeichert."); remind([r.locationId]); document.getElementById("open-amount")?.remove(); } }, "Restmenge"), !D.level(r) && h("p", { class: "note amount", id: "open-amount" }, "Die Menge ist noch offen. Bitte auswählen."), amountRow(c, r)),
       group("Lagerort", row({ name: (isPrinter(r.locationId) ? "Im Drucker: " : "") + D.placeName(r.locationId), value: nr ? slotName(r.locationId, nr) : "" }),
         away && row({ name: "Fester Platz", sub: "Bleibt für diese Rolle reserviert", value: code }),
         away && !r.projekt && row({ name: "Zurück auf " + code + " legen", link: true, onclick: () => drop(key, at.id, at.nr, true) }),
@@ -787,7 +860,7 @@
   function pageDry() {
     head("Trocknung"); const map = D.slotMap();
     const all = D.allRolls().map((x) => ({ ...x, last: D.lastDry(x.roll) })).sort((a, b) => a.last.localeCompare(b.last));
-    const line = (x) => row({ card: x.card, name: x.card.name, sub: [x.card.vendor, x.card.color, x.card.rolls.length > 1 && spot(x.roll, x.key, map)].filter(Boolean).join(" · "), value: x.last ? de(x.last) : "", href: rollHref(x.card, x.roll) });
+    const line = (x) => row({ card: x.card, name: x.card.name, sub: [brandOf(x.card), x.card.color, x.card.rolls.length > 1 && spot(x.roll, x.key, map)].filter(Boolean).join(" · "), value: x.last ? de(x.last) : "", href: rollHref(x.card, x.roll) });
     const done = all.filter((x) => x.last), never = all.filter((x) => !x.last);
     return all.length ? [note("Tippe auf eine Rolle, um eine Trocknung zu erfassen."), done.length > 0 && group("Zuletzt getrocknet, älteste zuerst", done.map(line)), never.length > 0 && group("Noch nicht erfasst", never.map(line))] : note("Noch keine Rolle im Bestand.");
   }
@@ -812,7 +885,7 @@
       // Rollen, die gerade für ein anderes Projekt draußen sind, zählen hier nicht mit.
       const mine = c.rolls.filter((r) => !r.projekt || r.projekt === p.id || !D.projects().some((q) => q.id === r.projekt)), away = p.closed ? [] : c.rolls.filter((r) => !mine.includes(r));
       const [state, tone] = p.closed ? ["", ""] : !mine.length && away.length ? ["Nicht verfügbar", "deep"] : ENOUGH[D.enough({ ...c, rolls: mine }, Number(l.gramm))];
-      return row({ card: c, level: cardLevel(c), name: c.name, sub: [c.color, l.gramm && l.gramm + " g", away.length > 0 && rollCount(away.length) + " in „" + [...new Set(away.map((r) => D.projects().find((q) => q.id === r.projekt).name))].join("“, „") + "“"].filter(Boolean).join(" · "), value: cardSpot(c, map), state, tone, href: "filament/" + enc(c.id) });
+      return row({ card: c, level: cardLevel(c), name: c.name, sub: [brandOf(c), c.color, l.gramm && l.gramm + " g", away.length > 0 && rollCount(away.length) + " in „" + [...new Set(away.map((r) => D.projects().find((q) => q.id === r.projekt).name))].join("“, „") + "“"].filter(Boolean).join(" · "), value: cardSpot(c, map), state, tone, href: "filament/" + enc(c.id) });
     }), !p.closed && row({ name: "Farbe hinzufügen", link: true, onclick: () => go("projekt/" + p.id + "/bearbeiten") })) : note("Noch keine Farbe ausgewählt."),
     !p.closed && (taken.length ? button("Rollen zurücklegen", () => go("projekt/" + p.id + "/zurueck")) : button("Rollen zum Drucker bringen", () => go("projekt/" + p.id + "/holen"))),
     taken.length > 0 && note(rollCount(taken.length) + (taken.length === 1 ? " ist" : " sind") + " gerade herausgenommen."),
@@ -830,7 +903,7 @@
       list.replaceChildren(...show.map((c) => {
         const l = lines.get(c.id), g = h("input", { type: "number", min: 0, step: 1, inputmode: "numeric", value: l?.gramm ?? "", placeholder: "g", "aria-label": "Gramm für " + D.label(c), hidden: !l, class: "gram", oninput: () => { if (lines.has(c.id)) lines.get(c.id).gramm = g.value; } });
         const check = h("input", { type: "checkbox", checked: !!l, onchange: () => { check.checked ? lines.set(c.id, { cardId: c.id, label: D.label(c), gramm: g.value }) : lines.delete(c.id); g.hidden = !check.checked; } });
-        return h("div", { class: "row" }, h("label", { class: "row-pick" }, check, reel(c), h("span", { class: "row-main" }, h("strong", {}, c.name), h("small", {}, [c.vendor, c.color].filter(Boolean).join(" · ")))), g);
+        return h("div", { class: "row" }, h("label", { class: "row-pick" }, check, reel(c), h("span", { class: "row-main" }, h("strong", {}, c.name), h("small", {}, [brandOf(c), c.color].filter(Boolean).join(" · ")))), g);
       }), ...(show.length ? [] : [h("p", { class: "row" }, "Nichts gefunden.")]));
     }
     draw();
@@ -847,7 +920,7 @@
     // Angebrochene Rollen zuerst, und nur so viele, wie das Projekt voraussichtlich braucht.
     for (const l of p.lines) {
       const c = D.card(l.cardId); if (!c) continue;
-      const order = { fast: 0, angebrochen: 1, "": 2, voll: 3 }, rolls = mine.filter((x) => x.card.id === c.id).sort((a, b) => order[D.level(a.roll)] - order[D.level(b.roll)]), take = [];
+      const order = (x) => D.percent(x.roll) ?? 99, rolls = mine.filter((x) => x.card.id === c.id).sort((a, b) => order(a) - order(b)), take = [];
       for (const x of rolls) { take.push(x); picked.add(x.key); if (!(l.gramm > 0) || D.enough({ ...c, rolls: take.map((t) => t.roll) }, Number(l.gramm)) === "reicht") break; }
     }
     const guess = (D.places().find((x) => x.drucker) ?? D.places().find((x) => /drucker/i.test(x.name)))?.id ?? "", target = select(placeOptions("Ziel wählen"), guess), go2 = button("", run);
@@ -865,7 +938,7 @@
   }
   function pageReturn(p) {
     head("Rollen zurücklegen", "projekt/" + p.id, "", "", p.name);
-    const list = out(p), pick = new Map(list.map((x) => [x.key, { rest: D.level(x.roll), to: D.places().some((q) => q.id === x.roll.heim) ? x.roll.heim : x.roll.locationId ?? "" }]));
+    const list = out(p), pick = new Map(list.map((x) => [x.key, { rest: D.level(x.roll), was: D.level(x.roll), to: D.places().some((q) => q.id === x.roll.heim) ? x.roll.heim : x.roll.locationId ?? "" }]));
     if (!list.length) return note("Es sind keine Rollen herausgenommen.");
     async function run() {
       const add = new Map();
@@ -876,7 +949,7 @@
       // Wer nicht auf den reservierten Platz zurückgeht, bekommt einen neuen festen Platz und braucht ein neues Etikett.
       const other = list.filter((x) => { const q = pick.get(x.key), at = keptSlot(x); return q.rest !== "leer" && at && at.id !== q.to && !isPrinter(q.to); });
       if (other.length && !await ask("Neuer fester Platz?", [...other.map((x) => "„" + D.label(x.card) + "“ hat den reservierten Platz " + slotName(x.roll.heim, Number(x.roll.heimfach)) + " und zieht nach „" + D.placeName(pick.get(x.key).to) + "“ um."), "Der alte Platz wird frei und das Etikett stimmt nicht mehr."], [["ja", "Umlagern", ""], ["", "Zurück"]])) return;
-      const moved = commit(D.rollWrites(new Map(list.map((x) => { const q = pick.get(x.key); return [x.key, q.rest === "leer" ? emptied(x) : { rest: q.rest || undefined, ...relocate(x, q.to), projekt: undefined }]; }))));
+      const moved = commit(D.rollWrites(new Map(list.map((x) => { const q = pick.get(x.key); return [x.key, q.rest === "leer" ? emptied(x) : { ...(q.rest === q.was ? {} : amount(q.rest)), ...relocate(x, q.to), projekt: undefined }]; }))));
       if (!moved) return;
       const say = () => toast("Rollen zurückgelegt.");
       say(); go("projekt/" + p.id); await new Promise((ok) => setTimeout(ok)); // erst nach dem Seitenwechsel, der schließt offene Fenster
@@ -886,7 +959,7 @@
       }
       render(); if (!await offerLabels(moved, say)) remind([...pick.values()].map((q) => q.to));
     }
-    return [note("Wie viel ist noch auf den Rollen?"), list.map((x) => { const q = pick.get(x.key); return h("div", { class: "card" }, h("div", { class: "row-pick" }, h("span", { class: "reel" }, q.pic = spool(x.card.hex, q.rest), calDot(x.card)), h("span", { class: "row-main" }, h("strong", {}, x.card.name + " · " + x.card.color))), segment([["voll", "Voll"], ["angebrochen", "Angebr."], ["fast", "Fast leer"], ["leer", "Leer"]], q.rest, (v) => { q.rest = v; const neu = spool(x.card.hex, v); q.pic.replaceWith(neu); q.pic = neu; }, "Restmenge " + x.card.color), field("Lagerort", select(placeOptions(), q.to, (v) => { q.to = v; }), x.roll.heimfach && "Bisher auf " + (D.slotCode(x.roll.heim, x.roll.heimfach) || "Platz " + x.roll.heimfach))); }), button("Zurücklegen", run)];
+    return [note("Wie viel ist noch auf den Rollen?"), list.map((x) => { const q = pick.get(x.key); return h("div", { class: "card" }, h("div", { class: "row-pick" }, h("span", { class: "reel" }, q.pic = spool(x.card.hex, D.fill(x.roll)), calDot(x.card)), h("span", { class: "row-main" }, h("strong", {}, [brandOf(x.card), x.card.name, x.card.color].join(" · ")))), segment([...LEFT, ["leer", "Leer"]], q.rest, (v) => { q.rest = v; const neu = spool(x.card.hex, v); q.pic.replaceWith(neu); q.pic = neu; }, "Restmenge " + x.card.color), field("Lagerort", select(placeOptions(), q.to, (v) => { q.to = v; }), x.roll.heimfach && "Bisher auf " + (D.slotCode(x.roll.heim, x.roll.heimfach) || "Platz " + x.roll.heimfach))); }), button("Zurücklegen", run)];
   }
 
   /* ---------- Scannen und Drucken ---------- */
@@ -908,7 +981,7 @@
     const due = h("div", {});
     const listDue = () => {
       const now = spots[which.value]?.key, all = labelsDue(), mine = all.find((x) => x.key === now), rest = all.filter((x) => x !== mine);
-      due.replaceChildren(...[mine && row({ name: "Etikett ist schon ersetzt", link: true, onclick: () => done() }), ...rest.map((x) => row({ card: x.card, level: D.level(x.roll), name: x.card.name, sub: [x.card.color, x.roll.altesEtikett && "bisher " + x.roll.altesEtikett].filter(Boolean).join(" · "), state: x.code, tone: "warn", href: labelHref(x) }))].filter(Boolean));
+      due.replaceChildren(...[mine && row({ name: "Etikett ist schon ersetzt", link: true, onclick: () => done() }), ...rest.map((x) => row({ card: x.card, level: D.fill(x.roll), name: x.card.name, sub: [x.card.color, x.roll.altesEtikett && "bisher " + x.roll.altesEtikett].filter(Boolean).join(" · "), state: x.code, tone: "warn", href: labelHref(x) }))].filter(Boolean));
       dueBox.hidden = !all.length;
     };
     const dueBox = h("section", { hidden: true }, h("h2", {}, "Neue Etiketten nötig")); due.className = "list"; dueBox.append(due);
@@ -1007,15 +1080,16 @@
   /* ---------- Einstellungen ---------- */
   /* ---------- Neue Version ---------- */
   // Der Browser hebt die Seite bis zu zehn Minuten auf. Hier wird sie frisch geholt und die Fassung verglichen.
-  const VERSION = document.querySelector('meta[name="app-version"]').content;
+  // „content“ zählt jede Fassung hoch und dient dem Vergleich. „data-name“ ist der Name, den Leon sieht.
+  const META = document.querySelector('meta[name="app-version"]'), VERSION = META.content, NAME = "Version " + META.dataset.name;
   async function newest() {
     const r = await fetch(location.pathname, { cache: "reload" });
-    const v = r.ok && (await r.text()).match(/name="app-version" content="(\d+)"/)?.[1];
-    if (!v) throw Error("Fassung nicht lesbar");
-    return Number(v) > Number(VERSION) ? v : "";
+    const v = r.ok && (await r.text()).match(/name="app-version" content="(\d+)"(?: data-name="([\d.]+)")?/);
+    if (!v) throw Error("Version nicht lesbar");
+    return Number(v[1]) > Number(VERSION) ? "Version " + (v[2] ?? v[1]) : "";
   }
   async function checkNow() {
-    try { const v = await newest(); if (!v) return toast("Du hast die neueste Fassung."); toast("Fassung " + v + " wird geladen …"); location.reload(); }
+    try { const v = await newest(); if (!v) return toast("Du hast die neueste Version."); toast(v + " wird geladen …"); location.reload(); }
     catch { toast("Suche ging nicht. Prüfe deine Internetverbindung."); }
   }
   let lastCheck = 0;
@@ -1024,7 +1098,7 @@
     lastCheck = Date.now();
     try {
       const v = await newest();
-      if (v && !document.getElementById("update")) document.querySelector("main").prepend(h("p", { id: "update", role: "status" }, h("span", {}, "Fassung " + v + " ist da."), h("button", { type: "button", onclick: () => location.reload() }, "Jetzt laden")));
+      if (v && !document.getElementById("update")) document.querySelector("main").prepend(h("p", { id: "update", role: "status" }, h("span", {}, v + " ist da."), h("button", { type: "button", onclick: () => location.reload() }, "Jetzt laden")));
     } catch { /* offline, beim nächsten Mal */ }
   }
   document.addEventListener("visibilitychange", checkQuietly); window.addEventListener("focus", checkQuietly); setTimeout(checkQuietly, 1500);
@@ -1033,10 +1107,10 @@
     const sync = document.getElementById("sync-state").textContent;
     return [D.probe && group("Testversion", row({ name: "Kopie deines Bestands laden", sub: "Dein echter Bestand bleibt unberührt", href: "einstellungen/kopie" })),
       group("Einrichten", row({ name: "Lagerorte", value: String(shelfPlaces().length || ""), href: "einstellungen/lagerorte" }), row({ name: "Drucker und Düsen", value: D.printers().map((p) => p.name.replace(/^Bambu Lab /, "")).join(", "), href: "einstellungen/drucker" })),
-      group("Daten", row({ name: "Aus Bambu Studio übernehmen", sub: phone ? "Geht am Mac" : "", href: "einstellungen/import" }), row({ name: "Datensicherung", href: "einstellungen/sicherung" }),
+      group("Daten", row({ name: "Aus Bambu Studio übernehmen", sub: phone ? "Geht am Mac" : "", href: "einstellungen/import" }), row({ name: "Mit AMS abgleichen", sub: phone ? "Geht am Mac oder PC" : "", href: "bestand/ams" }), !phone && row({ name: "AMS einrichten", sub: "Drucker suchen, Zugangscode eingeben", href: amsSetup }), row({ name: "Datensicherung", href: "einstellungen/sicherung" }),
         !D.probe && h("button", { type: "button", class: "row row-go", "data-sync-open": true }, h("span", { class: "row-main" }, h("strong", {}, "Geräteabgleich"), h("small", { "data-sync-status": true }, sync)))),
-      group("Version", row({ name: "Nach neuer Version suchen", value: "Fassung " + VERSION, link: true, onclick: checkNow })),
-      h("p", { class: "note center" }, "Fassung " + VERSION + (D.probe ? " (Testversion)" : ""), h("br"), h("a", { href: "../datenschutz.html" }, "Datenschutz"), " · ", h("a", { href: "../drittanbieter.html" }, "Software-Lizenzen"))];
+      group("Version", row({ name: "Nach neuer Version suchen", value: NAME, link: true, onclick: checkNow })),
+      h("p", { class: "note center" }, NAME + (D.probe ? " (Testversion)" : ""), h("br"), h("a", { href: "./datenschutz.html" }, "Datenschutz"), " · ", h("a", { href: "../drittanbieter.html" }, "Software-Lizenzen"))];
   }
   function pagePlacesEdit() {
     head("Lagerorte", "einstellungen", "", "", "Einstellungen");
@@ -1109,18 +1183,21 @@
 
   /* ---------- Übernahme aus Bambu Studio ---------- */
   const B = window.Bambu, NEW = "neu";
-  let profs = [], pick = {}, printerPick = {};
+  let profs = [], pick = {}, printerPick = {}, works = [], sorts = {}; // works: Profile von Bambu Lab, sorts: Karte → Sorte
   let plate = localStorage.getItem(D.P + "studio-platte") in D.PLATES ? localStorage.getItem(D.P + "studio-platte") : "textured";
   function pageImport() {
     head("Aus Bambu Studio", "einstellungen", "", "", "Einstellungen");
     if (phone) return note("Bambu Studio läuft auf dem Mac. Öffne die Bibliothek dort und starte die Übernahme unter „Einstellungen“. Danach erscheinen die Werte über den Abgleich von selbst auf diesem iPhone.");
-    const path = "~/Library/Application Support/BambuStudio/user", status = h("p", { class: "note", role: "status" });
+    const path = "~/Library/Application Support/BambuStudio", status = h("p", { class: "note", role: "status" });
     const read = async (files) => {
-      const json = [...files].filter((f) => /\.json$/i.test(f.name) && (!f.webkitRelativePath || /(^|\/)filament\//.test(f.webkitRelativePath)));
+      const at = (f) => f.webkitRelativePath || "", json = [...files].filter((f) => /\.json$/i.test(f.name) && (!at(f) || (/(^|\/)filament\//.test(at(f)) && !/(^|\/)(system|ota|cache)\//.test(at(f)))));
+      const own = D.cards().filter((c) => c.factory), sys = own.length ? [...files].filter((f) => /(^|\/)system\/BBL\/filament\/(Bambu|fdm)[^/]*\.json$/i.test(at(f))) : [];
       status.textContent = "Profile werden gelesen …";
       profs = (await Promise.all(json.map(async (f) => B.parse(await f.text(), f.lastModified)))).filter(Boolean);
-      if (!profs.length) { status.textContent = "Hier liegen keine eigenen Filamentprofile. Wähle den Ordner „user“ von Bambu Studio."; return; }
-      const all = D.cards(); pick = {}; printerPick = {};
+      works = sys.length ? B.system(await Promise.all(sys.map((f) => f.text())), new Set(D.printers().map((p) => B.printerKey(p.name)))) : [];
+      if (!profs.length && !works.length) { status.textContent = "Hier liegen keine Filamentprofile. Wähle den Ordner „BambuStudio“."; return; }
+      const all = D.cards(), bases = [...new Set(works.map((p) => p.base))]; pick = {}; printerPick = {}; sorts = {};
+      if (works.length) for (const c of own) sorts[c.id] = B.factory(c, bases);
       for (const p of profs) {
         pick[p.base] ??= (() => { const m = B.match(p, all); return { ...m, to: m.id || (m.kind === "neu" ? NEW : ""), draft: B.suggest(p) }; })();
         const hit = D.printers(true).filter((x) => B.printerKey(x.name) === B.printerKey(p.printer)).sort((a, b) => a.archived - b.archived)[0];
@@ -1130,7 +1207,7 @@
     };
     const files = (dir) => h("input", { type: "file", multiple: true, ...(dir ? { webkitdirectory: true } : { accept: ".json" }), onchange: (e) => read(e.target.files) });
     return [h("div", { class: "card" }, h("ol", {}, h("li", {}, "Pfad kopieren: ", h("code", {}, path), " ", button("Kopieren", async () => { try { await navigator.clipboard.writeText(path); toast("Pfad kopiert."); } catch { toast("Kopieren ging nicht. Markiere den Pfad von Hand."); } }, "plain")), h("li", {}, "Auf „Ordner auswählen“ klicken, dort ⇧⌘G drücken, den Pfad einfügen und bestätigen.")),
-      h("label", { class: "button" }, "Ordner auswählen", files(true)), h("label", { class: "button soft" }, "Einzelne Dateien", files(false)), note("Die Dateien bleiben auf deinem Mac. Den K-Wert schreibst du in Bambu Studio in die Notizen, zum Beispiel K=0.021, dann kommt er mit."), status), profs.length > 0 && importList()];
+      h("label", { class: "button" }, "Ordner auswählen", files(true)), h("label", { class: "button soft" }, "Einzelne Dateien", files(false)), note("Der Browser fragt, ob er die Dateien hochladen darf. Damit ist nur das Lesen gemeint, sie bleiben auf deinem Mac. Den K-Wert schreibst du in Bambu Studio in die Notizen, zum Beispiel K=0.021, dann kommt er mit."), status), (profs.length > 0 || works.length > 0) && importList()];
   }
   const RANK = { fragen: 0, neu: 1, sicher: 2, bekannt: 3 };
   // Ein neuer Drucker bekommt die Düse, für die es Profile gibt. Bei mehreren Größen gilt 0,4 mm, sonst die kleinste.
@@ -1139,14 +1216,15 @@
   const missed = (targets) => profs.filter((p) => pick[p.base].to && printerPick[p.printer] && !targets.some((t) => t.base === p.base && t.from.has(p)));
   const missText = (p) => p.printer + " hat keine Düse mit " + String(p.diameter).replace(".", ",") + " mm";
   function importTargets() {
-    const res = new Map();
-    for (const p of [...profs].sort((a, b) => a.time - b.time)) {
-      const to = pick[p.base].to, pid = printerPick[p.printer];
+    const res = new Map(), own = works.flatMap((p) => Object.entries(sorts).filter(([, s]) => s.base === p.base).map(([id]) => ({ p, to: id, pid: D.printers().find((x) => B.printerKey(x.name) === B.printerKey(p.printer))?.id })));
+    // Zuerst die Profile von Bambu Lab, danach die eigenen. Ein eigenes Profil für dasselbe Filament geht vor.
+    for (const { p, to, pid } of [...own, ...[...profs].sort((a, b) => a.time - b.time).map((p) => ({ p, to: pick[p.base].to, pid: printerPick[p.printer] }))]) {
       if (!to || !pid) continue;
       const printer = pid === NEW ? { id: NEW + p.printer, name: p.printer, fresh: true, diameter: freshSize(p.printer) } : D.printers().find((x) => x.id === pid);
       if (!printer) continue;
-      for (const n of printer.fresh ? [{ id: "0", position: 0, diameter: printer.diameter }] : D.nozzles(printer)) {
-        if (Number(String(n.diameter || "0,4").replace(",", ".")) !== p.diameter) continue;
+      // Erst die Düse mit genau dieser Größe. Gibt es keine, bekommt das Filament eigene Werte für diese Größe.
+      const want = D.mm(p.diameter), built = printer.fresh ? [{ id: "0", position: 0, diameter: printer.diameter }] : D.nozzles(printer), same = built.filter((n) => D.mm(n.diameter) === want);
+      for (const n of same.length ? same : D.SIZES.includes(want) && (printer.fresh || !D.mixed(printer)) ? built.map((n) => D.sized(n, want)) : []) {
         const card = to === NEW ? NEW + p.base : to, old = printer.fresh || to === NEW ? {} : D.profile(to, printer.id, n.id), next = B.values(p, n.position, plate, old);
         const slot = [card, printer.id, n.id].join("|");
         res.set(slot, { from: new Set([...(res.get(slot)?.from ?? []), p]), base: p.base, card, printer, nozzle: n, old, next, changes: Object.keys(next).filter((k) => next[k] !== old[k]) });
@@ -1168,12 +1246,21 @@
         q.to === NEW && h("div", { class: "pair" }, field("Name", input({ value: d.name, maxLength: 100, oninput: (e) => { d.name = e.target.value; } })), field("Farbe", input({ value: d.color, maxLength: 60, placeholder: "z. B. Gelb", oninput: (e) => { d.color = e.target.value; } })),
           field("Rollen im Bestand", h("input", { type: "number", min: 0, max: 20, value: d.rolls, oninput: (e) => { d.rolls = Math.min(20, Math.max(0, Math.floor(Number(e.target.value)) || 0)); } })), field("Lagerort", select(placeOptions(undefined, false), d.place, (v) => { d.place = v; }))),
         hits.map((t) => h("p", { class: "note" }, h("b", {}, t.printer.name + " · " + (t.printer.fresh ? t.nozzle.diameter + " mm" : D.nozzleText(t.printer, t.nozzle)) + ": "), !t.changes.length ? "Schon aktuell" : VALUE_ROWS.filter(([k]) => t.changes.includes(k)).map(([k, l, u]) => l + " " + (t.old[k] ? t.old[k] + " → " : "") + t.next[k] + (u ? " " + u : "")).join(" · ") || "Betttemperaturen der Platten")),
+        q.to && !hits.length && !lost.some((p) => p.base === base) && h("p", { class: "note warn" }, "Hier kommen keine Druckwerte mit: In Bambu Studio gibt es dieses Profil nur für " + [...new Set(profs.filter((p) => p.base === base).map((p) => p.printer))].join(", ") + ". Wähle oben, zu welchem Drucker es gehört, oder lege das Profil in Bambu Studio für deinen Drucker an."),
         lost.filter((p) => p.base === base).map((p) => h("p", { class: "note warn" }, "Wird ausgelassen: " + missText(p) + ". Ergänze sie zuerst unter „Drucker und Düsen“.")));
     });
+    // Bambu Lab: Karte und Sorte. Gezeigt wird nur, was sich ändert. Offene Karten stehen oben.
+    const known = [...new Set(works.map((p) => p.base))].sort((a, b) => a.localeCompare(b, "de")), factory = Object.entries(sorts).map(([id, s]) => {
+      const c = all.find((x) => x.id === id); if (!c) return null;
+      const hits = targets.filter((t) => t.card === id && [...t.from].some((p) => p.system)), sizes = hits.map((t) => D.mm(t.nozzle.diameter)).sort(), fresh = hits.filter((t) => t.changes.length).length;
+      return [!s.base, h("div", { class: "card" }, h("div", { class: "row-pick" }, reel(c, cardLevel(c)), h("span", { class: "row-main" }, h("strong", {}, D.label(c)), h("small", {}, s.base ? (s.known ? "Verbunden mit " : "Passt zu ") + s.base : "Keine passende Sorte gefunden"))),
+        field("Sorte in Bambu Studio", select([["", s.base ? "Nicht übernehmen" : "Bitte wählen"], ...known.map((b) => [b, b])], s.base, (v) => { sorts[id] = { base: v, known: false }; render(); })),
+        s.base && note(sizes.length ? "Werte für " + sizes.join(", ") + " mm" + (fresh ? "" : " · Schon aktuell") : "Für deinen Drucker gibt es hier keine Werte."))];
+    }).filter(Boolean).sort((a, b) => b[0] - a[0]).map(([, e]) => e);
     const waiting = bases.filter((b) => pick[b].kind === "fragen" && !pick[b].to).length;
     const heads = h("div", { class: "card" }, Object.keys(printerPick).map((n) => field("Drucker „" + n + "“", select([["", "Nicht übernehmen"], ...D.printers().map((p) => [p.id, p.name]), [NEW, "Neu anlegen"]], printerPick[n], (v) => { printerPick[n] = v; render(); }))),
       field("Druckplatte, falls noch keine gewählt ist", select(Object.entries(D.PLATES), plate, (v) => { plate = v; localStorage.setItem(D.P + "studio-platte", v); render(); })));
-    box.append(h("h2", {}, profs.length + " Profile gefunden"), heads, ...items, button("Übernehmen", () => saveImport(targets)), waiting ? note(waiting + (waiting === 1 ? " Profil wartet" : " Profile warten") + " noch auf deine Auswahl und bleibt sonst weg.") : "");
+    box.append(heads, ...(factory.length ? [h("h2", {}, "Deine Filamente von Bambu Lab"), ...factory] : []), ...(profs.length ? [h("h2", {}, "Deine eigenen Profile (" + profs.length + ")"), ...items] : []), button("Übernehmen", () => saveImport(targets)), waiting ? note(waiting + (waiting === 1 ? " Profil wartet" : " Profile warten") + " noch auf deine Auswahl und bleibt sonst weg.") : "");
     return box;
   }
   async function saveImport(targets) {
@@ -1190,7 +1277,7 @@
           const rec = { id: crypto.randomUUID(), material: name, farbe: color, materialart: mat, hersteller: D.brandIn(name)[0] || D.vendorName(p.vendor), farbton: q.draft.farbton };
           recs.push(rec); id = made[key] = D.cardOf(rec);
           const n = q.draft.rolls; if (!used.has(q.draft.place)) used.set(q.draft.place, new Set(D.slots(q.draft.place).at.keys()));
-          stock.set(id, D.newRolls(q.draft.place, n, used.get(q.draft.place)));
+          stock.set(id, D.newRolls(q.draft.place, n, used.get(q.draft.place)).map(({ rest, ...x }) => x)); // Wie viel drauf ist, weiß nur die Person.
           if (n) add.set(q.draft.place, (add.get(q.draft.place) ?? 0) + n);
         }
         made[NEW + base] = id;
@@ -1199,8 +1286,14 @@
       if (own && p.fid && !own.bambuId) own.bambuId = p.fid;
       links[base] = id; if (p.fid) links["id:" + p.fid] = id;
     }
-    if (!Object.values(pick).some((q) => q.to)) return toast("Es ist nichts ausgewählt.");
+    if (!Object.values(pick).some((q) => q.to) && !Object.values(sorts).some((s) => s.base)) return toast("Es ist nichts ausgewählt.");
+    // Die Verbindung steht bei der Karte selbst. Sie bleibt, bis das Filament entfernt wird, auch wenn es leer ist.
+    for (const c of D.cards()) { const s = sorts[c.id]; if (s?.base && s.base !== c.bambuSorte) D.cardPatch(recs, c, { bambuSorte: s.base }); }
     const lost = missed(targets);
+    for (const t of targets) { // Eine frühere Auswahl wächst um die Größen, die aus Bambu Studio dazukommen.
+      const rec = recs.find((x) => D.cardOf(x) === (made[t.card] ?? t.card)), own = D.chosenSizes(rec), s = D.mm(t.nozzle.diameter);
+      if (own.length && !own.includes(s) && D.SIZES.includes(s)) rec.duesen = D.SIZES.filter((x) => x === s || own.includes(x)).join("|");
+    }
     if (lost.length && !await ask("Nicht alle Druckwerte passen", [...new Set(lost.map((p) => "„" + p.base + "“: " + missText(p) + "."))].concat("Diese Werte werden ausgelassen."), [["ja", "Rest übernehmen", ""], ["", "Zurück"]])) return;
     const answer = await room(add);
     if (answer.startsWith("umlagern:")) return go("umlagern/" + enc(answer.slice(9)));
@@ -1213,22 +1306,303 @@
     list.push([D.LINKS, links]);
     if (!write(list)) return;
     const saved = targets.filter((t) => t.changes.length).length, same = targets.length - saved, cards = stock.size, many = (n, one, more) => n > 0 && n + " " + (n === 1 ? one : more);
-    profs = []; pick = {};
+    profs = []; pick = {}; works = []; sorts = {};
     toast([many(cards, "Filament angelegt", "Filamente angelegt"), many(saved, "Druckprofil gespeichert", "Druckprofile gespeichert"), many(same, "war schon aktuell", "waren schon aktuell"), many(lost.length, "ausgelassen, Düse fehlt", "ausgelassen, Düse fehlt")].filter(Boolean).join(", ") + "."); go("bestand"); remind(add.keys());
   }
+
+  /* ---------- Restmengen aus dem AMS ---------- */
+  // Ein kleines Hilfsprogramm auf dem Mac fragt den Drucker. Die App spricht nur mit diesem Programm und stellt nichts um.
+  const HELPER = "http://127.0.0.1:" + (window.Probe?.hafen ?? 47653) + "/";
+  let ams = null, amsPick = [], amsNote = "", amsBusy = "";
+  const AMS_TEXT = { "code-fehlt": "Der Zugangscode deines Druckers fehlt noch.", abgelehnt: "Der Drucker hat den Zugangscode nicht angenommen. Lies ihn bitte noch einmal am Drucker ab.", "kein-drucker": "Der Drucker ist im Heimnetz nicht zu finden. Ist er eingeschaltet und nicht gerade mit einem Update beschäftigt?", "keine-angaben": "Der Drucker hat keine Angaben zum AMS geschickt.", abgebrochen: "Abgebrochen. Es wurde nichts gespeichert.", besetzt: "Es läuft schon eine Abfrage. Warte kurz und versuche es noch einmal.", fehler: "Das hat nicht geklappt. Versuche es bitte noch einmal." };
+  const amsPage = "bestand/ams", amsStep = (q) => q.to && !q.ask;
+  // Ein Klick gleicht ab. Alles Eindeutige wird sofort übernommen (Leons Wunsch), nur Unklares und neue Rollen führen auf eine Seite.
+  async function syncAms() {
+    if (amsBusy) return;
+    const from = location.hash, here = () => location.hash === from && !document.querySelector("dialog[open]"), busy = (v) => { amsBusy = v; sync.classList.toggle("busy", !!v); sync.setAttribute("aria-busy", String(!!v)); };
+    busy("ams"); ams = null; amsPick = []; amsNote = "Der Drucker wird gefragt …";
+    if (from === "#" + amsPage) render();
+    const a = await helper("ams", null, 60);
+    busy(""); amsNote = a.stand === "ok" ? "" : a.stand === "weg" ? "Das Hilfsprogramm auf diesem " + MACHINE + " antwortet nicht. Fragt der Browser, ob die Seite auf Geräte im lokalen Netzwerk zugreifen darf, erlaube es. Safari lässt die Verbindung nicht zu." : AMS_TEXT[a.stand] ?? AMS_TEXT.fehler;
+    ams = { stand: a.stand, list: a.stand === "ok" ? a.rollen.filter((x) => x.belegt) : [], empty: a.stand === "ok" ? a.rollen.filter((x) => !x.belegt).map((x) => x.nr) : [] };
+    // Beim allerersten Mal führt der Knopf direkt in die Einrichtung.
+    if (["weg", "alt", "code-fehlt"].includes(a.stand) && here() && !D.places().some((p) => p.drucker && D.meta(p.drucker).ams === "ja") && !D.allRolls().some((x) => x.roll.restAm)) { amsNote = ""; ams = null; setup = null; return go(amsSetup); }
+    if (a.stand !== "ok") return here() ? go(amsPage) : toast("Der Abgleich mit dem AMS hat nicht geklappt.");
+    matchAms();
+    if (ams.unsure) return here() ? go(amsPage) : toast("Wähle auf der Seite „AMS abgleichen“ noch den Drucker.");
+    applyAms(false, here());
+  }
+  const amsKnown = (x) => Number.isInteger(x.rest) && x.rest >= 0 && x.rest <= 100;
+  const amsTitle = (x, q) => (x.bambu ? q.name.trim() : D.fullTitle(D.vendorName(q.brand), q.name.trim()));
+  // Ohne Chip lässt sich eine Rolle nicht sicher erkennen. Ist sie viel voller als zuletzt, ist es wohl eine andere.
+  const amsFuller = (x, r) => amsKnown(x) && D.percent(r) !== null && x.rest > D.percent(r) + (r.restAm ? 5 : 25);
+  // Vorschlag je Fach. Zuerst der Chip, dann der Platz am Drucker, dann die einzige Rolle dieser Karte. Mehrdeutiges wird gefragt.
+  function matchAms() {
+    const all = D.cards(), rolls = D.allRolls(), used = new Set(), fits = ams.list.map((x) => B.amsCards(x, all)), at = (p, n) => D.slots(p.id, rolls).at.get(n);
+    const places = D.places().filter((p) => p.drucker && (ams.place === undefined || p.id === ams.place)).map((p) => [ams.list.filter((x, i) => fits[i].some((c) => c.id === at(p, x.nr)?.card.id)).length, p]).sort((a, b) => b[0] - a[0]), place = places[0]?.[1];
+    ams.unsure = places.length > 1 && places[0][0] === places[1][0]; if (ams.unsure) return;
+    ams.place ??= place?.id ?? "";
+    amsPick = ams.list.map((x) => { const c = B.suggest({ base: (B.generic(x) ? x.material : x.name || x.sorte) || "Filament", data: {} }), [brand, raw] = x.bambu ? ["", ""] : D.brandIn(c.name); return { to: "", ask: false, gone: "", brand, name: c.name.slice(raw.length).trim(), color: x.farbname || c.color }; });
+    const take = (i, x) => { amsPick[i].to = "r:" + x.key; used.add(x.key); }, open = (i) => !amsPick[i].to && !amsPick[i].gone && !amsPick[i].ask;
+    ams.list.forEach((x, i) => { if (!x.chip) return; const hit = rolls.find((r) => r.roll.chip === x.chip); if (hit) return take(i, hit); const old = all.find((c) => c.all.some((r) => r.archived && r.chip === x.chip)); if (old) amsPick[i].gone = D.label(old); });
+    // Eine Rolle mit einem anderen Chip ist sicher eine andere Rolle.
+    const mine = (i) => rolls.filter((r) => !used.has(r.key) && fits[i].some((c) => c.id === r.card.id) && (!r.roll.chip || !ams.list[i].chip));
+    const near = [(i) => mine(i).filter((r) => place && at(place, ams.list[i].nr)?.key === r.key), (i) => mine(i).filter((r) => place && r.roll.locationId === place.id), mine];
+    near.forEach((f, step) => ams.list.forEach((x, i) => {
+      if (!open(i)) return; const l = f(i); if (!l.length) return;
+      if (l.length === 1 && !amsFuller(x, l[0].roll) && (B.generic(x) ? step === 0 : B.amsSure(x, l[0].card))) take(i, l[0]); else amsPick[i].ask = true;
+    }));
+    ams.list.forEach((x, i) => { if (!open(i)) return; const c = fits[i][0]; if (fits[i].length === 1 && !B.generic(x) && B.amsSure(x, c)) amsPick[i].to = "k:" + c.id; else { if (!fits[i].length) amsPick[i].to = NEW; amsPick[i].ask = !!fits[i].length || !x.bambu || !x.name || !!amsTrouble(x, amsPick[i]); } });
+    ams.fits = fits.map((l) => l.map((c) => c.id));
+  }
+  function amsTrouble(x, q) {
+    if (q.to !== NEW) return "";
+    if (!q.name.trim() || !q.color.trim() || (!x.bambu && !q.brand.trim())) return "Bei Fach " + x.nr + " fehlt noch " + (x.bambu ? "Name oder Farbe." : "Marke, Name oder Farbe.");
+    const twin = D.sameCard(amsTitle(x, q), q.color.trim(), amsMaterial(x, q));
+    return twin ? "„" + D.label(twin) + "“ gibt es schon. Wähle es bei Fach " + x.nr + " aus." : "";
+  }
+  const amsMaterial = (x, q) => { const t = amsTitle(x, q); return D.material(t.replace(/^(.*)\bSupport\b/i, "$1Stützmaterial"), /support/i.test(t) ? "" : /\+/.test(t) && !/\+/.test(x.material) ? "" : x.material); };
+  // Der Abgleich legt die Rollen in der App in dasselbe Fach wie im AMS. Ihr fester Platz im Lagerort bleibt reserviert.
+  // Wer dort in der App noch liegt, aber nicht mehr im AMS ist, geht auf seinen festen Platz zurück, sonst zu „Ohne Lagerort“.
+  function amsMoves() {
+    const size = D.slotCount(ams.place), rolls = D.allRolls(), at = D.slots(ams.place, rolls).at, moves = new Map(), full = new Set(ams.empty); let back = 0;
+    ams.list.forEach((x, i) => { const q = amsPick[i]; if (!amsStep(q) || x.nr > size) return; full.add(x.nr); const r = q.to.startsWith("r:") && rolls.find((r) => "r:" + r.key === q.to); if (r) moves.set(r.key, relocate(r, ams.place, x.nr)); });
+    for (const n of full) { const x = at.get(n); if (!x || moves.has(x.key)) continue; const h = home(x.roll), to = h && !D.slots(h.id, rolls).at.has(h.nr) ? h : null; moves.set(x.key, relocate(x, to?.id ?? "", to?.nr)); back++; }
+    return { size, moves, back };
+  }
+  // Rollen im Drucker, für die im Lagerort noch kein fester Platz reserviert ist.
+  const numbered = () => shelfPlaces().filter((p) => D.slotCount(p.id));
+  const unplaced = () => (numbered().length ? D.allRolls().filter((x) => isPrinter(x.roll.locationId) && !home(x.roll)).sort((a, b) => (a.roll.fach ?? 99) - (b.roll.fach ?? 99)) : []);
+  let amsFresh = new Set();
+  function amsHint() {
+    const n = unplaced().length, wait = ams?.stand === "ok" ? ams.list.length : 0;
+    return [wait > 0 && group("", row({ name: rollCount(wait) + " im AMS noch unklar", sub: "Jetzt auswählen", href: amsPage })), n > 0 && group("", row({ name: "Noch kein Lagerplatz für " + rollCount(n), sub: "Jetzt zuordnen", href: amsPage }))];
+  }
+  /* ---------- AMS einrichten: Schritt für Schritt ---------- */
+  // Schritte: start (was gleich passiert), laden (Hilfsprogramm), suche, code, fertig.
+  let setup = null;
+  const PC = /Win/.test(navigator.platform || navigator.userAgent), MACHINE = PC ? "PC" : "Mac", FILES = { mac: "./hilfe/Filamentbibliothek-AMS-Mac.zip", windows: "./hilfe/Filamentbibliothek-AMS.exe" };
+  async function helper(path, data, seconds) {
+    try {
+      const r = await fetch(HELPER + path, { method: "POST", headers: { "X-Filament": "1" }, cache: "no-store", body: data ? JSON.stringify(data) : undefined, signal: AbortSignal.timeout(seconds * 1000) });
+      return r.ok ? await r.json() : { stand: r.status === 403 ? "alt" : "fehler" };
+    } catch { return { stand: "weg" }; }
+  }
+  const CODE_WHERE = [["Code nur Nullen?", "Tippe auf das Zeichen zum Erneuern neben dem Code."]];
+  function codeHelp(model) {
+    const p1 = /^P1/.test(model), a1 = /^A[12]/.test(model);
+    const way = p1 ? ["Geh am Drucker mit den Tasten zum Zahnrad.", "Öffne den Eintrag mit dem WLAN. Der Code steht ganz unten und heißt „Access Code“."]
+      : a1 ? ["Tippe am Drucker auf das Zahnrad.", "Blättere bis „Nur-LAN-Modus“ (LAN Only Mode) und öffne die Seite. Dort steht der Zugangscode.", "Siehst du keinen Code, schalte den Modus kurz ein, lies den Code ab und schalte ihn wieder aus."]
+      : ["Tippe am Drucker auf das Zahnrad.", "Öffne „Netzwerk“ oder „Nur-LAN-Modus“ (LAN Only Mode). Dort steht der Zugangscode (Access Code)."];
+    return h("details", { class: "help" }, h("summary", {}, "Wo finde ich den Code?"), h("ol", {}, [...way, "Der Code hat meist 8 Zeichen. Großbuchstaben und kleine Buchstaben sind verschieden."].map((t) => h("li", {}, t))), ...CODE_WHERE.map(([a, b]) => h("p", { class: "note" }, h("strong", {}, a), " " + b)), h("p", { class: "note" }, "Der Weg kann je nach Softwarestand des Druckers etwas anders heißen. Der Nur-LAN-Modus muss nicht eingeschaltet bleiben."));
+  }
+  const steps3 = (n) => h("div", { class: "steps", role: "img", "aria-label": "Schritt " + n + " von 4" }, [1, 2, 3, 4].map((i) => h("span", { class: i <= n ? "on" : "" })));
+  const setStep = (step, more) => { setup = { ...setup, busy: false, text: "", ...more, step }; if (location.hash === "#" + amsSetup) render(); };
+  const amsSetup = "einstellungen/ams";
+  async function setupCheck() {
+    setStep(setup.step, { busy: true, text: "Das Hilfsprogramm wird gesucht …" });
+    const a = await helper("status", null, 60);
+    if (a.stand === "weg" || a.stand === "alt") return setStep("laden", { old: a.stand === "alt", text: setup.asked ? "Das Hilfsprogramm antwortet noch nicht. Hast du es geöffnet und auf „Einrichten“ geklickt?" : "", asked: true });
+    setupSearch();
+  }
+  async function setupSearch() {
+    setStep("suche", { busy: true, found: null, text: "Drucker werden gesucht. Das dauert bis zu einer Minute …" });
+    const a = await helper("suche", null, 90);
+    if (a.stand === "weg") return setStep("laden", {});
+    const l = a.stand === "ok" ? a.drucker : [];
+    setStep(l.length === 1 ? "code" : "suche", { found: l, pick: l.length === 1 ? l[0] : null, text: l.length ? "" : a.stand === "kein-drucker" ? "" : AMS_TEXT[a.stand] ?? AMS_TEXT.fehler });
+  }
+  async function setupCode(code) {
+    setStep("code", { busy: true, text: "Der Code wird geprüft …" });
+    const a = await helper("einrichten", { kennung: setup.pick.kennung, code }, 90);
+    if (a.stand !== "ok") return setStep(a.stand === "weg" ? "laden" : "code", { text: AMS_TEXT[a.stand] ?? (a.stand === "weg" ? "" : AMS_TEXT.fehler) });
+    const n = a.ams.reduce((x, y) => x + y, 0), full = "Bambu Lab " + (a.drucker.modell || "Drucker"), list = D.printers(), model = D.plain(a.drucker.modell || "?"), hit = list.filter((p) => D.plain(p.name).split(/[^a-z0-9+]+/).join(" ").includes(model));
+    setStep("fertig", { ams: a.ams, total: n, full, printer: hit.length === 1 ? hit[0].id : "" });
+  }
+  // Der Drucker in der App bekommt so viele Plätze, wie das AMS Fächer hat. Mehr Plätze bleiben, zum Beispiel für eine Rolle hinten am Drucker.
+  function setupSave() {
+    let p = D.printers().find((x) => x.id === setup.printer), list = [];
+    if (!p) { p = { id: crypto.randomUUID(), name: setup.full }; if (D.printers(true).some((x) => D.plain(x.name) === D.plain(p.name))) return toast("Diesen Drucker gibt es schon. Wähle ihn aus."); list.push([D.PRINTERS, [...D.ownPrinters(), { ...p, diameters: ["0,4"] }]]); }
+    const at = printerPlace(p.id); if (!at || !(Number(at.platz) >= setup.total)) list.push(printerPlaceWrite(p.id, at?.name ?? p.name, String(setup.total)));
+    list.push(D.metaWrite(p.id, { ams: "ja" }));
+    if (!write(list)) return;
+    setup = null; ams = null; amsNote = ""; go("bestand"); syncAms();
+  }
+  function pageAmsSetup() {
+    head("AMS einrichten", "einstellungen", "", "", "Einstellungen");
+    if (phone) return note("Das geht am Mac oder PC, denn nur dort läuft das Hilfsprogramm. Deine Mengen siehst du danach auch hier.");
+    setup ??= { step: "start" };
+    const s = setup, say = s.text && h("p", { class: "note", role: "status" }, s.text), wait = (b) => { b.disabled = !!s.busy; return b; };
+    if (s.step === "start") return [steps3(1), note("Danach siehst du mit einem Klick, was im AMS liegt und wie viel noch auf jeder Rolle ist. Es wird nur gelesen, am Drucker ändert sich nichts."),
+      group("Das brauchst du", row({ name: "Bambu-Drucker mit AMS", sub: "Eingeschaltet und im selben Netzwerk wie dieser " + MACHINE }), row({ name: "Den Zugangscode", sub: "Er steht am Bildschirm des Druckers. Wo genau, zeigen wir dir gleich" })),
+      group("Gleich kommen Abfragen", row({ name: "Vom Browser: Geräte im lokalen Netzwerk", sub: "Bitte zulassen. Sonst erreicht die App das Hilfsprogramm nicht" }), !PC && row({ name: "Vom Mac: Geräte im lokalen Netzwerk finden", sub: "Bitte erlauben. Sonst findet das Hilfsprogramm den Drucker nicht" })),
+      note("Benutze dafür Chrome oder Edge. Safari lässt die Verbindung nicht zu."), say, wait(button("Los geht’s", setupCheck))];
+    if (s.step === "laden") { const other = PC ? "mac" : "windows", mine = PC ? "windows" : "mac"; return [steps3(2), note(s.old ? "Dein Hilfsprogramm ist älter als diese App. Lade es bitte neu und wähle „Erneuern“." : "Eine Internetseite darf nicht selbst im Heimnetz suchen. Das übernimmt ein kleines Hilfsprogramm auf diesem " + MACHINE + "."),
+      h("a", { class: "button", href: FILES[mine], download: "" }, "Für " + (PC ? "Windows" : "Mac") + " herunterladen"),
+      h("ol", { class: "todo" }, (PC ? ["Öffne die heruntergeladene Datei.", "Windows warnt vor unbekannten Programmen. Klicke auf „Weitere Informationen“ und dann auf „Trotzdem ausführen“.", "Klicke auf „Ja“."] : ["Öffne die heruntergeladene Datei und dann „Filamentbibliothek AMS“.", "Der Mac warnt, weil Apple das Programm nicht geprüft hat. Klicke auf „Fertig“.", "Öffne die Systemeinstellungen, dann „Datenschutz & Sicherheit“. Klicke ganz unten auf „Dennoch öffnen“.", "Klicke auf „Einrichten“."]).map((t) => h("li", {}, t))),
+      group("", h("a", { class: "row row-go", href: "./ams-hilfe.html", target: "_blank", rel: "noopener" }, h("span", { class: "row-main" }, h("strong", {}, "Anleitung mit Bildern"))), h("a", { class: "row", href: FILES[other], download: "" }, h("span", { class: "row-main" }, h("strong", {}, "Datei für " + (PC ? "Mac" : "Windows")), other === "windows" && h("small", {}, "Noch nicht auf einem echten PC getestet")))),
+      PC && note("Die Datei für Windows ist noch nicht auf einem echten PC getestet."), say, wait(button("Weiter", setupCheck))]; }
+    if (s.step === "suche") return [steps3(3), s.busy ? [say, note("Fragt dein " + MACHINE + ", ob das Hilfsprogramm Geräte im lokalen Netzwerk finden darf, erlaube es.")] : s.found?.length ? [note("Welcher Drucker ist deiner?"), h("div", { class: "list" }, s.found.map((d) => row({ name: "Bambu Lab " + (d.modell || "Drucker") + (d.name ? " · " + d.name : ""), sub: "Seriennummer endet auf " + d.ende, onclick: () => setStep("code", { pick: d }) })))]
+      : [note("Kein Drucker gefunden. Sieh bitte nach:"), h("ol", { class: "todo" }, ["Ist der Drucker eingeschaltet und mit dem WLAN verbunden?", "Ist dieser " + MACHINE + " im selben Netzwerk? Ein Gastnetz oder VPN trennt die Geräte.", ...(PC ? [] : ["Steht in den Systemeinstellungen unter „Datenschutz & Sicherheit“, „Lokales Netzwerk“ der Schalter bei „Filamentbibliothek AMS“ auf Ein?"]), "Macht der Drucker gerade ein Update? Dann warte kurz."].map((t) => h("li", {}, t))), say],
+      wait(button("Noch einmal suchen", setupSearch, s.found?.length ? "soft" : ""))];
+    if (s.step === "code") { const code = h("input", { type: "password", autocomplete: "off", required: true, maxLength: 32, spellcheck: false, autocapitalize: "none" }); return [steps3(3), group("Gefunden", row({ name: "Bambu Lab " + (s.pick.modell || "Drucker"), sub: "Seriennummer endet auf " + s.pick.ende }), s.found?.length > 1 && row({ name: "Anderen Drucker wählen", link: true, onclick: () => setStep("suche", {}) })),
+      h("form", { class: "card", onsubmit: (e) => { e.preventDefault(); const v = code.value.trim(); code.value = ""; if (v) setupCode(v); } }, field("Zugangscode", code), codeHelp(s.pick.modell || ""), wait(h("button", { class: "button" }, "Verbinden"))), say,
+      note("Der Code bleibt " + (PC ? "verschlüsselt auf diesem PC" : "im Schlüsselbund dieses Macs") + ". Er wird nicht in der App oder im Internet gespeichert.")]; }
+    const all = D.printers(), units = s.ams.length === 1 ? "1 AMS mit " + s.ams[0] + (s.ams[0] === 1 ? " Platz" : " Plätzen") : s.ams.length + " AMS mit zusammen " + s.total + " Plätzen";
+    return [steps3(4), group("Verbunden", row({ name: s.full, sub: units })), all.length > 0 && h("div", { class: "card" }, field("Welcher Drucker in der App ist das?", select([...(s.printer || all.length ? all.map((p) => [p.id, p.name]) : []), ["", "Neu anlegen: " + s.full]], s.printer, (v) => { s.printer = v; }))), button("Fertig und abgleichen", setupSave)];
+  }
+
+  function pageAms() {
+    head("AMS abgleichen", "bestand", "", "", "Bestand");
+    const open = unplaced(), wait = ams?.stand === "ok" && (ams.unsure || ams.list.length > 0);
+    if (phone) return [note("Abgleichen geht am Mac oder PC, denn nur dort läuft das Hilfsprogramm."), open.length > 0 && placeAms(open)];
+    if (wait) return ams.unsure ? [h("div", { class: "card" }, field("Welcher Drucker ist das?", select([["", "Bitte wählen"], ...D.places().filter((p) => p.drucker).map((p) => [p.id, p.name])], "", (v) => { if (!v) return; ams.place = v; matchAms(); applyAms(false, true); })))] : amsList();
+    const code = ["code-fehlt", "abgelehnt", "weg", "alt"].includes(ams?.stand), again = button(ams && ams.stand !== "ok" ? "Noch einmal versuchen" : "Jetzt abgleichen", () => syncAms(), code || open.length ? "soft" : ""), enter = code && button("AMS einrichten", () => { setup = null; go(amsSetup); });
+    again.disabled = !!amsBusy;
+    if (open.length && !amsNote) return placeAms(open);
+    return [amsNote ? h("p", { class: "note", role: "status" }, amsNote) : note("Fragt deinen Drucker nach den Rollen im AMS. Es wird nur gelesen, am Drucker ändert sich nichts."), enter, again, open.length > 0 && placeAms(open)];
+  }
+  // Neue Rollen bekommen ihren festen Platz im Lagerort. Er bleibt reserviert, solange sie im AMS liegen.
+  function placeAms(open) {
+    const map = D.slotMap(), free = numbered().flatMap((p) => Array.from({ length: D.slotCount(p.id) }, (_, i) => i + 1).filter((n) => isFree(p.id, n)).map((n) => p.id + "|" + n)), text = (v) => { const [id, n] = v.split("|"); return D.placeName(id) + " · " + slotName(id, Number(n)); };
+    const next = [...free], picks = new Map(open.map((x) => [x.key, !amsFresh.size || amsFresh.has(x.key) ? next.shift() ?? "" : ""]));
+    const ok = button("", () => {
+      const chosen = [...picks].filter(([, v]) => v);
+      if (new Set(chosen.map(([, v]) => v)).size < chosen.length) return toast("Ein Platz ist zweimal gewählt. Wähle für eine Rolle einen anderen.");
+      if (chosen.some(([, v]) => { const [id, n] = v.split("|"); return !isFree(id, Number(n)); })) { toast("Ein Platz ist inzwischen belegt."); return render(); }
+      const moved = commit(D.rollWrites(new Map(chosen.map(([key, v]) => { const [id, n] = v.split("|"); return [key, { heim: id, heimfach: Number(n) }]; }))));
+      if (!moved) return;
+      amsFresh = new Set(); const print = chosen.map(([key]) => moved.find((x) => x.key === key)).find((x) => x?.code && !x.fits);
+      toast(chosen.length === 1 ? "Platz vergeben." : chosen.length + " Plätze vergeben."); if (print) go(labelHref(print)); else go("bestand");
+    });
+    const paint = () => { const n = [...picks.values()].filter(Boolean).length; ok.disabled = !n; ok.textContent = n === 1 ? "Zuordnen und Etikett drucken" : "Zuordnen und Etiketten drucken"; };
+    paint();
+    return [h("h2", {}, "Noch kein Lagerplatz"), note("Der Platz bleibt für die Rolle reserviert, solange sie im AMS liegt."), !free.length && note("Im Lagerort ist gerade kein Platz frei."),
+      ...open.map((x) => h("div", { class: "card", "data-rolle": x.key }, h("div", { class: "row-pick" }, reel(x.card, D.fill(x.roll)), h("span", { class: "row-main" }, h("strong", {}, [brandOf(x.card), x.card.name, x.card.color].join(" · ")), h("small", {}, [map.get(x.key) ? "AMS-Fach " + map.get(x.key) : "Im Drucker", D.level(x.roll) ? D.restText(x.roll) : OPEN].join(" · ")))),
+        field("Platz im Lagerort", select([["", "Später zuordnen"], ...free.map((v) => [v, text(v)])], picks.get(x.key), (v) => { picks.set(x.key, v); paint(); })))),
+      ok, button("Später zuordnen", () => { amsFresh = new Set(); go("bestand"); }, "soft")];
+  }
+  // Nur Fächer, bei denen die App sich nicht sicher ist.
+  function amsList() {
+    const rolls = D.allRolls(), all = D.cards(), map = D.slotMap(), name = (x) => [x.bambu ? x.name.replace(/^Bambu /, "Bambu Lab ").replace(/ Matte$/, " Matt") : x.name || x.sorte, x.bambu && x.farbname].filter(Boolean).join(" · ");
+    const rollOpt = (r) => ["r:" + r.key, D.label(r.card) + " (" + [spot(r.roll, r.key, map), D.level(r.roll) && D.restText(r.roll)].filter(Boolean).join(", ") + ")"], cardOpt = (c) => ["k:" + c.id, "Neue Rolle: " + D.label(c)];
+    const cards = ams.list.map((x, i) => {
+      const q = amsPick[i], fit = ams.fits[i], first = rolls.filter((r) => fit.includes(r.card.id));
+      const text = q.gone ? "In der App ist diese Rolle leer: " + q.gone + ". Hole sie dort zuerst zurück." : q.to === NEW ? (x.bambu ? "Neu. Bitte Name und Farbe prüfen." : "Neu. Bitte Marke, Name und Farbe prüfen.") : "Welche Rolle ist das?";
+      const opts = [["", q.skip ? "Nicht übernehmen" : "Bitte wählen"], ...first.map(rollOpt), ...all.filter((c) => fit.includes(c.id)).map(cardOpt), [NEW, "Neues Filament anlegen"], ...rolls.filter((r) => !first.includes(r)).map(rollOpt), ...all.filter((c) => !fit.includes(c.id)).map(cardOpt)];
+      return h("div", { class: "card", "data-fach": x.nr }, h("div", { class: "row-pick" }, spool(x.farbe, amsKnown(x) ? String(x.rest) : ""), h("span", { class: "row-main" }, h("strong", {}, "Fach " + x.nr + " · " + name(x)), h("small", { class: "warn" }, text)), h("b", {}, amsKnown(x) ? x.rest + " %" : "?")),
+        !q.gone && field("Rolle in der App", select(opts, q.to, (v) => { q.to = v; render(); })),
+        q.to === NEW && [!x.bambu && field("Marke", input({ value: q.brand, maxLength: 60, placeholder: "Zum Beispiel SUNLU", oninput: (e) => { q.brand = e.target.value; } })), h("div", { class: "pair" }, field("Name", input({ value: q.name, maxLength: 100, oninput: (e) => { q.name = e.target.value; } })), field("Farbe", input({ value: q.color, maxLength: 60, oninput: (e) => { q.color = e.target.value; } })))]);
+    });
+    const ok = button("Übernehmen", () => applyAms(true, true)); ok.disabled = !amsPick.some((q) => q.to);
+    return [note("Alles andere ist schon abgeglichen. Hier ist sich die App nicht sicher."), ...cards, ok, button("Später", () => go("bestand"), "soft")];
+  }
+  function applyAms(manual, here) {
+    if (manual) { for (const [i, x] of ams.list.entries()) { const t = amsTrouble(x, amsPick[i]); if (t) return toast(t); } const l = amsPick.map((q) => q.to).filter((t) => t.startsWith("r:")); if (new Set(l).size < l.length) return toast("Zwei Fächer zeigen auf dieselbe Rolle. Wähle für eines eine andere."); }
+    if (manual) for (const q of amsPick) if (q.to) q.ask = false;
+    const now = Date.now(), changes = new Map(), fresh = new Map(), recs = D.records(), rolls = D.allRolls(), { size, moves, back } = amsMoves(), news = [], tints = new Map(); let known = 0, painted = 0;
+    for (const [i, x] of ams.list.entries()) {
+      const q = amsPick[i], value = { ...(amsKnown(x) ? { rest: x.rest, restAm: now } : {}), ...(x.chip ? { chip: x.chip } : {}) }; if (!amsStep(q)) continue;
+      if (q.to.startsWith("r:")) { changes.set(q.to.slice(2), x.chip ? value : { ...value, chip: undefined }); known += amsKnown(x); }
+      else {
+        let id = q.to.slice(2);
+        if (q.to === NEW) {
+          const name = amsTitle(x, q), color = q.color.trim(), mat = amsMaterial(x, q); let rec = [...fresh.values()].flat().map((f) => f.rec).find((r) => r && r.material === name && r.farbe === color);
+          if (!rec) { rec = { id: crypto.randomUUID(), material: name, farbe: color, materialart: mat, hersteller: x.bambu ? D.brandIn(name)[0] : D.vendorName(q.brand), farbton: x.farbe || "", ...(x.gewicht ? { gewicht: x.gewicht + " g" } : {}), ...(x.bambu ? { bambuSorte: x.name } : x.profil && !B.generic(x) ? { bambuId: x.profil } : {}) }; recs.push(rec); }
+          id = D.cardOf(rec); value.rec = rec;
+        }
+        // Eine neue Rolle liegt in der App im selben Fach wie im AMS. amsMoves macht es frei.
+        const free = x.nr <= size, { rest, ...base } = D.newRoll(free ? ams.place : "");
+        news.push(id + "|" + base.id); fresh.set(id, [...(fresh.get(id) ?? []), { ...base, ...value, ...(free ? { fach: x.nr } : {}) }]);
+      }
+      // Das Bild zeigt denselben Farbton wie Bambu Studio (Leons Wunsch), auch bei fremden Marken. Der Farbname bleibt.
+      const card = q.to.startsWith("r:") ? q.to.slice(2).split("|")[0] : q.to.startsWith("k:") ? q.to.slice(2) : "";
+      if (card && x.farbe && !tints.has(card)) tints.set(card, x.farbe);
+      // Ein Chip gehört nur zu einer Rolle.
+      if (x.chip) for (const r of rolls) if (r.roll.chip === x.chip && "r:" + r.key !== q.to && !changes.has(r.key)) changes.set(r.key, { chip: undefined });
+    }
+    const spots = D.slotMap(rolls), placed = [...moves].filter(([key, m]) => m.locationId === ams.place && !(spots.get(key) === m.fach && rolls.find((r) => r.key === key).roll.locationId === ams.place)).length;
+    for (const [key, m] of moves) changes.set(key, { ...changes.get(key), ...m });
+    const list = new Map(D.rollWrites(changes));
+    for (const [id, l] of fresh) list.set(D.STOCK + id, [...(list.get(D.STOCK + id) ?? D.stock(id)), ...l.map(({ rec, ...x }) => x)]);
+    // Bambu-Rollen außerhalb des AMS bekommen den Farbton aus der Farbliste von Bambu Lab.
+    for (const c of D.cards()) { const tone = tints.get(c.id) || (c.factory && B.shadeOf(c.bambuSorte || c.name, c.color)); if (tone && tone.toLowerCase() !== c.hex.toLowerCase()) { D.cardPatch(recs, c, { farbton: tone.toLowerCase() }); painted++; } }
+    if (painted || [...fresh.values()].flat().some((x) => x.rec)) list.set(D.ROLLS, recs);
+    const before = [...list.keys()].map((k) => [k, D.text(k)]), none = !ams.list.length;
+    if (list.size && !write([...list])) return;
+    // Was unklar ist, bleibt für die Seite stehen.
+    const left = manual ? [] : ams.list.map((x, i) => i).filter((i) => !amsStep(amsPick[i]));
+    Object.assign(ams, { list: left.map((i) => ams.list[i]), fits: left.map((i) => ams.fits[i]), empty: [] }); amsPick = left.map((i) => amsPick[i]);
+    if (!left.length) ams = null;
+    if (!manual) amsFresh = new Set(); for (const k of news) amsFresh.add(k);
+    const say = [known > 0 && (known === 1 ? "1 Menge" : known + " Mengen") + " aktualisiert", placed > 0 && rollCount(placed) + " ins AMS gelegt", news.length > 0 && (news.length === 1 ? "1 neue Rolle" : news.length + " neue Rollen"), back > 0 && rollCount(back) + " nicht mehr im AMS", painted > 0 && (painted === 1 ? "1 Farbe" : painted + " Farben") + " angepasst"].filter(Boolean).join(", ");
+    toast(say ? say + "." : none ? "Im AMS liegt gerade keine Rolle." : "Nichts übernommen.", list.size > 0 && (() => { if (write(before)) { ams = null; amsPick = []; amsFresh = new Set(); render(); } }));
+    if (!here) return;
+    if (left.length || (amsFresh.size && unplaced().some((x) => amsFresh.has(x.key)))) go(amsPage); else if (location.hash === "#" + amsPage) go("bestand"); else render();
+  }
+
+  /* ---------- Rechtsklick auf ein Filament, nur am Mac und PC ---------- */
+  let closeMenu = null;
+  function openMenu(name, items, x, y, origin) {
+    closeMenu?.();
+    const m = h("div", { class: "menu", role: "menu", "aria-label": name }, h("strong", {}, name), items.filter(Boolean).map(([text, run, cls]) => h("button", { type: "button", role: "menuitem", class: cls || "", onclick: () => { closeMenu(); run(); } }, text)));
+    const from = scrollY, outside = (e) => { if (!m.contains(e.target)) closeMenu(); }, off = (e) => { if (e.type !== "scroll" || Math.abs(scrollY - from) > 4) closeMenu?.(); };
+    const keys = (e) => {
+      const l = [...m.querySelectorAll("button")], i = l.indexOf(document.activeElement), to = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: l.length - 1 }[e.key];
+      if (e.key === "Escape" || e.key === "Tab") { e.preventDefault(); closeMenu(); origin?.focus?.({ preventScroll: true }); } else if (to !== undefined) { e.preventDefault(); l[(to + l.length) % l.length].focus(); }
+    };
+    closeMenu = () => { closeMenu = null; m.remove(); removeEventListener("pointerdown", outside, true); removeEventListener("keydown", keys, true); for (const n of ["scroll", "resize", "blur", "hashchange"]) removeEventListener(n, off); };
+    document.body.append(m);
+    m.style.left = Math.max(8, Math.min(x, innerWidth - m.offsetWidth - 8)) + "px"; m.style.top = Math.max(8, Math.min(y, innerHeight - m.offsetHeight - 8)) + "px";
+    addEventListener("pointerdown", outside, true); addEventListener("keydown", keys, true); for (const n of ["scroll", "resize", "blur", "hashchange"]) addEventListener(n, off);
+    m.querySelector("button").focus({ preventScroll: true });
+  }
+  function changeAmount(c, r) {
+    let v = D.level(r); const ok = sheet("Restmenge ändern", [note(D.label(c)), segment(LEFT, v, (x) => { v = x; ok.disabled = false; }, "Restmenge")], () => {
+      if (!v || !write(D.rollWrites(new Map([[c.id + "|" + r.id, amount(v)]])))) return false;
+      toast("Restmenge gespeichert."); render(); remind([r.locationId]);
+    });
+    ok.disabled = !v;
+  }
+  // Merkt das Filament in einem offenen Projekt vor. Die Rolle bleibt dabei an ihrem Platz.
+  function planFor(c) {
+    const open = D.projects().filter((p) => !p.closed && !p.lines.some((l) => l.cardId === c.id)), name = input({ maxLength: 80, placeholder: "z. B. Stadtmodell" }), gram = h("input", { type: "number", min: 0, step: 1, inputmode: "numeric", placeholder: "Kann leer bleiben" });
+    const named = field("Name des Projekts", name), pick = select([...open.map((p) => [p.id, p.name]), [NEW, "Neues Projekt …"]], open[0]?.id ?? NEW, () => { named.hidden = pick.value !== NEW; }); named.hidden = pick.value !== NEW;
+    sheet("Für Projekt vormerken", h("div", { class: "card" }, field("Projekt", pick), named, field("Gramm", gram, "Steht nach dem Slicen in Bambu Studio")), () => {
+      const fresh = pick.value === NEW, t = name.value.trim(); if (fresh && !t) { name.focus(); return false; }
+      const p = fresh ? { id: crypto.randomUUID(), name: t, lines: [] } : D.projects().find((x) => x.id === pick.value); if (!p) return false;
+      if (!write([saveProject({ ...p, lines: [...p.lines, { cardId: c.id, label: D.label(c), gramm: gram.value }] })])) return false;
+      toast(c.name + " " + c.color + " ist für „" + p.name + "“ vorgemerkt.");
+    });
+  }
+  const rollMenu = (c, r) => [["Öffnen", () => go(rollHref(c, r))], ["Lagerort ändern …", () => changePlace(c, r)], ["Restmenge ändern …", () => changeAmount(c, r)], ["Etikett drucken …", () => go("etikett/" + enc(c.id) + "/" + enc(labelCode({ card: c, roll: r, key: c.id + "|" + r.id }) || "ohne"))],
+    ["Für Projekt vormerken …", () => planFor(c)], ["Trocknung erfassen …", () => dry(c, r, window.Hersteller.drying(c.specs.trocknung))], ["Rolle ist leer …", () => emptyRoll(c, r, true), "deep"]];
+  function cardMenu(e) {
+    if (phone || !/^#?(bestand|$)/.test(location.hash) || location.hash === "#" + amsPage) return;
+    const el = e.target.closest?.("[data-menu],a[href^='#filament/']"); if (!el) return;
+    const [cid, rid] = el.dataset.menu ? el.dataset.menu.split("|") : ((p) => [decodeURIComponent(p[1]), p[2] === "rolle" ? decodeURIComponent(p[3]) : ""])(el.getAttribute("href").split("/")), c = D.card(cid); if (!c) return;
+    e.preventDefault();
+    const box = el.getBoundingClientRect(), x = e.clientX || box.left + 20, y = e.clientY || box.top + 20, show = (r) => openMenu(D.label(c) + (c.rolls.length > 1 ? " · " + spot(r, c.id + "|" + r.id) : ""), rollMenu(c, r), x, y, el), one = rid ? c.rolls.find((r) => r.id === rid) : c.rolls.length === 1 && c.rolls[0];
+    if (one) return show(one);
+    if (c.rolls.length) return openMenu(D.label(c) + ": welche Rolle?", [...c.rolls.map((r) => [spot(r, c.id + "|" + r.id) + " · " + (D.restText(r) || OPEN), () => show(r)]), ["Filament öffnen", () => go("filament/" + enc(c.id))]], x, y, el);
+    openMenu(D.label(c), [["Öffnen", () => go("filament/" + enc(c.id))], lastEmpty(c) && ["Leere Rolle zurückholen …", () => bringBack(c)], ["Neue Rolle anlegen …", () => go("anlegen/" + enc(c.id))], ["Für Projekt vormerken …", () => planFor(c)]], x, y, el);
+  }
+  view.addEventListener("contextmenu", cardMenu);
 
   /* ---------- Seiten ---------- */
   function head(text, to = null, add = "", addLabel = "", backText = "Zurück") {
     title.textContent = text; title.hidden = !text; document.title = (text || "Filament") + " · Filamentbibliothek";
     back.hidden = !to; if (to) { back.href = "#" + to; back.querySelector("span").textContent = backText; }
+    sync.hidden = phone || add !== "anlegen" || !D.places().some((p) => p.drucker && D.meta(p.drucker).ams !== "nein");
     plus.hidden = !add; if (add) { plus.href = "#" + add; plus.setAttribute("aria-label", addLabel); }
   }
-  const TABS = { bestand: 0, filament: 0, anlegen: 0, umlagern: 0, projekte: 1, projekt: 1, scan: 2, etikett: 2, trocknung: 3, einstellungen: 4 };
+  const TABS = { bestand: 0, filament: 0, anlegen: 0, umlagern: 0, mengen: 0, scan: 1, etikett: 1, projekte: 2, projekt: 2, trocknung: 3, einstellungen: 4 };
   function page() {
     const r = location.hash.slice(1).split("/").map((s) => { try { return decodeURIComponent(s); } catch { return s; } });
     const missing = () => { head("Nicht gefunden", "bestand", "", "", "Bestand"); return note("Diesen Eintrag gibt es nicht mehr."); };
     switch (r[0]) {
-      case "": case "bestand": return r[1] === "filament" ? (stockView = "bestand/filament", pageStock()) : (stockView = "bestand", D.cards().length ? pagePlaces() : pageStock());
+      case "": case "bestand": if (r[1] === "ams") return pageAms(); return r[1] === "filament" ? (stockView = "bestand/filament", pageStock()) : (stockView = "bestand", D.cards().length ? pagePlaces() : pageStock());
+      case "mengen": return pageAmounts();
       case "umlagern": return pageMove(r[1] ?? "");
       case "anlegen": return r[1] && !D.card(r[1]) ? missing() : pageCreate(r[1]);
       case "filament": {
@@ -1245,7 +1619,7 @@
       case "scan": return pageScan();
       case "etikett": return pageScan(D.card(r[1])?.id, r[2]);
       case "trocknung": return pageDry();
-      case "einstellungen": return { lagerorte: pagePlacesEdit, drucker: pagePrinters, sicherung: pageBackup, import: pageImport, kopie: () => window.Probe?.page({ h, head, note, button, field, group, row, toast, go, ask, D }) ?? missing() }[r[1]]?.() ?? pageSettings();
+      case "einstellungen": return { ams: pageAmsSetup, lagerorte: pagePlacesEdit, drucker: pagePrinters, sicherung: pageBackup, import: pageImport, kopie: () => window.Probe?.page({ h, head, note, button, field, group, row, toast, go, ask, D }) ?? missing() }[r[1]]?.() ?? pageSettings();
       default: { // Adresse von einem gedruckten Etikett
         const id = D.fromCode(r[0]);
         if (id) { history.replaceState(null, "", "#filament/" + enc(id)); return page(); }
@@ -1269,6 +1643,7 @@
     document.getElementById("damaged").hidden = !D.broken();
   }
   let lastHash = location.hash;
+  sync.onclick = () => syncAms();
   window.addEventListener("hashchange", () => { document.querySelectorAll("dialog.sheet[open]").forEach((d) => { d.close(); d.remove(); }); if (location.hash.slice(1, 8) !== "anlegen" && location.hash.slice(1, 9) !== "umlagern") draft = null; render(); if (lastHash !== location.hash) window.scrollTo(0, 0); lastHash = location.hash; });
   window.addEventListener("storage", (e) => { if (e.key?.startsWith(D.P + "filament-") && !view.querySelector("form")) render(); });
   if (!D.probe && "serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("./sw.js").catch(() => {});

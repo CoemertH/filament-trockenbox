@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self'">
+<title>AMS verbinden · Filamentbibliothek</title>
+<link rel="icon" href="../icon-192.png">
+<style>
+:root{color-scheme:light dark;--bg:#f3f2ee;--card:#fff;--ink:#1b1c1a;--dim:#62645f;--tint:#2f5747;--on:#fff;--line:#dcdbd5;--win:#fbfbfa;--mark:#d9e6df}
+@media(prefers-color-scheme:dark){:root{--bg:#171816;--card:#232422;--ink:#f1f1ee;--dim:#a9aba5;--tint:#9cc9b4;--on:#13231c;--line:#3a3b38;--win:#2c2d2a;--mark:#2b3f36}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:1.0625rem/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}main{max-width:46rem;margin:auto;padding:1.5rem 1.1rem 4rem}a{color:var(--tint)}h1{font-size:2rem;line-height:1.15;margin:.8rem 0 .4rem}h2{font-size:1.35rem;margin:2.2rem 0 .7rem}p{margin:.4rem 0}.dim,figcaption{color:var(--dim);font-size:.94rem}
+nav{display:flex;flex-wrap:wrap;gap:.5rem;margin:1rem 0}nav a{padding:.55rem 1.1rem;border-radius:9rem;background:var(--mark);text-decoration:none;font-weight:600}
+ol{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:minmax(0,1fr);gap:.9rem;counter-reset:s}ol>li{counter-increment:s;background:var(--card);border-radius:1.1rem;padding:1rem 1.1rem;display:grid;grid-template-columns:minmax(0,1fr);gap:.8rem}ol>li>p{margin:0;padding-left:2.3rem;position:relative}ol>li>p:before{content:counter(s);position:absolute;left:0;top:0;width:1.6rem;height:1.6rem;border-radius:50%;background:var(--tint);color:var(--on);font-size:.9rem;font-weight:700;display:grid;place-items:center}
+.w{background:var(--win);border:1px solid var(--line);border-radius:.8rem;padding:1rem;max-width:25rem;width:100%;margin:auto;font-size:.9rem;line-height:1.4;box-shadow:0 .4rem 1.4rem #0001}.w b{display:block;margin-bottom:.3rem}.b{display:flex;gap:.5rem;justify-content:flex-end;flex-wrap:wrap;margin-top:.9rem}.b i,.r i{font-style:normal;padding:.35rem .9rem;border-radius:.5rem;border:1px solid var(--line);white-space:nowrap}.hit{background:var(--tint);color:var(--on);border-color:var(--tint)!important;outline:3px solid var(--mark);outline-offset:2px;font-weight:600}.r{display:flex;flex-wrap:wrap;align-items:center;gap:.8rem;justify-content:space-between}.r+.r{border-top:1px solid var(--line);margin-top:.7rem;padding-top:.7rem}.link{color:var(--tint);text-decoration:underline;font-weight:600;outline:3px solid var(--mark);outline-offset:3px;border-radius:.2rem}.sw{width:2.6rem;height:1.5rem;border-radius:9rem;background:var(--tint);position:relative;flex:none}.sw:after{content:"";position:absolute;right:.15rem;top:.15rem;width:1.2rem;height:1.2rem;border-radius:50%;background:#fff}
+.box{background:var(--card);border-radius:1.1rem;padding:1rem 1.1rem}
+</style>
+<main>
+<a href="./">‹ Zur Filamentbibliothek</a>
+<h1>AMS verbinden</h1>
+<p>So richtest du das Hilfsprogramm ein. Das dauert wenige Minuten und ist nur einmal nötig.</p>
+<nav><a href="#mac">Mac</a><a href="#windows">Windows</a><a href="#code">Zugangscode</a><a href="#hilfe">Klappt nicht?</a></nav>
+<p class="dim">Die Bilder sind nachgezeichnet. Bei dir kann der Wortlaut etwas anders sein.</p>
+
+<h2 id="mac">Mac</h2>
+<ol>
+<li><p>Klicke in der App auf „Für Mac herunterladen“ und öffne die Datei im Ordner „Downloads“. Daneben erscheint „Filamentbibliothek AMS“. Öffne es.</p></li>
+<li><p>Der Mac warnt, weil Apple das Programm nicht geprüft hat. Klicke auf „Fertig“, nicht auf „Papierkorb“.</p><div class="w"><b>„Filamentbibliothek AMS“ nicht geöffnet</b>Apple konnte nicht überprüfen, ob das Programm frei von Schadsoftware ist.<div class="b"><i>In den Papierkorb legen</i><i class="hit">Fertig</i></div></div></li>
+<li><p>Öffne die Systemeinstellungen, dann „Datenschutz &amp; Sicherheit“. Klicke weiter unten auf „Dennoch öffnen“ und bestätige mit deinem Mac-Passwort oder Fingerabdruck.</p><div class="w"><div class="r"><span>„Filamentbibliothek AMS“ wurde blockiert, um deinen Mac zu schützen.</span><i class="hit">Dennoch öffnen</i></div></div></li>
+<li><p>Klicke auf „Einrichten“.</p><div class="w"><b>Filamentbibliothek</b>Das Hilfsprogramm verbindet die Filamentbibliothek mit deinem Bambu-Drucker. Es liest nur, was im AMS liegt.<div class="b"><i>Abbrechen</i><i class="hit">Einrichten</i></div></div></li>
+<li><p>Gehe zurück in die App und klicke auf „Weiter“. Fragt der Browser oder der Mac nach Geräten im lokalen Netzwerk, erlaube es.</p><div class="w"><b>„Filamentbibliothek AMS“ möchte Geräte in deinem lokalen Netzwerk finden.</b><div class="b"><i>Nicht erlauben</i><i class="hit">Erlauben</i></div></div></li>
+</ol>
+
+<h2 id="windows">Windows</h2>
+<p class="dim">Diese Datei ist noch nicht auf einem echten PC getestet. Sag bitte Bescheid, wenn etwas nicht klappt.</p>
+<ol>
+<li><p>Klicke in der App auf „Für Windows herunterladen“ und öffne die Datei. Warnt der Browser beim Herunterladen, wähle „Behalten“.</p></li>
+<li><p>Windows warnt vor unbekannten Programmen. Klicke auf „Weitere Informationen“.</p><div class="w"><b>Der Computer wurde durch Windows geschützt</b>Der Start einer unbekannten App wurde verhindert. <span class="link">Weitere Informationen</span><div class="b"><i>Nicht ausführen</i></div></div></li>
+<li><p>Klicke auf „Trotzdem ausführen“.</p><div class="w"><b>Der Computer wurde durch Windows geschützt</b>App: Filamentbibliothek-AMS.exe<br>Herausgeber: Unbekannter Herausgeber<div class="b"><i class="hit">Trotzdem ausführen</i><i>Nicht ausführen</i></div></div></li>
+<li><p>Klicke auf „Ja“.</p><div class="w"><b>Filamentbibliothek</b>Es liest nur, was im AMS liegt. Jetzt einrichten?<div class="b"><i class="hit">Ja</i><i>Nein</i></div></div></li>
+<li><p>Gehe zurück in die App und klicke auf „Weiter“. Fragt der Browser nach Geräten im lokalen Netzwerk, erlaube es.</p></li>
+</ol>
+
+<h2 id="code">Zugangscode</h2>
+<div class="box"><p>Er steht am Bildschirm des Druckers und hat meist 8 Zeichen.</p><p><strong>P1P und P1S:</strong> Zahnrad, dann der Eintrag mit dem WLAN. Der Code steht ganz unten.</p><p><strong>A1 und A1 mini:</strong> Zahnrad, dann blättern bis „Nur-LAN-Modus“. Siehst du keinen Code, schalte den Modus kurz ein, lies ihn ab und schalte ihn wieder aus.</p><p><strong>Andere Drucker:</strong> Zahnrad, dann „Netzwerk“ oder „Nur-LAN-Modus“.</p><p class="dim">Je nach Softwarestand kann der Weg etwas anders heißen.</p></div>
+
+<h2 id="hilfe">Klappt nicht?</h2>
+<div class="box"><p><strong>Das Hilfsprogramm antwortet nicht.</strong> Benutze Chrome oder Edge, Safari lässt die Verbindung nicht zu. Hast du die Frage des Browsers abgelehnt, klicke links neben der Adresse auf das Symbol und erlaube das lokale Netzwerk.</p><p><strong>Kein Drucker gefunden.</strong> Drucker und Computer müssen im selben Netzwerk sein. Ein Gastnetz oder VPN trennt sie. Am Mac muss der Schalter unter „Datenschutz &amp; Sicherheit“, „Lokales Netzwerk“ an sein.</p><div class="w"><div class="r"><span>Filamentbibliothek AMS</span><span class="sw" role="img" aria-label="Schalter steht auf Ein"></span></div></div><p><strong>Wieder entfernen.</strong> Öffne die heruntergeladene Datei noch einmal und wähle am Mac „Entfernen“, unter Windows „Nein: entfernen“. Der gespeicherte Zugangscode wird mit gelöscht.</p></div>
+</main>
+</html>
