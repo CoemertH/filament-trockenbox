@@ -1,7 +1,7 @@
 // Hält die App offline verfügbar. Online gilt immer die neueste Fassung.
-const CACHE = "filament-96", PREFIX = "filament-";
-const FILES = ["./", "./index.html", "./app.css?v=96", "./karten.js?v=96", "./daten.js?v=96", "./farben.js?v=96", "./bambu.js?v=96", "./hersteller.js?v=96", "./filament-privacy.js?v=36", "./filament-qrcode.js", "./filament-jsqr.js",
-  "./filament-label-core.js?v=96", "./filament-config.js?v=38", "./filament-merge.js?v=96", "./filament-sync.js?v=96", "./manifest.webmanifest", "./app.js?v=96", "./etikett.html", "./etikett.js?v=96", "./icon-180.png", "./icon-192.png"];
+const CACHE = "filament-97", PREFIX = "filament-";
+const FILES = ["./", "./index.html", "./app.css?v=97", "./karten.js?v=97", "./daten.js?v=97", "./farben.js?v=97", "./bambu.js?v=97", "./hersteller.js?v=97", "./filament-privacy.js?v=36", "./filament-qrcode.js", "./filament-jsqr.js",
+  "./filament-label-core.js?v=97", "./filament-config.js?v=38", "./filament-merge.js?v=97", "./filament-sync.js?v=97", "./manifest.webmanifest", "./app.js?v=97", "./etikett.html", "./etikett.js?v=97", "./icon-180.png", "./icon-192.png"];
 self.addEventListener("install", (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: "reload" })))).then(() => self.skipWaiting())));
 self.addEventListener("activate", (e) => e.waitUntil(caches.keys()
   .then((keys) => Promise.all(keys.filter((k) => k.startsWith(PREFIX) && k !== CACHE).map((k) => caches.delete(k))))
@@ -9,7 +9,7 @@ self.addEventListener("activate", (e) => e.waitUntil(caches.keys()
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   // „reload“ ist die Suche nach einer neuen Fassung. Sie darf nie aus dem Speicher beantwortet werden.
-  if (e.request.method !== "GET" || url.origin !== location.origin || e.request.cache === "reload") return;
+  if (e.request.method !== "GET" || url.origin !== location.origin || e.request.cache === "reload" || url.pathname.includes("/hilfe/")) return;
   e.respondWith(fetch(e.request).then((r) => {
     if (r.ok && !url.searchParams.has("e")) { const copy = r.clone(); e.waitUntil(caches.open(CACHE).then((c) => c.put(e.request, copy))); }
     return r;

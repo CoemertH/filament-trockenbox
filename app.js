@@ -252,6 +252,7 @@
   const slotInput = (v) => h("input", { type: "number", min: 1, max: 99, step: 1, inputmode: "numeric", value: v ?? "", placeholder: "z. B. 4" });
   function printerForm(done) {
     const name = input({ required: true, maxLength: 80, placeholder: "z. B. Bambu Lab X2D" }), dia = select(SIZES, "0,4"), dia2 = select(SIZES, "0,4"), side = field("Größe der Nebendüse", dia2), slots = slotInput();
+    let has = "";
     let count = 1; side.hidden = true;
     const two = h("input", { type: "checkbox", onchange: () => { side.hidden = !two.checked; } });
     const twoRow = h("label", { class: "row-pick" }, two, h("span", { class: "row-main" }, h("strong", {}, "Nebendüse einrichten"), h("small", {}, "Nur wenn eine zweite Düse andere Werte braucht, zum Beispiel beim X2D.")));
@@ -259,11 +260,13 @@
       e.preventDefault(); const t = name.value.trim(), id = crypto.randomUUID(), extra = two.checked && count === 1; if (!t) return name.focus();
       if (D.printers(true).some((p) => D.plain(p.name) === D.plain(t))) return toast("Diesen Drucker gibt es schon.");
       const list = [[D.PRINTERS, [...D.ownPrinters(), { id, name: t, diameters: extra ? [dia.value, dia2.value] : Array(count).fill(dia.value) }]]];
-      if (count > 1) list.push(D.metaWrite(id, { separateNozzles: false }));
+      if (!has) return toast("Hast du ein Bambu AMS? Wähle Ja oder Nein.");
+      list.push(D.metaWrite(id, { ams: has === "ja" ? "offen" : "nein", ...(count > 1 ? { separateNozzles: false } : {}) }));
       if (slots.value) list.push(printerPlaceWrite(id, t, slots.value));
-      if (write(list)) { toast("Drucker angelegt."); done(); }
+      if (write(list)) { toast(has === "ja" && !phone ? "Drucker angelegt. Das AMS richtest du beim ersten Abgleich ein." : "Drucker angelegt."); done(); }
     } }, field("Name", name), h("div", { class: "pair" }, field("Düse", dia), h("div", { class: "field" }, h("span", {}, "Anzahl gleicher Düsen"), stepper(1, 1, 12, (n) => { count = n; twoRow.hidden = n > 1; side.hidden = n > 1 || !two.checked; }))), twoRow, side,
-      field("Plätze für Rollen am Drucker", counter(slots), "Zum Beispiel 4 bei einem AMS. Du siehst dann im Bestand, welche Rollen im Drucker sind."), h("button", { class: "button" }, "Drucker anlegen"));
+      h("div", { class: "field" }, h("span", {}, "Hast du ein Bambu AMS?"), segment([["ja", "Ja"], ["nein", "Nein"]], "", (v) => { has = v; if (v === "ja" && !slots.value) slots.value = "4"; }, "Hast du ein Bambu AMS?"), h("small", {}, "Damit liest die App später aus, welche Rollen eingelegt sind.")),
+      field("Plätze für Rollen am Drucker", counter(slots), "Bei einem AMS meist 4. Beim ersten Abgleich wird die Zahl geprüft."), h("button", { class: "button" }, "Drucker anlegen"));
   }
   // Lagerorte und Drucker als Regal mit nummerierten Plätzen.
   function shelves(gone = []) {
@@ -274,7 +277,7 @@
       const here = rolls.filter((x) => (x.roll.locationId || "") === id), left = id ? D.free(id, rolls) : null, grid = D.slotCount(id) ? D.slots(id, rolls) : null, away = id ? rolls.filter((x) => x.roll.heim === id && x.roll.heimfach && x.roll.locationId !== id).length : 0;
       if (!id && !here.length) return;
       const tile = (n, x) => h("a", { class: "slot", "data-key": x.key, "data-nr": n, draggable: "false", href: "#" + rollHref(x.card, x.roll), "aria-label": "Platz " + n + ": " + D.label(x.card) + ", " + calText(x.card) + ", " + (D.level(x.roll) ? D.restText(x.roll) : OPEN) }, h("b", {}, D.slotCode(id, n) || n), reel(x.card, D.fill(x.roll)), h("strong", {}, x.card.color), h("small", {}, brandOf(x.card)), h("small", {}, x.card.name), !D.level(x.roll) && openTag(), printer && bare.has(x.key) && h("span", { class: "amount" }, "Kein Lagerplatz"));
-      const empty = (n, back) => h("div", { class: "slot slot-empty" + (back ? " slot-away" : ""), "data-nr": n }, h("b", {}, D.slotCode(id, n) || n), back ? reel(back.card, D.fill(back.roll)) : spool(""), h("small", {}, back ? back.card.color + (back.roll.projekt ? " im Projekt" : " im Drucker") : "frei"));
+      const empty = (n, back) => h("div", { class: "slot slot-empty" + (back ? " slot-away" : ""), "data-nr": n, ...(back ? { "data-menu": back.key } : {}) }, h("b", {}, D.slotCode(id, n) || n), back ? reel(back.card, D.fill(back.roll)) : spool(""), h("small", {}, back ? back.card.color + (back.roll.projekt ? " im Projekt" : " im Drucker") : "frei"));
       const info = [printer && "Drucker", left < 0 ? "Überfüllt, " + D.freeText(left) : D.freeText(left), away > 0 && away + " reserviert"].filter(Boolean).join(" · ");
       const box = h("div", { class: "list place" + (left < 0 ? " place-over" : ""), "data-place": id }), bar = h("div", { class: "move-bar", hidden: true });
       const start = phone && here.length > 0 && h("button", { type: "button", class: "move-start", "aria-label": "Rollen aus " + name + " verschieben", onclick: () => marker(box, bar, start, id, here) }, "Verschieben");
@@ -816,19 +819,21 @@
 
   /* ---------- Rolle ---------- */
   // Restmenge, Lagerort und Trocknung einer Rolle, für die Filamentkarte.
+  // Rolle leer melden. stay: Aus dem Rechtsklick-Menü bleibt man in der Übersicht.
+  async function emptyRoll(c, r, stay) {
+    const key = c.id + "|" + r.id;
+    const last = c.rolls.length === 1 && !D.buy(c.id);
+    const a = await ask("Ist die Rolle leer?", "Ihr Platz wird frei. " + (last ? "Es ist die letzte Rolle „" + D.label(c) + "“. " : "") + "Du kannst sie später zurückholen.", [...(last ? [["kauf", "Leer und nachkaufen", ""], ["ja", "Leer, nicht nachkaufen"]] : [["ja", "Ja, leer", ""]]), ["", "Abbrechen"]]);
+    if (!a) return stay || render();
+    if (!write([...D.rollWrites(new Map([[key, emptied({ roll: r, key })]])), ...(a === "kauf" ? [D.buyWrite(c.id, true)] : [])])) return;
+    const undo = () => { if (write([...D.rollWrites(new Map([[key, { archived: undefined, altfach: undefined, leerSeit: undefined, ...Object.fromEntries(KEEP.map((k) => [k, r[k]])) }]])), ...(a === "kauf" ? [D.buyWrite(c.id, false)] : [])])) render(); };
+    stay ? render() : go("filament/" + enc(c.id)); toast("Rolle ist leer, der Platz ist frei.", undo); remind([r.locationId]);
+  }
   function rollParts(c, r) {
     const key = c.id + "|" + r.id, change = (x) => write(D.rollWrites(new Map([[key, x]]))), rec = window.Hersteller.drying(c.specs.trocknung), last = D.lastDry(r);
     const project = r.projekt && D.projects().find((p) => p.id === r.projekt);
-    async function empty() {
-      const last = c.rolls.length === 1 && !D.buy(c.id);
-      const a = await ask("Ist die Rolle leer?", "Ihr Platz wird frei. " + (last ? "Es ist die letzte Rolle „" + D.label(c) + "“. " : "") + "Du kannst sie später zurückholen.", [...(last ? [["kauf", "Leer und nachkaufen", ""], ["ja", "Leer, nicht nachkaufen"]] : [["ja", "Ja, leer", ""]]), ["", "Abbrechen"]]);
-      if (!a) return render();
-      if (!write([...D.rollWrites(new Map([[key, emptied({ roll: r, key })]])), ...(a === "kauf" ? [D.buyWrite(c.id, true)] : [])])) return;
-      const undo = () => { if (write([...D.rollWrites(new Map([[key, { archived: undefined, altfach: undefined, leerSeit: undefined, ...Object.fromEntries(KEEP.map((k) => [k, r[k]])) }]])), ...(a === "kauf" ? [D.buyWrite(c.id, false)] : [])])) render(); };
-      go("filament/" + enc(c.id)); toast("Rolle ist leer, der Platz ist frei.", undo); remind([r.locationId]);
-    }
     const due = labelsDue().find((x) => x.key === key), nr = D.slotMap().get(key), at = home(r), code = at && slotName(at.id, at.nr), away = at && !(at.id === r.locationId && at.nr === nr), tip = [rec.temperature && rec.temperature + " °C", rec.hours && rec.hours + " Std."].filter(Boolean).join(" · ");
-    return [h("section", {}, h("h2", {}, "Restmenge"), segment([...LEFT, ["leer", "Leer"]], D.level(r), (v) => { if (v === "leer") return empty(); if (change(amount(v))) { Object.assign(r, amount(v)); document.getElementById("amount-row").replaceWith(amountRow(c, r)); document.querySelector("#view .spool")?.replaceWith(spool(c.hex, v)); toast("Restmenge gespeichert."); remind([r.locationId]); document.getElementById("open-amount")?.remove(); } }, "Restmenge"), !D.level(r) && h("p", { class: "note amount", id: "open-amount" }, "Die Menge ist noch offen. Bitte auswählen."), amountRow(c, r)),
+    return [h("section", {}, h("h2", {}, "Restmenge"), segment([...LEFT, ["leer", "Leer"]], D.level(r), (v) => { if (v === "leer") return emptyRoll(c, r); if (change(amount(v))) { Object.assign(r, amount(v)); document.getElementById("amount-row").replaceWith(amountRow(c, r)); document.querySelector("#view .spool")?.replaceWith(spool(c.hex, v)); toast("Restmenge gespeichert."); remind([r.locationId]); document.getElementById("open-amount")?.remove(); } }, "Restmenge"), !D.level(r) && h("p", { class: "note amount", id: "open-amount" }, "Die Menge ist noch offen. Bitte auswählen."), amountRow(c, r)),
       group("Lagerort", row({ name: (isPrinter(r.locationId) ? "Im Drucker: " : "") + D.placeName(r.locationId), value: nr ? slotName(r.locationId, nr) : "" }),
         away && row({ name: "Fester Platz", sub: "Bleibt für diese Rolle reserviert", value: code }),
         away && !r.projekt && row({ name: "Zurück auf " + code + " legen", link: true, onclick: () => drop(key, at.id, at.nr, true) }),
@@ -1102,10 +1107,41 @@
     const sync = document.getElementById("sync-state").textContent;
     return [D.probe && group("Testversion", row({ name: "Kopie deines Bestands laden", sub: "Dein echter Bestand bleibt unberührt", href: "einstellungen/kopie" })),
       group("Einrichten", row({ name: "Lagerorte", value: String(shelfPlaces().length || ""), href: "einstellungen/lagerorte" }), row({ name: "Drucker und Düsen", value: D.printers().map((p) => p.name.replace(/^Bambu Lab /, "")).join(", "), href: "einstellungen/drucker" })),
-      group("Daten", row({ name: "Aus Bambu Studio übernehmen", sub: phone ? "Geht am Mac" : "", href: "einstellungen/import" }), row({ name: "Mit AMS abgleichen", sub: phone ? "Geht am Mac" : "", href: "bestand/ams" }), row({ name: "Datensicherung", href: "einstellungen/sicherung" }),
+      group("Daten", row({ name: "Aus Bambu Studio übernehmen", sub: phone ? "Geht am Mac" : "", href: "einstellungen/import" }), row({ name: "Mit AMS abgleichen", sub: phone ? "Geht am Mac oder PC" : "", href: "bestand/ams" }), !phone && row({ name: "AMS einrichten", sub: "Drucker suchen, Zugangscode eingeben", href: amsSetup }), row({ name: "Datensicherung", href: "einstellungen/sicherung" }),
         !D.probe && h("button", { type: "button", class: "row row-go", "data-sync-open": true }, h("span", { class: "row-main" }, h("strong", {}, "Geräteabgleich"), h("small", { "data-sync-status": true }, sync)))),
+      window.FilamentFreunde?.admin && group("Freunde", row({ name: "Freunde einladen", sub: "Nur wen du einlädst, kann die App benutzen", href: "einstellungen/freunde" })),
       group("Version", row({ name: "Nach neuer Version suchen", value: NAME, link: true, onclick: checkNow })),
       h("p", { class: "note center" }, NAME + (D.probe ? " (Testversion)" : ""), h("br"), h("a", { href: "./datenschutz.html" }, "Datenschutz"), " · ", h("a", { href: "./drittanbieter.html" }, "Software-Lizenzen"))];
+  }
+  /* ---------- Freunde einladen, nur für den Betreiber ---------- */
+  document.addEventListener("filament-freunde", () => { if (/^#einstellungen(\/freunde)?$/.test(location.hash)) render(); });
+  let invited = null, fresh = null;
+  const inviteText = (f) => "Hallo" + (f.name ? " " + f.name : "") + ",\n\nich lade dich zur Filamentbibliothek ein. Damit behältst du deine Filamente im Blick: was da ist, wo es liegt und wie viel noch auf der Rolle ist.\n\nSo geht es:\n1. Öffne " + location.origin + location.pathname.replace(/neu\/$/, "") + "#einladung\n2. Lege ein Konto mit genau dieser E-Mail-Adresse an und denk dir ein Passwort aus: " + f.mail + "\n3. Du bekommst eine zweite E-Mail. Klicke dort auf den Link, um deine Adresse zu bestätigen. Sieh auch im Spam-Ordner nach.\n4. Gehe zurück zur App und tippe auf „Ich habe bestätigt“.\n\nDeinen Bestand siehst nur du in der App. Andere Nutzer sehen ihn nicht.\n\nViele Grüße";
+  function pageFriends() {
+    head("Freunde einladen", "einstellungen", "", "", "Einstellungen");
+    const F = window.FilamentFreunde;
+    if (!F?.admin) return note("Einladen kann nur der Betreiber. Dafür brauchst du Internet und musst angemeldet sein.");
+    const say = h("p", { class: "note", role: "status" }), mail = input({ type: "email", required: true, maxLength: 200, autocomplete: "off" }), name = input({ maxLength: 80, autocomplete: "off" });
+    const load = async () => { try { invited = await F.list(); if (location.hash === "#einstellungen/freunde") render(); } catch (e) { say.textContent = F.errorText(e); } };
+    if (!invited) { load(); say.textContent = "Wird geladen …"; }
+    const send = (f) => h("div", { class: "card" }, h("strong", {}, "Einladung für " + (f.name || f.mail)), note("Der Zugang ist freigeschaltet. Schicke jetzt die E-Mail ab, sie ist schon fertig geschrieben."),
+      h("a", { class: "button", href: "mailto:" + encodeURIComponent(f.mail).replace(/%40/g, "@") + "?subject=" + encodeURIComponent("Einladung zur Filamentbibliothek") + "&body=" + encodeURIComponent(inviteText(f).replace(/\n/g, "\r\n")) }, "E-Mail öffnen"),
+      button("Text kopieren", async () => { try { await navigator.clipboard.writeText(inviteText(f)); toast("Text kopiert."); } catch { toast("Kopieren ging nicht. Nimm „E-Mail öffnen“."); } }, "soft"));
+    return [note("Nur wer hier steht, kann die App benutzen. Jeder sieht nur den eigenen Bestand."),
+      fresh && send(fresh),
+      h("form", { class: "card", onsubmit: async (e) => {
+        e.preventDefault();
+        const f = { mail: mail.value.trim().toLowerCase(), name: name.value.trim() };
+        if (!/^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(f.mail)) { say.textContent = "Bitte prüfe die E-Mail-Adresse."; return; }
+        try { await F.add(f.mail, f.name); fresh = f; invited = null; render(); } catch (err) { say.textContent = F.errorText(err); }
+      } }, field("E-Mail-Adresse", mail), field("Name, wenn du magst", name), h("button", { class: "button" }, "Einladung vorbereiten")), say,
+      invited?.length > 0 && group("Eingeladen", invited.map((f) => row({ name: f.name || f.mail, sub: f.name ? f.mail : "", onclick: async () => {
+        const a = await ask(f.name || f.mail, "Was möchtest du tun?", [["mail", "Noch einmal einladen", ""], ["weg", "Zugang sperren", "danger"], ["", "Abbrechen"]]);
+        if (a === "mail") { fresh = f; render(); scrollTo(0, 0); }
+        if (a === "weg" && await ask("Zugang sperren?", (f.name || f.mail) + " kann danach nichts mehr abgleichen und kommt beim nächsten Öffnen nicht mehr in die App. Der Bestand in der Cloud bleibt, bis du ihn in Firebase löschst.", [["ja", "Sperren", "danger"], ["", "Abbrechen"]])) {
+          try { await F.remove(f.mail); if (fresh?.mail === f.mail) fresh = null; invited = null; render(); toast("Zugang gesperrt."); } catch (e) { toast(F.errorText(e)); }
+        }
+      } }))), invited && !invited.length && note("Du hast noch niemanden eingeladen.")];
   }
   function pagePlacesEdit() {
     head("Lagerorte", "einstellungen", "", "", "Einstellungen");
@@ -1180,17 +1216,34 @@
   const B = window.Bambu, NEW = "neu";
   let profs = [], pick = {}, printerPick = {}, works = [], sorts = {}; // works: Profile von Bambu Lab, sorts: Karte → Sorte
   let plate = localStorage.getItem(D.P + "studio-platte") in D.PLATES ? localStorage.getItem(D.P + "studio-platte") : "textured";
+  let studioText = "", studioHelp = false, studioBusy = false;
   function pageImport() {
     head("Aus Bambu Studio", "einstellungen", "", "", "Einstellungen");
-    if (phone) return note("Bambu Studio läuft auf dem Mac. Öffne die Bibliothek dort und starte die Übernahme unter „Einstellungen“. Danach erscheinen die Werte über den Abgleich von selbst auf diesem iPhone.");
-    const path = "~/Library/Application Support/BambuStudio", status = h("p", { class: "note", role: "status" });
+    if (phone) return note("Bambu Studio läuft nur am Mac oder PC. Öffne die Bibliothek dort und starte die Übernahme unter „Einstellungen“. Danach erscheinen die Werte über den Abgleich von selbst auf diesem Gerät.");
+    const path = PC ? "%APPDATA%\\BambuStudio" : "~/Library/Application Support/BambuStudio", status = h("p", { class: "note", role: "status" });
     const read = async (files) => {
       const at = (f) => f.webkitRelativePath || "", json = [...files].filter((f) => /\.json$/i.test(f.name) && (!at(f) || (/(^|\/)filament\//.test(at(f)) && !/(^|\/)(system|ota|cache)\//.test(at(f)))));
       const own = D.cards().filter((c) => c.factory), sys = own.length ? [...files].filter((f) => /(^|\/)system\/BBL\/filament\/(Bambu|fdm)[^/]*\.json$/i.test(at(f))) : [];
       status.textContent = "Profile werden gelesen …";
-      profs = (await Promise.all(json.map(async (f) => B.parse(await f.text(), f.lastModified)))).filter(Boolean);
-      works = sys.length ? B.system(await Promise.all(sys.map((f) => f.text())), new Set(D.printers().map((p) => B.printerKey(p.name)))) : [];
-      if (!profs.length && !works.length) { status.textContent = "Hier liegen keine Filamentprofile. Wähle den Ordner „BambuStudio“."; return; }
+      show(await Promise.all(json.map(async (f) => ({ text: await f.text(), zeit: f.lastModified }))), await Promise.all(sys.map((f) => f.text())), "Hier liegen keine Filamentprofile. Wähle den Ordner „BambuStudio“.");
+    };
+    // Über das Hilfsprogramm: ein Klick, der Ordner wird von selbst gefunden.
+    const direct = async () => {
+      status.textContent = "Profile werden gelesen …"; studioBusy = true; go1.disabled = true;
+      const a = await helper("studio", { werk: D.cards().some((c) => c.factory) }, 60);
+      studioBusy = false; go1.disabled = false;
+      if (location.hash !== "#einstellungen/import") return;
+      if (a.stand === "weg" || a.stand === "alt" || a.stand === "fehler") { studioText = studioHelp ? "Das Hilfsprogramm antwortet noch nicht. Hast du es geöffnet und auf „" + (PC ? "Ja" : "Einrichten") + "“ geklickt?" : ""; studioHelp = true; return render(); }
+      studioHelp = false; studioText = "";
+      if (a.stand !== "ok") { studioText = a.stand === "kein-studio" ? "Auf diesem " + MACHINE + " wurde Bambu Studio nicht gefunden. Öffne es einmal und versuche es dann noch einmal." : AMS_TEXT[a.stand] ?? AMS_TEXT.fehler; return render(); }
+      show(a.profile ?? [], a.werk ?? [], "In Bambu Studio liegen noch keine eigenen Filamentprofile.");
+    };
+    const show = (own1, sys, none) => {
+      const own = D.cards().filter((c) => c.factory);
+      profs = own1.map((x) => B.parse(x.text, x.zeit)).filter(Boolean);
+      works = sys.length ? B.system(sys, new Set(D.printers().map((p) => B.printerKey(p.name)))) : [];
+      if (!profs.length && !works.length) { studioText = none; return render(); }
+      studioText = "";
       const all = D.cards(), bases = [...new Set(works.map((p) => p.base))]; pick = {}; printerPick = {}; sorts = {};
       if (works.length) for (const c of own) sorts[c.id] = B.factory(c, bases);
       for (const p of profs) {
@@ -1201,8 +1254,13 @@
       render();
     };
     const files = (dir) => h("input", { type: "file", multiple: true, ...(dir ? { webkitdirectory: true } : { accept: ".json" }), onchange: (e) => read(e.target.files) });
-    return [h("div", { class: "card" }, h("ol", {}, h("li", {}, "Pfad kopieren: ", h("code", {}, path), " ", button("Kopieren", async () => { try { await navigator.clipboard.writeText(path); toast("Pfad kopiert."); } catch { toast("Kopieren ging nicht. Markiere den Pfad von Hand."); } }, "plain")), h("li", {}, "Auf „Ordner auswählen“ klicken, dort ⇧⌘G drücken, den Pfad einfügen und bestätigen.")),
-      h("label", { class: "button" }, "Ordner auswählen", files(true)), h("label", { class: "button soft" }, "Einzelne Dateien", files(false)), note("Der Browser fragt, ob er die Dateien hochladen darf. Damit ist nur das Lesen gemeint, sie bleiben auf deinem Mac. Den K-Wert schreibst du in Bambu Studio in die Notizen, zum Beispiel K=0.021, dann kommt er mit."), status), (profs.length > 0 || works.length > 0) && importList()];
+    status.textContent = studioText;
+    const go1 = button("Aus Bambu Studio lesen", direct); go1.disabled = studioBusy;
+    const paste = PC ? "Auf „Ordner auswählen“ klicken, den Pfad oben in die Adresszeile einfügen, Enter drücken und bestätigen." : "Auf „Ordner auswählen“ klicken, dort ⇧⌘G drücken, den Pfad einfügen und bestätigen.";
+    return [note("Die App holt deine Filamentprofile aus Bambu Studio auf diesem " + MACHINE + ". Es wird nur gelesen. Du bestätigst danach, was übernommen wird."), studioHelp && [note("Dafür brauchst du einmal das kleine Hilfsprogramm. Es ist dasselbe wie für das AMS, geht aber auch ohne AMS."), getHelper()], go1, status,
+      note("Den K-Wert schreibst du in Bambu Studio in die Notizen, zum Beispiel K=0.021, dann kommt er mit."),
+      h("details", { class: "card help" }, h("summary", {}, "Ohne Hilfsprogramm: Ordner selbst auswählen"), h("ol", {}, h("li", {}, "Pfad kopieren: ", h("code", {}, path), " ", button("Kopieren", async () => { try { await navigator.clipboard.writeText(path); toast("Pfad kopiert."); } catch { toast("Kopieren ging nicht. Markiere den Pfad von Hand."); } }, "plain")), h("li", {}, paste)),
+        h("label", { class: "button" }, "Ordner auswählen", files(true)), h("label", { class: "button soft" }, "Einzelne Dateien", files(false)), note("Der Browser fragt, ob er die Dateien hochladen darf. Damit ist nur das Lesen gemeint, sie bleiben auf diesem " + MACHINE + ".")), (profs.length > 0 || works.length > 0) && importList()];
   }
   const RANK = { fragen: 0, neu: 1, sicher: 2, bekannt: 3 };
   // Ein neuer Drucker bekommt die Düse, für die es Profile gibt. Bei mehreren Größen gilt 0,4 mm, sonst die kleinste.
@@ -1307,20 +1365,21 @@
 
   /* ---------- Restmengen aus dem AMS ---------- */
   // Ein kleines Hilfsprogramm auf dem Mac fragt den Drucker. Die App spricht nur mit diesem Programm und stellt nichts um.
-  const HELPER = "http://127.0.0.1:47653/";
+  const HELPER = "http://127.0.0.1:" + (window.Probe?.hafen ?? 47653) + "/";
   let ams = null, amsPick = [], amsNote = "", amsBusy = "";
-  const AMS_TEXT = { "code-fehlt": "Der Zugangscode deines Druckers fehlt noch. Du gibst ihn einmal in einem Fenster auf dem Mac ein. Er bleibt im Schlüsselbund dieses Macs.", abgelehnt: "Der Drucker hat den Zugangscode nicht angenommen. Lies ihn bitte noch einmal am Drucker ab.", "kein-drucker": "Der Drucker ist im Heimnetz nicht zu finden. Ist er eingeschaltet und nicht gerade mit einem Update beschäftigt?", "keine-angaben": "Der Drucker hat keine Angaben zum AMS geschickt.", abgebrochen: "Abgebrochen. Es wurde nichts gespeichert.", besetzt: "Es läuft schon eine Abfrage. Sieh nach, ob auf dem Mac ein Fenster offen ist.", fehler: "Das hat nicht geklappt. Versuche es bitte noch einmal." };
+  const AMS_TEXT = { "code-fehlt": "Der Zugangscode deines Druckers fehlt noch.", abgelehnt: "Der Drucker hat den Zugangscode nicht angenommen. Lies ihn bitte noch einmal am Drucker ab.", "kein-drucker": "Der Drucker ist im Heimnetz nicht zu finden. Ist er eingeschaltet und nicht gerade mit einem Update beschäftigt?", "keine-angaben": "Der Drucker hat keine Angaben zum AMS geschickt.", abgebrochen: "Abgebrochen. Es wurde nichts gespeichert.", besetzt: "Es läuft schon eine Abfrage. Warte kurz und versuche es noch einmal.", fehler: "Das hat nicht geklappt. Versuche es bitte noch einmal." };
   const amsPage = "bestand/ams", amsStep = (q) => q.to && !q.ask;
   // Ein Klick gleicht ab. Alles Eindeutige wird sofort übernommen (Leons Wunsch), nur Unklares und neue Rollen führen auf eine Seite.
-  async function syncAms(path = "ams") {
+  async function syncAms() {
     if (amsBusy) return;
     const from = location.hash, here = () => location.hash === from && !document.querySelector("dialog[open]"), busy = (v) => { amsBusy = v; sync.classList.toggle("busy", !!v); sync.setAttribute("aria-busy", String(!!v)); };
-    busy(path); ams = null; amsPick = []; amsNote = path === "einrichten" ? "Auf dem Mac öffnet sich ein Fenster für den Zugangscode." : "Der Drucker wird gefragt …";
+    busy("ams"); ams = null; amsPick = []; amsNote = "Der Drucker wird gefragt …";
     if (from === "#" + amsPage) render();
-    let a; try { const r = await fetch(HELPER + path, { method: "POST", headers: { "X-Filament": "1" }, cache: "no-store", signal: AbortSignal.timeout((path === "ams" ? 60 : 660) * 1000) }); a = r.ok ? await r.json() : { stand: "fehler" }; }
-    catch { a = { stand: "weg" }; }
-    busy(""); amsNote = a.stand === "ok" ? "" : a.stand === "weg" ? "Das Hilfsprogramm auf diesem Mac antwortet nicht. Benutze die App in Chrome. Fragt Chrome, ob die Seite auf Geräte im lokalen Netzwerk zugreifen darf, erlaube es." : AMS_TEXT[a.stand] ?? AMS_TEXT.fehler;
+    const a = await helper("ams", null, 60);
+    busy(""); amsNote = a.stand === "ok" ? "" : a.stand === "weg" ? "Das Hilfsprogramm auf diesem " + MACHINE + " antwortet nicht. Fragt der Browser, ob die Seite auf Geräte im lokalen Netzwerk zugreifen darf, erlaube es. Safari lässt die Verbindung nicht zu." : AMS_TEXT[a.stand] ?? AMS_TEXT.fehler;
     ams = { stand: a.stand, list: a.stand === "ok" ? a.rollen.filter((x) => x.belegt) : [], empty: a.stand === "ok" ? a.rollen.filter((x) => !x.belegt).map((x) => x.nr) : [] };
+    // Beim allerersten Mal führt der Knopf direkt in die Einrichtung.
+    if (["weg", "alt", "code-fehlt"].includes(a.stand) && here() && !D.places().some((p) => p.drucker && D.meta(p.drucker).ams === "ja") && !D.allRolls().some((x) => x.roll.restAm)) { amsNote = ""; ams = null; setup = null; return go(amsSetup); }
     if (a.stand !== "ok") return here() ? go(amsPage) : toast("Der Abgleich mit dem AMS hat nicht geklappt.");
     matchAms();
     if (ams.unsure) return here() ? go(amsPage) : toast("Wähle auf der Seite „AMS abgleichen“ noch den Drucker.");
@@ -1372,12 +1431,90 @@
     const n = unplaced().length, wait = ams?.stand === "ok" ? ams.list.length : 0;
     return [wait > 0 && group("", row({ name: rollCount(wait) + " im AMS noch unklar", sub: "Jetzt auswählen", href: amsPage })), n > 0 && group("", row({ name: "Noch kein Lagerplatz für " + rollCount(n), sub: "Jetzt zuordnen", href: amsPage }))];
   }
+  /* ---------- AMS einrichten: Schritt für Schritt ---------- */
+  // Schritte: start (was gleich passiert), laden (Hilfsprogramm), suche, code, fertig.
+  let setup = null;
+  const PC = /Win/.test(navigator.platform || navigator.userAgent), MACHINE = PC ? "PC" : "Mac", FILES = { mac: "./hilfe/Filamentbibliothek-AMS-Mac.zip", windows: "./hilfe/Filamentbibliothek-AMS.exe" };
+  async function helper(path, data, seconds) {
+    try {
+      const r = await fetch(HELPER + path, { method: "POST", headers: { "X-Filament": "1" }, cache: "no-store", body: data ? JSON.stringify(data) : undefined, signal: AbortSignal.timeout(seconds * 1000) });
+      return r.ok ? await r.json() : { stand: r.status === 403 ? "alt" : "fehler" };
+    } catch { return { stand: "weg" }; }
+  }
+  const CODE_WHERE = [["Code nur Nullen?", "Tippe auf das Zeichen zum Erneuern neben dem Code."]];
+  function codeHelp(model) {
+    const p1 = /^P1/.test(model), a1 = /^A[12]/.test(model);
+    const way = p1 ? ["Geh am Drucker mit den Tasten zum Zahnrad.", "Öffne den Eintrag mit dem WLAN. Der Code steht ganz unten und heißt „Access Code“."]
+      : a1 ? ["Tippe am Drucker auf das Zahnrad.", "Blättere bis „Nur-LAN-Modus“ (LAN Only Mode) und öffne die Seite. Dort steht der Zugangscode.", "Siehst du keinen Code, schalte den Modus kurz ein, lies den Code ab und schalte ihn wieder aus."]
+      : ["Tippe am Drucker auf das Zahnrad.", "Öffne „Netzwerk“ oder „Nur-LAN-Modus“ (LAN Only Mode). Dort steht der Zugangscode (Access Code)."];
+    return h("details", { class: "help" }, h("summary", {}, "Wo finde ich den Code?"), h("ol", {}, [...way, "Der Code hat meist 8 Zeichen. Großbuchstaben und kleine Buchstaben sind verschieden."].map((t) => h("li", {}, t))), ...CODE_WHERE.map(([a, b]) => h("p", { class: "note" }, h("strong", {}, a), " " + b)), h("p", { class: "note" }, "Der Weg kann je nach Softwarestand des Druckers etwas anders heißen. Der Nur-LAN-Modus muss nicht eingeschaltet bleiben."));
+  }
+  const steps3 = (n) => h("div", { class: "steps", role: "img", "aria-label": "Schritt " + n + " von 4" }, [1, 2, 3, 4].map((i) => h("span", { class: i <= n ? "on" : "" })));
+  const setStep = (step, more) => { setup = { ...setup, busy: false, text: "", ...more, step }; if (location.hash === "#" + amsSetup) render(); };
+  const amsSetup = "einstellungen/ams";
+  async function setupCheck() {
+    setStep(setup.step, { busy: true, text: "Das Hilfsprogramm wird gesucht …" });
+    const a = await helper("status", null, 60);
+    if (a.stand === "weg" || a.stand === "alt") return setStep("laden", { old: a.stand === "alt", text: setup.asked ? "Das Hilfsprogramm antwortet noch nicht. Hast du es geöffnet und auf „Einrichten“ geklickt?" : "", asked: true });
+    setupSearch();
+  }
+  async function setupSearch() {
+    setStep("suche", { busy: true, found: null, text: "Drucker werden gesucht. Das dauert bis zu einer Minute …" });
+    const a = await helper("suche", null, 90);
+    if (a.stand === "weg") return setStep("laden", {});
+    const l = a.stand === "ok" ? a.drucker : [];
+    setStep(l.length === 1 ? "code" : "suche", { found: l, pick: l.length === 1 ? l[0] : null, text: l.length ? "" : a.stand === "kein-drucker" ? "" : AMS_TEXT[a.stand] ?? AMS_TEXT.fehler });
+  }
+  async function setupCode(code) {
+    setStep("code", { busy: true, text: "Der Code wird geprüft …" });
+    const a = await helper("einrichten", { kennung: setup.pick.kennung, code }, 90);
+    if (a.stand !== "ok") return setStep(a.stand === "weg" ? "laden" : "code", { text: AMS_TEXT[a.stand] ?? (a.stand === "weg" ? "" : AMS_TEXT.fehler) });
+    const n = a.ams.reduce((x, y) => x + y, 0), full = "Bambu Lab " + (a.drucker.modell || "Drucker"), list = D.printers(), model = D.plain(a.drucker.modell || "?"), hit = list.filter((p) => D.plain(p.name).split(/[^a-z0-9+]+/).join(" ").includes(model));
+    setStep("fertig", { ams: a.ams, total: n, full, printer: hit.length === 1 ? hit[0].id : "" });
+  }
+  // Der Drucker in der App bekommt so viele Plätze, wie das AMS Fächer hat. Mehr Plätze bleiben, zum Beispiel für eine Rolle hinten am Drucker.
+  function setupSave() {
+    let p = D.printers().find((x) => x.id === setup.printer), list = [];
+    if (!p) { p = { id: crypto.randomUUID(), name: setup.full }; if (D.printers(true).some((x) => D.plain(x.name) === D.plain(p.name))) return toast("Diesen Drucker gibt es schon. Wähle ihn aus."); list.push([D.PRINTERS, [...D.ownPrinters(), { ...p, diameters: ["0,4"] }]]); }
+    const at = printerPlace(p.id); if (!at || !(Number(at.platz) >= setup.total)) list.push(printerPlaceWrite(p.id, at?.name ?? p.name, String(setup.total)));
+    list.push(D.metaWrite(p.id, { ams: "ja" }));
+    if (!write(list)) return;
+    setup = null; ams = null; amsNote = ""; go("bestand"); syncAms();
+  }
+  function getHelper() {
+    const other = PC ? "mac" : "windows", mine = PC ? "windows" : "mac";
+    return [
+      h("a", { class: "button", href: FILES[mine], download: "" }, "Für " + (PC ? "Windows" : "Mac") + " herunterladen"),
+      h("ol", { class: "todo" }, (PC ? ["Öffne die heruntergeladene Datei.", "Windows warnt vor unbekannten Programmen. Klicke auf „Weitere Informationen“ und dann auf „Trotzdem ausführen“.", "Klicke auf „Ja“."] : ["Öffne die heruntergeladene Datei und dann „Filamentbibliothek AMS“.", "Der Mac warnt, weil Apple das Programm nicht geprüft hat. Klicke auf „Fertig“.", "Öffne die Systemeinstellungen, dann „Datenschutz & Sicherheit“. Klicke ganz unten auf „Dennoch öffnen“.", "Klicke auf „Einrichten“."]).map((t) => h("li", {}, t))),
+      group("", h("a", { class: "row row-go", href: "./ams-hilfe.html", target: "_blank", rel: "noopener" }, h("span", { class: "row-main" }, h("strong", {}, "Anleitung mit Bildern"))), h("a", { class: "row", href: FILES[other], download: "" }, h("span", { class: "row-main" }, h("strong", {}, "Datei für " + (PC ? "Mac" : "Windows")), other === "windows" && h("small", {}, "Noch nicht auf einem echten PC getestet")))),
+      PC && note("Die Datei für Windows ist noch nicht auf einem echten PC getestet.")];
+  }
+  function pageAmsSetup() {
+    head("AMS einrichten", "einstellungen", "", "", "Einstellungen");
+    if (phone) return note("Das geht am Mac oder PC, denn nur dort läuft das Hilfsprogramm. Deine Mengen siehst du danach auch hier.");
+    setup ??= { step: "start" };
+    const s = setup, say = s.text && h("p", { class: "note", role: "status" }, s.text), wait = (b) => { b.disabled = !!s.busy; return b; };
+    if (s.step === "start") return [steps3(1), note("Danach siehst du mit einem Klick, was im AMS liegt und wie viel noch auf jeder Rolle ist. Es wird nur gelesen, am Drucker ändert sich nichts."),
+      group("Das brauchst du", row({ name: "Bambu-Drucker mit AMS", sub: "Eingeschaltet und im selben Netzwerk wie dieser " + MACHINE }), row({ name: "Den Zugangscode", sub: "Er steht am Bildschirm des Druckers. Wo genau, zeigen wir dir gleich" })),
+      group("Gleich kommen Abfragen", row({ name: "Vom Browser: Geräte im lokalen Netzwerk", sub: "Bitte zulassen. Sonst erreicht die App das Hilfsprogramm nicht" }), !PC && row({ name: "Vom Mac: Geräte im lokalen Netzwerk finden", sub: "Bitte erlauben. Sonst findet das Hilfsprogramm den Drucker nicht" })),
+      note("Benutze dafür Chrome oder Edge. Safari lässt die Verbindung nicht zu."), say, wait(button("Los geht’s", setupCheck))];
+    if (s.step === "laden") return [steps3(2), note(s.old ? "Dein Hilfsprogramm ist älter als diese App. Lade es bitte neu und wähle „Erneuern“." : "Eine Internetseite darf nicht selbst im Heimnetz suchen. Das übernimmt ein kleines Hilfsprogramm auf diesem " + MACHINE + "."), getHelper(), say, wait(button("Weiter", setupCheck))];
+    if (s.step === "suche") return [steps3(3), s.busy ? [say, note("Fragt dein " + MACHINE + ", ob das Hilfsprogramm Geräte im lokalen Netzwerk finden darf, erlaube es.")] : s.found?.length ? [note("Welcher Drucker ist deiner?"), h("div", { class: "list" }, s.found.map((d) => row({ name: "Bambu Lab " + (d.modell || "Drucker") + (d.name ? " · " + d.name : ""), sub: "Seriennummer endet auf " + d.ende, onclick: () => setStep("code", { pick: d }) })))]
+      : [note("Kein Drucker gefunden. Sieh bitte nach:"), h("ol", { class: "todo" }, ["Ist der Drucker eingeschaltet und mit dem WLAN verbunden?", "Ist dieser " + MACHINE + " im selben Netzwerk? Ein Gastnetz oder VPN trennt die Geräte.", ...(PC ? [] : ["Steht in den Systemeinstellungen unter „Datenschutz & Sicherheit“, „Lokales Netzwerk“ der Schalter bei „Filamentbibliothek AMS“ auf Ein?"]), "Macht der Drucker gerade ein Update? Dann warte kurz."].map((t) => h("li", {}, t))), say],
+      wait(button("Noch einmal suchen", setupSearch, s.found?.length ? "soft" : ""))];
+    if (s.step === "code") { const code = h("input", { type: "password", autocomplete: "off", required: true, maxLength: 32, spellcheck: false, autocapitalize: "none" }); return [steps3(3), group("Gefunden", row({ name: "Bambu Lab " + (s.pick.modell || "Drucker"), sub: "Seriennummer endet auf " + s.pick.ende }), s.found?.length > 1 && row({ name: "Anderen Drucker wählen", link: true, onclick: () => setStep("suche", {}) })),
+      h("form", { class: "card", onsubmit: (e) => { e.preventDefault(); const v = code.value.trim(); code.value = ""; if (v) setupCode(v); } }, field("Zugangscode", code), codeHelp(s.pick.modell || ""), wait(h("button", { class: "button" }, "Verbinden"))), say,
+      note("Der Code bleibt " + (PC ? "verschlüsselt auf diesem PC" : "im Schlüsselbund dieses Macs") + ". Er wird nicht in der App oder im Internet gespeichert.")]; }
+    const all = D.printers(), units = s.ams.length === 1 ? "1 AMS mit " + s.ams[0] + (s.ams[0] === 1 ? " Platz" : " Plätzen") : s.ams.length + " AMS mit zusammen " + s.total + " Plätzen";
+    return [steps3(4), group("Verbunden", row({ name: s.full, sub: units })), all.length > 0 && h("div", { class: "card" }, field("Welcher Drucker in der App ist das?", select([...(s.printer || all.length ? all.map((p) => [p.id, p.name]) : []), ["", "Neu anlegen: " + s.full]], s.printer, (v) => { s.printer = v; }))), button("Fertig und abgleichen", setupSave)];
+  }
+
   function pageAms() {
     head("AMS abgleichen", "bestand", "", "", "Bestand");
     const open = unplaced(), wait = ams?.stand === "ok" && (ams.unsure || ams.list.length > 0);
-    if (phone) return [note("Abgleichen geht am Mac, denn nur er fragt den Drucker im Heimnetz."), open.length > 0 && placeAms(open)];
+    if (phone) return [note("Abgleichen geht am Mac oder PC, denn nur dort läuft das Hilfsprogramm."), open.length > 0 && placeAms(open)];
     if (wait) return ams.unsure ? [h("div", { class: "card" }, field("Welcher Drucker ist das?", select([["", "Bitte wählen"], ...D.places().filter((p) => p.drucker).map((p) => [p.id, p.name])], "", (v) => { if (!v) return; ams.place = v; matchAms(); applyAms(false, true); })))] : amsList();
-    const code = ["code-fehlt", "abgelehnt"].includes(ams?.stand), again = button(ams && ams.stand !== "ok" ? "Noch einmal versuchen" : "Jetzt abgleichen", () => syncAms(), code || open.length ? "soft" : ""), enter = code && button("Zugangscode eingeben", () => syncAms("einrichten"));
+    const code = ["code-fehlt", "abgelehnt", "weg", "alt"].includes(ams?.stand), again = button(ams && ams.stand !== "ok" ? "Noch einmal versuchen" : "Jetzt abgleichen", () => syncAms(), code || open.length ? "soft" : ""), enter = code && button("AMS einrichten", () => { setup = null; go(amsSetup); });
     again.disabled = !!amsBusy;
     if (open.length && !amsNote) return placeAms(open);
     return [amsNote ? h("p", { class: "note", role: "status" }, amsNote) : note("Fragt deinen Drucker nach den Rollen im AMS. Es wird nur gelesen, am Drucker ändert sich nichts."), enter, again, open.length > 0 && placeAms(open)];
@@ -1461,14 +1598,62 @@
     if (left.length || (amsFresh.size && unplaced().some((x) => amsFresh.has(x.key)))) go(amsPage); else if (location.hash === "#" + amsPage) go("bestand"); else render();
   }
 
+  /* ---------- Rechtsklick auf ein Filament, nur am Mac und PC ---------- */
+  let closeMenu = null;
+  function openMenu(name, items, x, y, origin) {
+    closeMenu?.();
+    const m = h("div", { class: "menu", role: "menu", "aria-label": name }, h("strong", {}, name), items.filter(Boolean).map(([text, run, cls]) => h("button", { type: "button", role: "menuitem", class: cls || "", onclick: () => { closeMenu(); run(); } }, text)));
+    const from = scrollY, outside = (e) => { if (!m.contains(e.target)) closeMenu(); }, off = (e) => { if (e.type !== "scroll" || Math.abs(scrollY - from) > 4) closeMenu?.(); };
+    const keys = (e) => {
+      const l = [...m.querySelectorAll("button")], i = l.indexOf(document.activeElement), to = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: l.length - 1 }[e.key];
+      if (e.key === "Escape" || e.key === "Tab") { e.preventDefault(); closeMenu(); origin?.focus?.({ preventScroll: true }); } else if (to !== undefined) { e.preventDefault(); l[(to + l.length) % l.length].focus(); }
+    };
+    closeMenu = () => { closeMenu = null; m.remove(); removeEventListener("pointerdown", outside, true); removeEventListener("keydown", keys, true); for (const n of ["scroll", "resize", "blur", "hashchange"]) removeEventListener(n, off); };
+    document.body.append(m);
+    m.style.left = Math.max(8, Math.min(x, innerWidth - m.offsetWidth - 8)) + "px"; m.style.top = Math.max(8, Math.min(y, innerHeight - m.offsetHeight - 8)) + "px";
+    addEventListener("pointerdown", outside, true); addEventListener("keydown", keys, true); for (const n of ["scroll", "resize", "blur", "hashchange"]) addEventListener(n, off);
+    m.querySelector("button").focus({ preventScroll: true });
+  }
+  function changeAmount(c, r) {
+    let v = D.level(r); const ok = sheet("Restmenge ändern", [note(D.label(c)), segment(LEFT, v, (x) => { v = x; ok.disabled = false; }, "Restmenge")], () => {
+      if (!v || !write(D.rollWrites(new Map([[c.id + "|" + r.id, amount(v)]])))) return false;
+      toast("Restmenge gespeichert."); render(); remind([r.locationId]);
+    });
+    ok.disabled = !v;
+  }
+  // Merkt das Filament in einem offenen Projekt vor. Die Rolle bleibt dabei an ihrem Platz.
+  function planFor(c) {
+    const open = D.projects().filter((p) => !p.closed && !p.lines.some((l) => l.cardId === c.id)), name = input({ maxLength: 80, placeholder: "z. B. Stadtmodell" }), gram = h("input", { type: "number", min: 0, step: 1, inputmode: "numeric", placeholder: "Kann leer bleiben" });
+    const named = field("Name des Projekts", name), pick = select([...open.map((p) => [p.id, p.name]), [NEW, "Neues Projekt …"]], open[0]?.id ?? NEW, () => { named.hidden = pick.value !== NEW; }); named.hidden = pick.value !== NEW;
+    sheet("Für Projekt vormerken", h("div", { class: "card" }, field("Projekt", pick), named, field("Gramm", gram, "Steht nach dem Slicen in Bambu Studio")), () => {
+      const fresh = pick.value === NEW, t = name.value.trim(); if (fresh && !t) { name.focus(); return false; }
+      const p = fresh ? { id: crypto.randomUUID(), name: t, lines: [] } : D.projects().find((x) => x.id === pick.value); if (!p) return false;
+      if (!write([saveProject({ ...p, lines: [...p.lines, { cardId: c.id, label: D.label(c), gramm: gram.value }] })])) return false;
+      toast(c.name + " " + c.color + " ist für „" + p.name + "“ vorgemerkt.");
+    });
+  }
+  const rollMenu = (c, r) => [["Öffnen", () => go(rollHref(c, r))], ["Lagerort ändern …", () => changePlace(c, r)], ["Restmenge ändern …", () => changeAmount(c, r)], ["Etikett drucken …", () => go("etikett/" + enc(c.id) + "/" + enc(labelCode({ card: c, roll: r, key: c.id + "|" + r.id }) || "ohne"))],
+    ["Für Projekt vormerken …", () => planFor(c)], ["Trocknung erfassen …", () => dry(c, r, window.Hersteller.drying(c.specs.trocknung))], ["Rolle ist leer …", () => emptyRoll(c, r, true), "deep"]];
+  function cardMenu(e) {
+    if (phone || !/^#?(bestand|$)/.test(location.hash) || location.hash === "#" + amsPage) return;
+    const el = e.target.closest?.("[data-menu],a[href^='#filament/']"); if (!el) return;
+    const [cid, rid] = el.dataset.menu ? el.dataset.menu.split("|") : ((p) => [decodeURIComponent(p[1]), p[2] === "rolle" ? decodeURIComponent(p[3]) : ""])(el.getAttribute("href").split("/")), c = D.card(cid); if (!c) return;
+    e.preventDefault();
+    const box = el.getBoundingClientRect(), x = e.clientX || box.left + 20, y = e.clientY || box.top + 20, show = (r) => openMenu(D.label(c) + (c.rolls.length > 1 ? " · " + spot(r, c.id + "|" + r.id) : ""), rollMenu(c, r), x, y, el), one = rid ? c.rolls.find((r) => r.id === rid) : c.rolls.length === 1 && c.rolls[0];
+    if (one) return show(one);
+    if (c.rolls.length) return openMenu(D.label(c) + ": welche Rolle?", [...c.rolls.map((r) => [spot(r, c.id + "|" + r.id) + " · " + (D.restText(r) || OPEN), () => show(r)]), ["Filament öffnen", () => go("filament/" + enc(c.id))]], x, y, el);
+    openMenu(D.label(c), [["Öffnen", () => go("filament/" + enc(c.id))], lastEmpty(c) && ["Leere Rolle zurückholen …", () => bringBack(c)], ["Neue Rolle anlegen …", () => go("anlegen/" + enc(c.id))], ["Für Projekt vormerken …", () => planFor(c)]], x, y, el);
+  }
+  view.addEventListener("contextmenu", cardMenu);
+
   /* ---------- Seiten ---------- */
   function head(text, to = null, add = "", addLabel = "", backText = "Zurück") {
     title.textContent = text; title.hidden = !text; document.title = (text || "Filament") + " · Filamentbibliothek";
     back.hidden = !to; if (to) { back.href = "#" + to; back.querySelector("span").textContent = backText; }
-    sync.hidden = phone || add !== "anlegen" || !D.places().some((p) => p.drucker);
+    sync.hidden = phone || add !== "anlegen" || !D.places().some((p) => p.drucker && D.meta(p.drucker).ams !== "nein");
     plus.hidden = !add; if (add) { plus.href = "#" + add; plus.setAttribute("aria-label", addLabel); }
   }
-  const TABS = { bestand: 0, filament: 0, anlegen: 0, umlagern: 0, mengen: 0, projekte: 1, projekt: 1, scan: 2, etikett: 2, trocknung: 3, einstellungen: 4 };
+  const TABS = { bestand: 0, filament: 0, anlegen: 0, umlagern: 0, mengen: 0, scan: 1, etikett: 1, projekte: 2, projekt: 2, trocknung: 3, einstellungen: 4 };
   function page() {
     const r = location.hash.slice(1).split("/").map((s) => { try { return decodeURIComponent(s); } catch { return s; } });
     const missing = () => { head("Nicht gefunden", "bestand", "", "", "Bestand"); return note("Diesen Eintrag gibt es nicht mehr."); };
@@ -1491,7 +1676,7 @@
       case "scan": return pageScan();
       case "etikett": return pageScan(D.card(r[1])?.id, r[2]);
       case "trocknung": return pageDry();
-      case "einstellungen": return { lagerorte: pagePlacesEdit, drucker: pagePrinters, sicherung: pageBackup, import: pageImport, kopie: () => window.Probe?.page({ h, head, note, button, field, group, row, toast, go, ask, D }) ?? missing() }[r[1]]?.() ?? pageSettings();
+      case "einstellungen": return { ams: pageAmsSetup, freunde: pageFriends, lagerorte: pagePlacesEdit, drucker: pagePrinters, sicherung: pageBackup, import: pageImport, kopie: () => window.Probe?.page({ h, head, note, button, field, group, row, toast, go, ask, D }) ?? missing() }[r[1]]?.() ?? pageSettings();
       default: { // Adresse von einem gedruckten Etikett
         const id = D.fromCode(r[0]);
         if (id) { history.replaceState(null, "", "#filament/" + enc(id)); return page(); }
