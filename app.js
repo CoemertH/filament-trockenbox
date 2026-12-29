@@ -715,11 +715,18 @@
       if (v && v !== OTHER && (!d.name || d.name === own)) { own = d.name = v; name.value = v; }
     });
     mat.setAttribute("aria-label", "Material"); mat.required = true;
+    // Dieselben Farben wie in Bambu Studio. Bei Bambu Lab die der Sorte, sonst die Grundfarben. Eine eigene Farbe bleibt möglich.
+    const isBambu = () => /^bambu/i.test(d.vendor), swatches = h("div", { class: "swatches" });
+    const palette = h("details", { class: "palette", ontoggle: () => {
+      if (!palette.open) return;
+      const own = isBambu() ? B.shades(d.name) : [];
+      swatches.replaceChildren(...(own.length ? own : B.shades("PLA Basic")).map(([n, hex]) => h("button", { type: "button", onclick: () => { d.color = n; d.farbton = tone.value = hex; palette.parentElement.querySelector("input[list=colors]").value = n; palette.open = false; } }, h("i", { style: "--c:" + hex, "aria-hidden": "true" }), n)));
+    } }, h("summary", {}, "Aus den Bambu-Farben wählen"), swatches);
     const name = bind("name", { required: true, maxLength: 100, placeholder: "z. B. PETG HF" }, () => { const m = D.material(d.name); if (!chosen && known.includes(m)) { d.material = m; mat.value = m; } });
     return h("div", { class: "card" }, colorList(),
       field("Hersteller", maker), brand,
       field("Material", mat), free, field("Name", name),
-      h("div", { class: "color-line" }, field("Farbe", bind("color", { list: "colors", required: true, maxLength: 60, placeholder: "z. B. Gelb" }, () => { const x = D.colorHex(d.color); if (x) { tone.value = x; d.farbton = ""; } })), tone),
+      h("div", { class: "color-line" }, field("Farbe", bind("color", { list: "colors", required: true, maxLength: 60, placeholder: "z. B. Gelb" }, () => { const s = isBambu() && B.shadeOf(d.name, d.color), x = s || D.colorHex(d.color); if (x) { tone.value = x; d.farbton = s || ""; } })), tone), palette,
       h("div", { class: "field" }, h("span", {}, "Düsengrößen in mm"), multi(D.SIZES, d.sizes ?? D.cardSizes(d.card), (l) => { d.sizes = l; }, "Düsengrößen"), h("small", {}, "Mehrere sind möglich. Jede Größe hat eigene Druckwerte, wie in Bambu Studio.")));
   }
   function stepper(value, min, max, onchange) {
@@ -1407,7 +1414,7 @@
   function applyAms(manual, here) {
     if (manual) { for (const [i, x] of ams.list.entries()) { const t = amsTrouble(x, amsPick[i]); if (t) return toast(t); } const l = amsPick.map((q) => q.to).filter((t) => t.startsWith("r:")); if (new Set(l).size < l.length) return toast("Zwei Fächer zeigen auf dieselbe Rolle. Wähle für eines eine andere."); }
     if (manual) for (const q of amsPick) if (q.to) q.ask = false;
-    const now = Date.now(), changes = new Map(), fresh = new Map(), recs = D.records(), rolls = D.allRolls(), { size, moves, back } = amsMoves(), news = []; let known = 0;
+    const now = Date.now(), changes = new Map(), fresh = new Map(), recs = D.records(), rolls = D.allRolls(), { size, moves, back } = amsMoves(), news = [], tints = new Map(); let known = 0, painted = 0;
     for (const [i, x] of ams.list.entries()) {
       const q = amsPick[i], value = { ...(amsKnown(x) ? { rest: x.rest, restAm: now } : {}), ...(x.chip ? { chip: x.chip } : {}) }; if (!amsStep(q)) continue;
       if (q.to.startsWith("r:")) { changes.set(q.to.slice(2), x.chip ? value : { ...value, chip: undefined }); known += amsKnown(x); }
@@ -1422,6 +1429,9 @@
         const free = x.nr <= size, { rest, ...base } = D.newRoll(free ? ams.place : "");
         news.push(id + "|" + base.id); fresh.set(id, [...(fresh.get(id) ?? []), { ...base, ...value, ...(free ? { fach: x.nr } : {}) }]);
       }
+      // Das Bild zeigt denselben Farbton wie Bambu Studio (Leons Wunsch), auch bei fremden Marken. Der Farbname bleibt.
+      const card = q.to.startsWith("r:") ? q.to.slice(2).split("|")[0] : q.to.startsWith("k:") ? q.to.slice(2) : "";
+      if (card && x.farbe && !tints.has(card)) tints.set(card, x.farbe);
       // Ein Chip gehört nur zu einer Rolle.
       if (x.chip) for (const r of rolls) if (r.roll.chip === x.chip && "r:" + r.key !== q.to && !changes.has(r.key)) changes.set(r.key, { chip: undefined });
     }
@@ -1429,7 +1439,9 @@
     for (const [key, m] of moves) changes.set(key, { ...changes.get(key), ...m });
     const list = new Map(D.rollWrites(changes));
     for (const [id, l] of fresh) list.set(D.STOCK + id, [...(list.get(D.STOCK + id) ?? D.stock(id)), ...l.map(({ rec, ...x }) => x)]);
-    if ([...fresh.values()].flat().some((x) => x.rec)) list.set(D.ROLLS, recs);
+    // Bambu-Rollen außerhalb des AMS bekommen den Farbton aus der Farbliste von Bambu Lab.
+    for (const c of D.cards()) { const tone = tints.get(c.id) || (c.factory && B.shadeOf(c.bambuSorte || c.name, c.color)); if (tone && tone.toLowerCase() !== c.hex.toLowerCase()) { D.cardPatch(recs, c, { farbton: tone.toLowerCase() }); painted++; } }
+    if (painted || [...fresh.values()].flat().some((x) => x.rec)) list.set(D.ROLLS, recs);
     const before = [...list.keys()].map((k) => [k, D.text(k)]), none = !ams.list.length;
     if (list.size && !write([...list])) return;
     // Was unklar ist, bleibt für die Seite stehen.
@@ -1437,7 +1449,7 @@
     Object.assign(ams, { list: left.map((i) => ams.list[i]), fits: left.map((i) => ams.fits[i]), empty: [] }); amsPick = left.map((i) => amsPick[i]);
     if (!left.length) ams = null;
     if (!manual) amsFresh = new Set(); for (const k of news) amsFresh.add(k);
-    const say = [known > 0 && (known === 1 ? "1 Menge" : known + " Mengen") + " aktualisiert", placed > 0 && rollCount(placed) + " ins AMS gelegt", news.length > 0 && (news.length === 1 ? "1 neue Rolle" : news.length + " neue Rollen"), back > 0 && rollCount(back) + " nicht mehr im AMS"].filter(Boolean).join(", ");
+    const say = [known > 0 && (known === 1 ? "1 Menge" : known + " Mengen") + " aktualisiert", placed > 0 && rollCount(placed) + " ins AMS gelegt", news.length > 0 && (news.length === 1 ? "1 neue Rolle" : news.length + " neue Rollen"), back > 0 && rollCount(back) + " nicht mehr im AMS", painted > 0 && (painted === 1 ? "1 Farbe" : painted + " Farben") + " angepasst"].filter(Boolean).join(", ");
     toast(say ? say + "." : none ? "Im AMS liegt gerade keine Rolle." : "Nichts übernommen.", list.size > 0 && (() => { if (write(before)) { ams = null; amsPick = []; amsFresh = new Set(); render(); } }));
     if (!here) return;
     if (left.length || (amsFresh.size && unplaced().some((x) => amsFresh.has(x.key)))) go(amsPage); else if (location.hash === "#" + amsPage) go("bestand"); else render();

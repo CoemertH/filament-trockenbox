@@ -34,6 +34,10 @@ window.Bambu = (() => {
   }
   // Sorte aus dem Namen: „PLA Matt“ und „Bambu PLA Matte“ sind dieselbe, „Stützmaterial“ heißt dort „Support“.
   const kindOf = (s) => [...new Set(words(s).filter((w) => w !== "bambu" && w !== "lab").map((w) => ({ stutzmaterial: "support", fur: "for" })[w] ?? w))].sort().join(" ");
+  // Farbton von Bambu Lab zu Sorte und Farbname. Nur bei genau passender Sorte und genau passendem Namen.
+  const SHADES = window.BambuFarben ?? {}, shadeType = (name) => Object.keys(SHADES).find((t) => kindOf(t) === kindOf(name)) ?? "";
+  const shades = (name) => Object.entries(SHADES[shadeType(name)] ?? {});
+  const shadeOf = (name, color) => shades(name).find(([n]) => plain(n) === plain(color))?.[1] ?? "";
   // Was einmal verbunden ist, bleibt verbunden. Sonst entscheidet die Sorte, und nur wenn sie genau passt.
   function factory(c, bases) {
     if (c.bambuSorte && bases.includes(c.bambuSorte)) return { base: c.bambuSorte, known: true };
@@ -110,5 +114,5 @@ window.Bambu = (() => {
     return { name: name.join(" ").replace(/^Bambu (?!Lab)/i, "Bambu Lab "), color: color.join(" "), farbton: /^#[0-9a-f]{6}$/i.test(shade) ? shade : "", rolls: 1, place: "" };
   }
   const printerKey = (s) => words(s).filter((w) => !["bambu", "lab", "bbl"].includes(w)).join("");
-  return { parse, system, factory, amsCards, amsSure, generic, values, match, suggest, typeOf, printerKey };
+  return { parse, system, factory, amsCards, amsSure, generic, shades, shadeOf, values, match, suggest, typeOf, printerKey };
 })();
