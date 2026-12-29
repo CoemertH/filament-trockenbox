@@ -167,6 +167,7 @@ window.Daten = (() => {
   const STEPS = ["100", "80", "60", "40", "20"], OLD = { voll: 100, fast: 20, angebrochen: null };
   const percent = (r) => (typeof r.rest === "number" && r.rest >= 0 && r.rest <= 100 ? r.rest : r.rest in OLD ? OLD[r.rest] : r.packaging === "sealed" ? 100 : null);
   const level = (r) => { const p = percent(r); return p === null ? "" : String(Math.min(100, Math.max(20, Math.round(p / 20) * 20))); };
+  const fill = (r) => { const p = percent(r); return p === null ? "" : String(p); }; // für das Rollenbild
   const restText = (r) => { const p = percent(r); return p === null ? "" : Math.round(p) + " %"; };
   const newRoll = (locationId) => ({ id: crypto.randomUUID(), weight: "", packaging: "unknown", locationId, rest: 100 });
   const lastDry = (r) => (Array.isArray(r.drying) ? r.drying : []).reduce((m, d) => (typeof d?.date === "string" && d.date > m ? d.date : m), "");
@@ -383,7 +384,7 @@ window.Daten = (() => {
   }
 
   return { probe, P, plan, save, read, text, keys, plain, today, COLORS, MATERIALS, VENDORS: Object.keys(VENDORS), vendorName, brandIn, colorHex, material, records, cardOf, cards, card, label, shortCode, fromCode, sameCard, fullTitle, cardWrite, cardPatch, removeCard,
-    ROLLS, STOCK, PLACES, PRINTERS, PROJECTS, LINKS, stock, STEPS, percent, level, restText, gramsLeft, newRoll, newRolls, slots, slotMap, slotCount, CODE, placeCode, slotCode, suggestCode, lastDry, rollWrites, allRolls, buy, buyWrite, places, placeName, free, freeText,
+    ROLLS, STOCK, PLACES, PRINTERS, PROJECTS, LINKS, stock, STEPS, percent, level, fill, restText, gramsLeft, newRoll, newRolls, slots, slotMap, slotCount, CODE, placeCode, slotCode, suggestCode, lastDry, rollWrites, allRolls, buy, buyWrite, places, placeName, free, freeText,
     capacity, emptyMark, SIZES, mm, sized, mixed, cardSizes, chosenSizes, PLATES, plateKey, meta, metaWrite, ownPrinters, printers, rawNozzles, nozzles, nozzleText, profileKey, profile, profiles, hasValues, kValue, state, links, projects, enough, all, checkBackup, restore,
     broken: () => broken.size > 0 };
 })();
