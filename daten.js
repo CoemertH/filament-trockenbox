@@ -341,10 +341,13 @@ window.Daten = (() => {
 
   /* ---------- Projekte ---------- */
   const projects = () => read(PROJECTS, [], (v) => isList(v) && v.every((p) => typeof p.name === "string" && Array.isArray(p.lines) && p.lines.every((l) => isMap(l) && typeof l.cardId === "string")));
-  function full(c) {
+  function netto(c) {
     const m = /(\d+(?:[.,]\d+)?)\s*(kg|g)?/i.exec(c.specs.gewicht), n = m ? parseFloat(m[1].replace(",", ".")) * (/kg/i.test(m[2] ?? "") ? 1000 : 1) : 0;
-    return n >= 50 ? n : 1000;
+    return n >= 50 ? n : 0;
   }
+  const full = (c) => netto(c) || 1000;
+  // Ohne Gewichtsangabe ist 1 kg nur angenommen. Eine gewogene Rolle kennt ihre Gramm selbst.
+  const guessed = (c) => !netto(c) && c.rolls.some((r) => percent(r) !== null && !weighed(r));
   const gramsLeft = (c, r) => (percent(r) === null ? null : Math.round((full(c) * percent(r)) / 100));
   // Was nach dem Wiegen gilt: der gewogene Wert, abzüglich dessen, was das AMS seitdem weniger meldet.
   // same: Die Rolle lag schon beim letzten Abgleich in diesem Fach (oder hat einen Chip). Sonst beginnt der Vergleich erst jetzt.
@@ -415,7 +418,7 @@ window.Daten = (() => {
   function before() { try { const v = JSON.parse(text("vorher")); return v && (probe || v.konto === undefined || v.konto === owner) ? v : null; } catch { return null; } }
 
   return { konto, before, probe, P, plan, save, read, text, keys, plain, today, COLORS, MATERIALS, VENDORS: Object.keys(VENDORS), vendorName, brandIn, colorHex, material, records, cardOf, cards, card, label, shortCode, fromCode, sameCard, fullTitle, cardWrite, cardPatch, removeCard,
-    ROLLS, STOCK, PLACES, PRINTERS, PROJECTS, LINKS, stock, STEPS, weighed, useUp, full, percent, level, fill, restText, gramsLeft, newRoll, newRolls, slots, slotMap, slotCount, CODE, placeCode, slotCode, suggestCode, lastDry, rollWrites, allRolls, buy, buyWrite, places, placeName, free, freeText,
+    ROLLS, STOCK, PLACES, PRINTERS, PROJECTS, LINKS, stock, STEPS, weighed, useUp, full, guessed, percent, level, fill, restText, gramsLeft, newRoll, newRolls, slots, slotMap, slotCount, CODE, placeCode, slotCode, suggestCode, lastDry, rollWrites, allRolls, buy, buyWrite, places, placeName, free, freeText,
     capacity, emptyMark, SIZES, mm, sized, mixed, cardSizes, chosenSizes, PLATES, plateKey, meta, metaWrite, ownPrinters, printers, rawNozzles, nozzles, nozzleText, profileKey, profile, profiles, hasValues, kValue, state, links, projects, enough, all, checkBackup, restore,
     broken: () => broken.size > 0 };
 })();

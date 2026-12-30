@@ -201,6 +201,12 @@
     try { if (!(await allowed(u)) && user === u) entered(u); } catch { /* ohne Netz später */ }
   }
   setInterval(recheck, 5 * 60e3);
+  // Alter Bestand ohne Eigentümer: Er gehört nur dann sicher diesem Konto, wenn allein dieses Konto hier abgeglichen hat.
+  const unsure = (u) => {
+    if (store.getItem(OWNER) || !Object.keys(localRecords()).length) return "";
+    const bases = Object.keys(store).filter((k) => k.startsWith("fb-sync-base:"));
+    return bases.some((k) => k !== "fb-sync-base:" + u.uid) ? "fremd" : bases.length ? "" : "offen";
+  };
   async function entered(u) {
     if (leaving) return;
     const id = u?.uid ?? "";
@@ -218,7 +224,7 @@
       if (auth.currentUser !== u || leaving) return;
       status(errorText(e), "off");
       // Ohne Netz darf weiterarbeiten, wer auf diesem Gerät schon Zugang hatte.
-      if (store.getItem(OWNER) ? store.getItem(OWNER) !== u.uid || !store.getItem(ACCESS) : !store.getItem("fb-sync-base:" + u.uid)) return lock("offline");
+      if (store.getItem(OWNER) ? store.getItem(OWNER) !== u.uid || !store.getItem(ACCESS) : !store.getItem("fb-sync-base:" + u.uid) || unsure(u)) return lock("offline");
       a = "offline";
     }
     if (auth.currentUser !== u || leaving) return;
@@ -265,8 +271,10 @@
   }
   // Zwei Konten auf einem Gerät: Der Bestand des einen darf nie in das andere Konto geraten.
   function owner(u) {
-    const last = store.getItem(OWNER);
-    if (last && last !== u.uid) {
+    const last = store.getItem(OWNER), old = unsure(u);
+    // Nein heißt: abmelden, der alte Bestand bleibt unberührt liegen.
+    if (old === "offen" && !confirm("Auf diesem Gerät liegt schon ein Bestand, der noch zu keinem Konto gehört. Ist es deiner? Mit OK kommt er in dein Konto. Mit Abbrechen wirst du abgemeldet und es ändert sich nichts.")) return false;
+    if ((last && last !== u.uid) || old === "fremd") {
       if (Object.keys(localRecords()).length && !confirm("Auf diesem Gerät liegt noch der Bestand eines anderen Kontos. Er wird jetzt von diesem Gerät entfernt. Im anderen Konto bleibt alles, was schon abgeglichen war. Fortfahren?")) return false;
       wipe();
       store.setItem(OWNER, u.uid); store.setItem(ACCESS, u.uid);

@@ -208,7 +208,9 @@
     const done = group("Schon eingerichtet", places.filter((p) => !printers.some((x) => x.id === p.drucker)).map((p) => row({ name: p.name, sub: "Lagerort · " + D.placeCode(p.id), value: room2(p) })), printers.map((p) => row({ name: p.name, sub: "Drucker · " + nozzleSum(p), value: printerPlace(p.id) ? room2(printerPlace(p.id)) : "" })),
       step === 2 && row({ name: "Weiteren Lagerort anlegen", link: true, onclick: () => { morePlaces = true; render(); } }));
     if (step === 2) return [bar, line, printerForm(render), button("Später einrichten", () => { noPrinter = true; render(); }, "plain"), done];
-    return [bar, line, note("Alles bereit. Lege jetzt dein erstes Filament an."), button("Filament anlegen", () => go("anlegen")), done];
+    const own = button("Hier in der App anlegen", () => go("anlegen"), phone ? "" : "soft"), studio = button(phone ? "Anleitung für Bambu Studio" : "In Bambu Studio anlegen und übernehmen", () => go("kalibrieren/studio/neu"), phone ? "soft" : "");
+    return [bar, line, note("Alles bereit. Lege jetzt dein erstes Filament an."), ...(phone ? [own, studio] : [studio, note("Empfohlen für eigene Filamente: Du tippst alles nur einmal, die App übernimmt Name und Druckwerte."), own]),
+      !phone && group("", row({ name: "Schon in Bambu Studio angelegt?", sub: "Direkt übernehmen", href: "einstellungen/import" })), done];
   }
   // Formular für einen Lagerort. Ohne p wird ein neuer angelegt.
   function placeForm(p, done, extra) {
@@ -654,6 +656,7 @@
     const [state, tone] = badge(c), printer = D.printers()[0], used = D.profiles(c.id).filter((x) => D.hasValues(x.values)), v = c.factory ? null : used[0]?.values, many = c.rolls.length > 1, empty = !c.rolls.length;
     const specs = ["druck", "druckbett", "trocknung"].filter((k) => c.specs[k]).length, place = (x) => spot(x, c.id + "|" + x.id), others = many ? c.rolls.filter((x) => x !== r) : [];
     return [h("div", { class: "list" }, h("div", { class: "row hero" }, reel(c, r ? D.fill(r) : cardLevel(c)), h("span", { class: "row-main" }, h("h1", {}, c.name), h("small", {}, [brandOf(c), c.color].filter(Boolean).join(" · "))), h("span", { class: "row-side" }, h("em", { class: tone }, state)))),
+      studioHint === c.id && K.studioTip(c, () => { studioHint = ""; }),
       empty && note(c.all.length ? "Dieses Filament ist leer. Druckwerte und Angaben bleiben gespeichert." : "Für dieses Filament ist noch keine Rolle angelegt. Druckwerte und Angaben sind gespeichert."),
       empty && lastEmpty(c) && button("Leere Rolle zurückholen", () => bringBack(c)),
       empty && button("Neue Rolle anlegen", () => go("anlegen/" + enc(c.id)), lastEmpty(c) ? "soft" : ""),
@@ -805,7 +808,7 @@
     return h("div", { class: "stepper counter" }, inp, key(-1, "−", "Weniger"), key(1, "+", "Mehr"));
   }
   const blank = () => ({ vendor: "", name: "", material: "", color: "", farbton: "", count: 1, place: defaultPlace(), nr: 0 });
-  let draft = null, draftFor = "";
+  let draft = null, draftFor = "", studioHint = ""; // studioHint: gerade in der App angelegt, noch ohne Profil in Bambu Studio
   // Aus der Kalibrierung heraus anlegen: Danach geht es dort weiter.
   const createForCal = () => { go("anlegen"); draft.cal = true; render(); };
   function pageCreate(cid) {
@@ -844,10 +847,11 @@
       if (D.buy(id)) list.push(D.buyWrite(id, false));
       if (!write(list)) return;
       const cal = draft.cal; draft = null;
+      if (!card && !cal && !D.card(id)?.factory) studioHint = id;
       toast((card ? rollCount(d.count) + " angelegt" : "Rolle angelegt") + (d.place ? ". Lege " + (d.count === 1 ? "sie" : "die Rollen") + " in „" + D.placeName(d.place) + "“" + (rolls.some((r) => r.fach) ? " auf " + rolls.map((r) => r.fach).filter(Boolean).map((n, i) => (D.slotCode(d.place, n) || (i ? "" : "Platz ") + n)).join(", ") : "") + "." : "."));
       go((cal ? "kalibrieren/" : "filament/") + enc(id)); remind([d.place]);
     }
-    return h("form", { onsubmit: run }, c ? h("div", { class: "list" }, row({ card: c, name: c.name, sub: [brandOf(c), c.color].filter(Boolean).join(" · ") })) : basics(draft),
+    return h("form", { onsubmit: run }, !c && h("div", { class: "list" }, row({ name: "Lieber in Bambu Studio anlegen?", sub: "Du tippst alles nur einmal. Die App übernimmt Name und Druckwerte." + (phone ? " Geht am Mac oder PC." : ""), href: "kalibrieren/studio/neu" })), c ? h("div", { class: "list" }, row({ card: c, name: c.name, sub: [brandOf(c), c.color].filter(Boolean).join(" · ") })) : basics(draft),
       h("div", { class: "card" }, h("div", { class: "field" }, h("span", {}, "Rollen"), stepper(draft.count, 1, 20, (n) => { draft.count = n; s.count = n; s.draw(); })), pick), ok);
   }
   function pageEdit(c) {
@@ -903,7 +907,8 @@
       e.preventDefault();
       const entry = { date: f.date.value, device: f.device.value.trim(), temperature: f.temperature.valueAsNumber, hours: f.hours.valueAsNumber };
       if (!entry.device) return f.device.focus();
-      if (write(D.rollWrites(new Map([[c.id + "|" + r.id, { drying: [...(Array.isArray(r.drying) ? r.drying : []), entry], dryingDue: undefined }]])))) { close(); toast("Trocknung gespeichert."); render(); }
+      const now = D.allRolls().find((x) => x.key === c.id + "|" + r.id)?.roll ?? r; // Ein anderes Fenster kann inzwischen etwas erfasst haben.
+      if (write(D.rollWrites(new Map([[c.id + "|" + r.id, { drying: [...(Array.isArray(now.drying) ? now.drying : []), entry], dryingDue: undefined }]])))) { close(); toast("Trocknung gespeichert."); render(); }
     } }, h("h2", {}, "Trocknung erfassen"), h("div", { class: "card" }, field("Datum", f.date), h("div", { class: "pair" }, field("Temperatur (°C)", f.temperature), field("Stunden", f.hours)), field("Gerät", f.device)), h("button", { class: "button" }, "Speichern"), button("Abbrechen", close, "soft")));
     d.addEventListener("cancel", () => d.remove());
     document.body.append(d); d.showModal();
@@ -917,7 +922,7 @@
   }
 
   /* ---------- Projekte ---------- */
-  const ENOUGH = { reicht: ["Reicht", "good"], knapp: ["Wird knapp", "warn"], nicht: ["Reicht nicht", "deep"], keine: ["Keine Rolle", "deep"], offen: ["Menge offen", "warn"], "": ["Ohne Angabe", ""] };
+  const ENOUGH = { reicht: ["Reicht", "good"], knapp: ["Wird knapp", "warn"], nicht: ["Reicht nicht", "deep"], wohl: ["Reicht vermutlich", "warn"], keine: ["Keine Rolle", "deep"], offen: ["Menge offen", "warn"], "": ["Ohne Angabe", ""] };
   const saveProject = (p) => { const all = D.projects(), i = all.findIndex((x) => x.id === p.id); i < 0 ? all.push(p) : (all[i] = p); return [D.PROJECTS, all]; };
   const out = (p) => D.allRolls().filter((x) => x.roll.projekt === p.id);
   function pageProjects() {
@@ -935,8 +940,9 @@
       if (!c) return row({ hex: "", name: l.label, state: "Nicht mehr da", tone: "deep" });
       // Rollen, die gerade für ein anderes Projekt draußen sind, zählen hier nicht mit.
       const mine = c.rolls.filter((r) => !r.projekt || r.projekt === p.id || !D.projects().some((q) => q.id === r.projekt)), away = p.closed ? [] : c.rolls.filter((r) => !mine.includes(r));
-      const [state, tone] = p.closed ? ["", ""] : !mine.length && away.length ? ["Nicht verfügbar", "deep"] : ENOUGH[D.enough({ ...c, rolls: mine }, Number(l.gramm))];
-      return row({ card: c, level: cardLevel(c), name: c.name, sub: [brandOf(c), c.color, l.gramm && l.gramm + " g", away.length > 0 && rollCount(away.length) + " in „" + [...new Set(away.map((r) => D.projects().find((q) => q.id === r.projekt).name))].join("“, „") + "“"].filter(Boolean).join(" · "), value: cardSpot(c, map), state, tone, href: "filament/" + enc(c.id) });
+      const enough = D.enough({ ...c, rolls: mine }, Number(l.gramm)), kilo = !p.closed && l.gramm > 0 && D.guessed({ ...c, rolls: mine });
+      const [state, tone] = p.closed ? ["", ""] : !mine.length && away.length ? ["Nicht verfügbar", "deep"] : ENOUGH[enough === "reicht" && kilo ? "wohl" : enough];
+      return row({ card: c, level: cardLevel(c), name: c.name, sub: [brandOf(c), c.color, l.gramm && l.gramm + " g", kilo && "je Rolle mit 1 kg gerechnet", away.length > 0 && rollCount(away.length) + " in „" + [...new Set(away.map((r) => D.projects().find((q) => q.id === r.projekt).name))].join("“, „") + "“"].filter(Boolean).join(" · "), value: cardSpot(c, map), state, tone, href: "filament/" + enc(c.id) });
     }), !p.closed && row({ name: "Farbe hinzufügen", link: true, onclick: () => go("projekt/" + p.id + "/bearbeiten") })) : note("Noch keine Farbe ausgewählt."),
     !p.closed && (taken.length ? button("Rollen zurücklegen", () => go("projekt/" + p.id + "/zurueck")) : button("Rollen zum Drucker bringen", () => go("projekt/" + p.id + "/holen"))),
     taken.length > 0 && note(rollCount(taken.length) + (taken.length === 1 ? " ist" : " sind") + " gerade herausgenommen."),
@@ -961,6 +967,9 @@
     return h("form", { onsubmit: (e) => {
       e.preventDefault();
       if (!name.value.trim()) return name.focus();
+      // Die Suche kann eine Zeile mit falscher Zahl ausgeblendet haben.
+      const wrong = [...lines.values()].find((l) => cards.some((x) => x.id === l.cardId) && !/^\d*$/.test(String(l.gramm ?? "").trim()));
+      if (wrong) { const t = D.label(cards.find((x) => x.id === wrong.cardId)); find.value = ""; draw(); toast("Prüfe die Gramm bei „" + t + "“."); return list.querySelector('[aria-label="Gramm für ' + CSS.escape(t) + '"]')?.focus(); }
       // Inzwischen kann ein anderes Fenster oder Gerät etwas geändert haben. Hier zählt nur, was in diesem Formular geändert wurde.
       const cur = D.projects().find((x) => x.id === p?.id) ?? p, byCard = (x) => new Map((x?.lines ?? []).map((l) => [l.cardId, l])), was = byCard(p), now = byCard(cur), merged = [];
       for (const [id, l] of lines) { const w = was.get(id), same = w && String(w.gramm ?? "") === String(l.gramm ?? ""); if (same && !now.has(id)) continue; merged.push(same ? now.get(id) : l); }
@@ -1047,7 +1056,7 @@
       if (!bluetooth) {
         const page = new URL("etikett.html", location.href); page.search = "?t=" + Date.now().toString(36) + "&e=" + core.pack(ready.label, n); page.hash = "";
         status.textContent = "Bluefy öffnet sich mit deinem Etikett. Passiert nichts, lade Bluefy zuerst aus dem App Store.";
-        location.href = "bluefy://open?url=" + enc(page.href); done(); return;
+        location.href = "bluefy://open?url=" + enc(page.href); return; // Ob gedruckt wurde, weiß nur die Person: „Etikett ist schon ersetzt“.
       }
       busy = true; print.disabled = true;
       if (await core.print(ready, n, (m) => { status.textContent = m; })) done();
@@ -1094,7 +1103,7 @@
     let u; try { u = new URL(text); } catch { return false; }
     const path = u.pathname.replace(/index\.html$/, "").toLowerCase(), here = location.pathname.replace(/index\.html$/, "").toLowerCase();
     if (!((u.origin === "https://coemerth.github.io" && path === "/filament-trockenbox/") || (u.origin === location.origin && path === here))) return false;
-    const id = D.fromCode(decodeURIComponent(u.hash.slice(1)));
+    let id; try { id = D.fromCode(decodeURIComponent(u.hash.slice(1))); } catch { return false; } // beschädigtes Etikett
     if (!id) return false;
     stopScanner(); go("filament/" + enc(id)); return true;
   }
@@ -1159,7 +1168,12 @@
   document.addEventListener("visibilitychange", checkQuietly); window.addEventListener("focus", checkQuietly); setTimeout(checkQuietly, 1500);
   /* ---------- Neuerungen ---------- */
   // Das Wichtigste zuerst, höchstens fünf Punkte. Bei jeder neuen Version vorn einen Eintrag ergänzen.
-  const NEWS = [[102, "1.17", [
+  const NEWS = [[103, "1.18", [
+    ["Anleitung für Bambu Studio", "So legst du dort ein eigenes Filament an, Schritt für Schritt mit Bildern. Du findest sie unter „Kalibrierung“."],
+    ["Nur einmal tippen", "Lege ein Filament in Bambu Studio an. Die App übernimmt Name und Druckwerte."],
+    ["Vorsichtigere Projektplanung", "Ist das Gewicht einer Rolle unbekannt, sagt dir die App, dass sie mit 1 kg rechnet."],
+    ["System stabiler und zuverlässiger gemacht", ""]]],
+  [102, "1.17", [
     ["Kalibrierung ist ein eigener Menüpunkt", "Die App führt dich mit Bildern durch jeden Schritt und sagt genau, was du in Bambu Studio einträgst."],
     ["Deine Eingaben gehen nicht verloren", "Jeder Messwert ist sofort gesichert. Auf die Filamentkarte kommen die Werte erst, wenn du die Kalibrierung abschließt."],
     ["Einfacherer Volumentest", "Er kommt jetzt direkt aus Bambu Studio. Du misst nur eine Höhe, die App rechnet den Rest."],
@@ -1167,7 +1181,7 @@
     ["Fächer am Drucker gleichmäßig verteilt", "Die Lücke, die wie ein leeres Fach aussah, ist weg."]]]];
   // Der Merker gehört zum Gerät und wird nicht abgeglichen.
   const SEEN = D.P + "neuerungen-gesehen";
-  const newsList = (list) => h("ol", { class: "news" }, list.map(([a, b]) => h("li", {}, h("strong", {}, a), h("span", {}, b))));
+  const newsList = (list) => h("ol", { class: "news" }, list.map(([a, b]) => h("li", {}, h("strong", {}, a), b && h("span", {}, b))));
   function showNews() {
     const r = location.hash.slice(1).split("/")[0], seen = Number(localStorage.getItem(SEEN)) || 0, fresh = NEWS.filter(([v]) => v > seen);
     if (!fresh.length || document.documentElement.dataset.gate !== undefined || document.querySelector("dialog[open]") || !scanner.hidden || !["", "bestand"].includes(r)) return;
@@ -1268,7 +1282,7 @@
           b = await window.FilamentPrivacy.decryptBackup(b, pass.value);
         }
         const records = D.checkBackup(b), n = Object.keys(records).filter((k) => k.startsWith(D.STOCK)).length;
-        const a = await ask("Sicherung einspielen?", "Stand vom " + new Date(b.createdAt).toLocaleString("de-DE") + " mit " + n + " Filamenten. Dein jetziger Bestand wird " + (D.probe ? "in der Testversion" : "auf allen Geräten") + " ersetzt. Der Stand davor bleibt auf diesem Gerät aufgehoben.", [["ja", "Einspielen", "danger"], ["", "Abbrechen"]], true);
+        const a = await ask("Sicherung einspielen?", "Stand vom " + new Date(b.createdAt).toLocaleString("de-DE") + " mit " + n + " Filamenten. Dein jetziger Bestand wird " + (D.probe ? "in der Testversion" : "auf allen Geräten") + " ersetzt." + (D.probe ? "" : " War ein anderes Gerät länger offline, öffne dort vorher die App. Sonst können Änderungen von dort wieder auftauchen.") + " Der Stand davor bleibt auf diesem Gerät aufgehoben.", [["ja", "Einspielen", "danger"], ["", "Abbrechen"]], true);
         if (!a) return;
         if (!D.restore(records)) return failed();
         toast("Sicherung eingespielt."); go("bestand");
@@ -1669,7 +1683,7 @@
     for (const [i, x] of ams.list.entries()) {
       const q = amsPick[i], value = { ...(amsKnown(x) ? { rest: x.rest, restAm: now } : {}), ...(x.chip ? { chip: x.chip } : {}) }; if (!amsStep(q)) continue;
       if (q.to.startsWith("r:") && amsKnown(x)) { const m = rolls.find((r) => "r:" + r.key === q.to); if (m && D.weighed(m.roll)) value.waage = D.useUp(m.card, m.roll, x.rest, x.gewicht, x.chip ? m.roll.chip === x.chip : m.roll.locationId === ams.place && D.slotMap(rolls).get(m.key) === x.nr); }
-      if (q.to.startsWith("r:")) { changes.set(q.to.slice(2), x.chip ? value : { ...value, chip: undefined }); known += amsKnown(x); }
+      if (q.to.startsWith("r:")) { changes.set(q.to.slice(2), value); known += amsKnown(x); }
       else {
         let id = q.to.slice(2);
         if (q.to === NEW) {
@@ -1758,7 +1772,7 @@
   view.addEventListener("contextmenu", cardMenu);
 
   /* ---------- Kalibrierung ---------- */
-  const K = window.Kalibrieren({ D, B, h, head, note, button, field, input, select, segment, group, row, toast, go, ask, write, render: () => render(), brandOf, cardLevel, enc, de, create: createForCal });
+  const K = window.Kalibrieren({ D, B, h, head, note, button, field, input, select, segment, group, row, toast, go, ask, write, render: () => render(), phone, brandOf, cardLevel, enc, de, create: createForCal });
 
   /* ---------- Seiten ---------- */
   function head(text, to = null, add = "", addLabel = "", backText = "Zurück") {
@@ -1793,6 +1807,7 @@
       case "kalibrieren": {
         if (!r[1]) return K.overview();
         if (r[1] === "auswahl") return K.choose();
+        if (r[1] === "studio") return r[2] === "karte" && !D.card(r[3]) ? missing() : K.studioPage(r[2], r[3]);
         const c = D.card(r[1]); return c ? K.page(c) : missing();
       }
       case "einstellungen": return { ams: pageAmsSetup, freunde: pageFriends, lagerorte: pagePlacesEdit, drucker: pagePrinters, sicherung: pageBackup, import: pageImport, kopie: () => window.Probe?.page({ h, head, note, button, field, group, row, toast, go, ask, D }) ?? missing() }[r[1]]?.() ?? pageSettings();

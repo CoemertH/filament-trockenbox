@@ -1,8 +1,10 @@
 // Hält die App offline verfügbar. Online gilt immer die neueste Fassung.
-const CACHE = "filament-102", PREFIX = "filament-";
-const FILES = ["./", "./index.html", "./app.css?v=102", "./karten.js?v=102", "./daten.js?v=102", "./farben.js?v=102", "./bambu.js?v=102", "./hersteller.js?v=102", "./filament-privacy.js?v=36", "./filament-qrcode.js", "./filament-jsqr.js",
-  "./filament-label-core.js?v=102", "./filament-config.js?v=38", "./filament-merge.js?v=102", "./filament-sync.js?v=102", "./manifest.webmanifest", "./kalibrieren.js?v=102", "./app.js?v=102", "./etikett.html", "./etikett.js?v=102", "./Kalibrierwuerfel.stl", "./icon-180.png", "./icon-192.png"];
-self.addEventListener("install", (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: "reload" })))).then(() => self.skipWaiting())));
+const CACHE = "filament-103", PREFIX = "filament-";
+const FILES = ["./", "./index.html", "./app.css?v=103", "./karten.js?v=103", "./daten.js?v=103", "./farben.js?v=103", "./bambu.js?v=103", "./hersteller.js?v=103", "./filament-privacy.js?v=36", "./filament-qrcode.js", "./filament-jsqr.js",
+  "./filament-label-core.js?v=103", "./filament-config.js?v=38", "./filament-merge.js?v=103", "./filament-sync.js?v=103", "./manifest.webmanifest", "./kalibrieren.js?v=103", "./app.js?v=103", "./etikett.html", "./etikett.js?v=103", "./Kalibrierwuerfel.stl", "./icon-180.png", "./icon-192.png"];
+// Hilfeseiten: Fehlt eine, bleibt die App trotzdem offline nutzbar.
+const HELP = ["./ams-hilfe.html", "./datenschutz.html", "./drittanbieter.html", "./filament.css?v=37", "./ios.css?v=37", "./LICENSE-qrcode.txt", "./LICENSE-jsQR.txt"];
+self.addEventListener("install", (e) => e.waitUntil(caches.open(CACHE).then((c) => Promise.all([c.addAll(FILES.map((f) => new Request(f, { cache: "reload" }))), ...HELP.map((f) => c.add(new Request(f, { cache: "reload" })).catch(() => {}))])).then(() => self.skipWaiting())));
 self.addEventListener("activate", (e) => e.waitUntil(caches.keys()
   .then((keys) => Promise.all(keys.filter((k) => k.startsWith(PREFIX) && k !== CACHE).map((k) => caches.delete(k))))
   .then(() => self.clients.claim())));

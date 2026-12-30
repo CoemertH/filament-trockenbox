@@ -20,6 +20,11 @@
     Array.isArray(v) && v.every((x) => plain(x) && (typeof x.id === "string" || typeof x.id === "number")) &&
     new Set(v.map((x) => x.id)).size === v.length;
 
+  // Projektfarben gehören zu einer Karte. Trocknungen haben keine Kennung, dort zählt der ganze Eintrag.
+  const byId = (x) => x.id, byCard = (x) => x.cardId, whole = (x) => JSON.stringify(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1)));
+  const keyed = (v, key) => v === undefined || (Array.isArray(v) && v.every((x) => plain(x) && typeof key(x) === "string") && new Set(v.map(key)).size === v.length);
+  const FIELD_KEYS = { lines: byCard, drying: whole };
+
   // preferLocal: welcher Wert gilt, wenn beide Geräte genau dasselbe Feld geändert haben.
   function mergeValue(base, local, remote, ctx) {
     if (same(local, remote)) return remote;
@@ -32,13 +37,15 @@
       if (ctx.known) ctx.conflicts++;
       return local === undefined ? remote : local;
     }
-    if (idList(local) && idList(remote) && (base === undefined || idList(base))) {
-      const get = (list, id) => (list || []).find((x) => x.id === id);
+    const own = FIELD_KEYS[ctx.field], key = own && [base, local, remote].every((v) => keyed(v, own)) ? own : idList(local) && idList(remote) && (base === undefined || idList(base)) ? byId : null;
+    if (key) {
+      const get = (list, id) => (list || []).find((x) => key(x) === id);
       const out = [];
-      for (const id of new Set([...remote, ...local].map((x) => x.id))) {
+      for (const id of new Set([...remote, ...local].map(key))) {
         const v = mergeValue(get(base, id), get(local, id), get(remote, id), ctx);
         if (v !== undefined) out.push(v);
       }
+      if (key === whole) out.sort((a, b) => String(a.date).localeCompare(String(b.date)));
       return out;
     }
     if (plain(local) && plain(remote) && (base === undefined || plain(base))) {
@@ -46,6 +53,7 @@
       if (unit) Object.assign(out, mergePlace(base && spot(base), spot(local), spot(remote), ctx));
       for (const k of new Set([...Object.keys(remote), ...Object.keys(local)])) {
         if (unit && PLACE.includes(k)) continue;
+        ctx.field = k;
         const v = mergeValue(base?.[k], local[k], remote[k], ctx);
         if (v !== undefined) out[k] = v;
       }
@@ -102,6 +110,8 @@
       used.add(c);
       if (!(STOCK + c in records)) { records[STOCK + c] = "[]"; ctx.conflicts++; }
     }
+    // Auch eine begonnene Kalibrierung hält ihr Filament fest.
+    for (const k of Object.keys(records)) if (k.startsWith("filament-kalibrierung:")) used.add(k.slice(22));
     bring(ROLLS, cardOf, used);
     const rolls = (r) => Object.keys(r).filter((k) => k.startsWith(STOCK)).flatMap((k) => listOf(r, k).filter((x) => !x.archived).map((roll) => ({ k, id: roll.id, key: k + "|" + roll.id, roll })));
     const all = rolls(records);
@@ -139,7 +149,7 @@
     const ctx = { conflicts: 0, preferLocal: base !== null, known: base !== null };
     const records = {};
     for (const k of new Set([...Object.keys(remote), ...Object.keys(local)])) {
-      ctx.rolls = k.startsWith(STOCK);
+      ctx.rolls = k.startsWith(STOCK); ctx.field = "";
       const v = mergeValue(base?.[k], local[k], remote[k], ctx);
       if (v !== undefined) records[k] = v;
     }
