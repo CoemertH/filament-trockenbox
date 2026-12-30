@@ -681,6 +681,7 @@
         row({ name: "Filament bearbeiten", href: "filament/" + enc(c.id) + "/bearbeiten" }),
         !empty && row({ name: "Weitere Rolle anlegen", link: true, onclick: () => go("anlegen/" + enc(c.id)) }),
         !empty && lastEmpty(c) && row({ name: "Leere Rolle zurückholen", link: true, onclick: () => bringBack(c) }),
+        r && row({ name: "Diese Rolle löschen", danger: true, onclick: () => deleteRoll(c, r) }),
         empty && row({ name: D.buy(c.id) ? "Nicht mehr nachkaufen" : "Zum Nachkaufen markieren", link: true, onclick: () => { if (write([D.buyWrite(c.id, !D.buy(c.id))])) render(); } }),
         empty && row({ name: c.hidden ? "Im Bestand wieder zeigen" : "Im Bestand ausblenden", link: true, onclick: () => { if (write([D.cardWrite(c, { ausgeblendet: c.hidden ? "" : D.emptyMark(c.all) })])) { toast(c.hidden ? "Wird im Bestand wieder gezeigt." : "Ausgeblendet. Druckwerte und Angaben bleiben gespeichert."); render(); } } }))];
   }
@@ -909,7 +910,32 @@
         due && row({ name: "Neues Etikett nötig", sub: due.roll.altesEtikett ? "Auf der Dose steht noch " + due.roll.altesEtikett : "", state: due.code + " drucken", tone: "warn", href: labelHref(due) }),
         row({ name: "Lagerort ändern", link: true, onclick: () => changePlace(c, r) })),
       group("Trocknung", row({ name: "Zuletzt getrocknet", value: last ? de(last) : "Noch nicht" }), tip && row({ name: "Empfehlung", sub: "Aus den Herstellerangaben", value: tip }),
-        row({ name: "Trocknung erfassen", link: true, onclick: () => dry(c, r, rec) }))];
+        row({ name: "Trocknung erfassen", link: true, onclick: () => dry(c, r, rec) }),
+        last && row({ name: "Trocknung löschen", danger: true, onclick: () => undry(key) }))];
+  }
+  const stockRoll = (key) => D.stock(key.split("|")[0]).find((x) => x.id === key.split("|")[1]);
+  const driedList = (key) => { const l = stockRoll(key)?.drying; return Array.isArray(l) ? l : []; };
+  // Löscht einen falsch erfassten Eintrag. Bei mehreren wählt die Person zuerst aus.
+  async function undry(key) {
+    const say = (e) => [e.date && de(e.date), e.temperature && String(e.temperature).replace(".", ",") + " °C", e.hours && String(e.hours).replace(".", ",") + " Std."].filter(Boolean).join(" · ");
+    const list = driedList(key).map((e) => ({ e, id: JSON.stringify(e) })).filter((x) => x.e?.date).sort((a, b) => b.e.date.localeCompare(a.e.date)); if (!list.length) return;
+    const id = list.length === 1 ? list[0].id : await ask("Welche Trocknung löschen?", list.length > 8 ? "Hier stehen die acht neuesten." : "", [...list.slice(0, 8).map((x) => [x.id, say(x.e), "soft"]), ["", "Abbrechen"]]);
+    if (!id || !await ask("Trocknung löschen?", say(JSON.parse(id)) + " wird gelöscht.", [["ja", "Löschen", "danger"], ["", "Behalten"]])) return;
+    const now = driedList(key), at = now.findIndex((e) => JSON.stringify(e) === id); if (at < 0) return render();
+    if (!write(D.rollWrites(new Map([[key, { drying: now.filter((_, i) => i !== at) }]])))) return;
+    render(); toast("Trocknung gelöscht.", () => { const l = driedList(key); if (stockRoll(key) && write(D.rollWrites(new Map([[key, { drying: [...l.slice(0, at), JSON.parse(id), ...l.slice(at)] }]])))) render(); });
+  }
+  // Für versehentlich angelegte Rollen. Aufgebrauchte stellt man auf „Leer“, dann bleiben sie zum Zurückholen.
+  async function deleteRoll(c, r) {
+    const now = D.stock(c.id).find((x) => x.id === r.id); if (!now) return render();
+    if (now.projekt && D.projects().some((p) => p.id === now.projekt)) return toast("Lege die Rolle zuerst vom Projekt zurück.");
+    if (!await ask("Diese Rolle löschen?", ["„" + D.label(c) + "“, " + spot(now, c.id + "|" + r.id) + ".", "Das ist für versehentlich angelegte Rollen. Ist sie aufgebraucht, stelle sie lieber auf „Leer“. Filament und Druckwerte bleiben gespeichert."], [["ja", "Rolle löschen", "danger"], ["", "Behalten"]])) return;
+    const old = D.stock(c.id).find((x) => x.id === r.id); if (!old || !write([[D.STOCK + c.id, D.stock(c.id).filter((x) => x.id !== r.id)]])) return render();
+    go("filament/" + enc(c.id)); render(); toast("Rolle gelöscht.", () => {
+      if (!D.card(c.id) || D.stock(c.id).some((x) => x.id === old.id) || !write([[D.STOCK + c.id, [...D.stock(c.id), { ...old, fach: undefined }]]])) return;
+      // Der alte Platz, wenn er noch frei ist. Sonst der nächste freie.
+      write(D.rollWrites(new Map([[c.id + "|" + old.id, { locationId: old.locationId, fach: old.fach }]]))); render();
+    });
   }
   function dry(c, r, rec) {
     const last = (Array.isArray(r.drying) ? r.drying : []).at(-1) ?? D.allRolls().flatMap((x) => x.roll.drying ?? []).at(-1);
@@ -961,7 +987,13 @@
     taken.length > 0 && note(rollCount(taken.length) + (taken.length === 1 ? " ist" : " sind") + " gerade herausgenommen."),
     group("", !p.closed && row({ name: "Projekt bearbeiten", href: "projekt/" + p.id + "/bearbeiten" }),
       row({ name: p.closed ? "Projekt wieder öffnen" : "Projekt abschließen", onclick: () => { if (!p.closed && out(p).length) return toast("Lege zuerst die Rollen zurück."); if (write([saveProject({ ...p, closed: p.closed ? undefined : new Date().toISOString() })])) p.closed ? render() || go("projekt/" + p.id) : go("projekte"); } }),
-      p.closed && row({ name: "Projekt löschen", danger: true, onclick: async () => { if (await ask("Projekt löschen?", "„" + p.name + "“ wird gelöscht. Deine Filamente bleiben.", [["ja", "Löschen", "danger"], ["", "Behalten"]]) && write([[D.PROJECTS, D.projects().filter((x) => x.id !== p.id)]])) go("projekte"); } }))];
+      // Immer sichtbar, nicht erst nach dem Abschließen (Leons Wunsch). Herausgenommene Rollen müssen vorher zurück.
+      row({ name: "Projekt löschen", danger: true, onclick: async () => {
+        if (out(p).length) return toast("Lege zuerst die Rollen zurück.");
+        if (!await ask("Projekt löschen?", "„" + p.name + "“ wird gelöscht. Deine Filamente bleiben.", [["ja", "Löschen", "danger"], ["", "Behalten"]])) return;
+        const old = D.projects().find((x) => x.id === p.id); if (!write([[D.PROJECTS, D.projects().filter((x) => x.id !== p.id)]])) return;
+        go("projekte"); toast("Projekt gelöscht.", old && (() => { if (!D.projects().some((x) => x.id === old.id) && write([[D.PROJECTS, [...D.projects(), old]]])) render(); }));
+      } }))];
   }
   function pageProjectEdit(p) {
     head(p ? "Projekt bearbeiten" : "Neues Projekt", p ? "projekt/" + p.id : "projekte", "", "", "Abbrechen");
@@ -1181,7 +1213,10 @@
   document.addEventListener("visibilitychange", checkQuietly); window.addEventListener("focus", checkQuietly); setTimeout(checkQuietly, 1500);
   /* ---------- Neuerungen ---------- */
   // Das Wichtigste zuerst, höchstens fünf Punkte. Bei jeder neuen Version vorn einen Eintrag ergänzen.
-  const NEWS = [[106, "1.21", [
+  const NEWS = [[107, "1.22", [
+    ["Projekte löschen", "„Projekt löschen“ steht jetzt immer unten im Projekt. Vorher ging es erst, wenn das Projekt abgeschlossen war."],
+    ["Falsches wieder löschen", "Auch eine falsch erfasste Trocknung, eine versehentlich angelegte Rolle und eine angefangene Kalibrierung kannst du jetzt löschen. Die App fragt vorher nach, und mit „Rückgängig“ holst du es kurz danach zurück."]]],
+  [106, "1.21", [
     ["Neue Optik", "Farbige Symbole, und Blau zeigt überall, was ausgewählt ist. Am Mac nutzt die App jetzt das ganze Fenster."],
     ["Suche über alles", "Finde Filamente, Plätze wie S03, Projekte, Einstellungen und Hilfe. Am iPhone steht das Suchfeld ganz oben."],
     ["Lagerorte zuklappen", "Tippe auf den Namen eines Lagerorts. Deine anderen Geräte merken sich das mit."],

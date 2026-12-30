@@ -291,7 +291,13 @@ window.Kalibrieren = (T) => {
     return [h("div", { class: "steps", role: "img", "aria-label": "Schritt " + (i + 1) + " von 6: " + NAMES[step] }, STEPS.map((_, n) => h("span", { class: n <= i ? "on" : "" }))),
       note(D.label(c)), step === "fertig" && pick, PAGES[stand](x),
       (back || skip) && h("div", { class: "pair" }, back && button("Schritt zurück", () => { if (put(c, at, { stand: back })) move(); }, "plain"), skip && button("Überspringen", () => x.set({ stand: run.nur ? "fertig" : AFTER[step], nur: undefined, skip: { ...run.skip, [step]: today() } }), "plain")),
-      step !== "fertig" && note("Jede Eingabe ist sofort in der Filamentbibliothek gesichert. Du kannst jederzeit aufhören.")];
+      step !== "fertig" && note("Jede Eingabe ist sofort in der Filamentbibliothek gesichert. Du kannst jederzeit aufhören."),
+      !raw.fertig && button("Kalibrierung verwerfen", () => discardRun(c, at), "plain danger-text")];
+  }
+  async function discardRun(c, at) {
+    if (!await ask("Kalibrierung verwerfen?", "Deine Eingaben zu „" + D.label(c) + "“ aus dieser Kalibrierung werden gelöscht. Das Filament und seine Druckwerte bleiben.", [["ja", "Verwerfen", "danger"], ["", "Behalten"]])) return;
+    const k = slotOf(at), old = runs(c.id)[k]; if (!old || !write([[KEY + c.id, without(runs(c.id), k)]])) return;
+    go("kalibrieren"); toast("Kalibrierung verworfen.", () => { if (!runs(c.id)[k] && write([[KEY + c.id, { ...runs(c.id), [k]: old }]])) render(); });
   }
   const BACK = { studio: () => "karton", bekannt: (r) => (r.studio ? "studio" : "karton"), start: (r) => (r.studio ? "studio" : "karton"), turm: () => "start", turmwert: () => "turm", tempsave: (r) => (r.temp?.art === "serie" ? "bekannt" : "turmwert"), kgrob: (r) => (r.temp?.art === "karton" || !r.temp ? "start" : "tempsave"), kfein: () => "kgrob", ksave: (r) => (r.k?.grob ? "kgrob" : "kfein"),
     wuerfel: (r) => (r.k?.wert ? "ksave" : "kgrob"), messen: () => "wuerfel", flusssave: () => "messen", volumen: (r) => (r.fluss?.neu ? "flusssave" : "wuerfel"), hoehe: () => "volumen", volsave: () => "hoehe" };
