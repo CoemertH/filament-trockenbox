@@ -181,11 +181,10 @@
   window.addEventListener("storage", (e) => { if ((e.key === OWNER || e.key === null) && seen && (store.getItem(OWNER) ?? "") !== seen && !leaving) restart(); });
   let gate = "", mode = /^#einladung/.test(location.hash) ? "neu" : "";
   function lock(why) { if (why === "anmelden" && gate === why && $("gate-body").querySelector("form")) return; /* Angefangene Eingabe bleibt stehen. */ if (why && dialog.open) dialog.close(); gate = why; root.toggleAttribute("data-gate", !!why); if (!why) { document.activeElement?.closest?.("#gate") && document.activeElement.blur(); $("gate-body")?.replaceChildren(); } render(); }
-  // „admin“, „gast“, „mail“ (Adresse noch nicht bestätigt) oder „nein“
+  // „admin“, „gast“ oder „nein“. Eine Bestätigungs-E-Mail gibt es nicht, der Einladungscode genügt.
   async function access(u) {
     try { await fb.getDocsFromServer(fb.query(fb.collection(db, "einladungen"), fb.limit(1))); return "admin"; }
     catch (e) { if (e.code !== "permission-denied") throw e; }
-    if (!u.emailVerified) return "mail";
     if (await allowed(u)) return "gast";
     const code = store.getItem(INVITE);
     return code && (await redeem(u, code)) && (await allowed(u)) ? "gast" : "nein";
@@ -223,7 +222,7 @@
       a = "offline";
     }
     if (auth.currentUser !== u || leaving) return;
-    if (a === "mail" || a === "nein") { if (store.getItem(OWNER) === u.uid) store.removeItem(ACCESS); return lock(a); }
+    if (a === "nein") { if (store.getItem(OWNER) === u.uid) store.removeItem(ACCESS); return lock(a); }
     const mine = owner(u);
     if (mine === null) return;
     if (!mine) return leave();
@@ -339,9 +338,6 @@
     }
     const who = auth?.currentUser;
     if (gate === "offline") return put(el("p", "Keine Verbindung. Zum ersten Anmelden brauchst du Internet."), act("Noch einmal versuchen", () => location.reload()), act("Abmelden", leave));
-    if (gate === "mail" && who) return put(el("p", "Bestätige zuerst deine E-Mail-Adresse. Wir haben eine Nachricht an " + who.email + " geschickt. Sieh auch im Spam-Ordner nach."),
-      act("Ich habe bestätigt", async () => { await who.reload(); if (!auth.currentUser.emailVerified) throw Error("Die Adresse ist noch nicht bestätigt. Öffne den Link in der E-Mail."); await auth.currentUser.getIdToken(true); await entered(auth.currentUser); }, "action-main"),
-      act("E-Mail noch einmal senden", async () => { await fb.sendEmailVerification(who); say.textContent = "Die E-Mail ist unterwegs."; }), act("Mit anderem Konto anmelden", leave));
     if (gate === "nein" && who) {
       const f = el("form"), c = el("input", "", { required: true, maxLength: 20, autocomplete: "off", spellcheck: false, placeholder: "XXXX-XXXX-XXXX" }), l = el("label", "Einladungscode"), yes = el("button", "Einladung einlösen", { type: "submit" });
       c.autocapitalize = "characters"; l.append(c); f.append(l, yes);
@@ -370,9 +366,8 @@
       say.textContent = "";
       try {
         await connect();
-        const c = await (neu ? fb.createUserWithEmailAndPassword : fb.signInWithEmailAndPassword)(auth, mail.value.trim(), pass.value);
+        await (neu ? fb.createUserWithEmailAndPassword : fb.signInWithEmailAndPassword)(auth, mail.value.trim(), pass.value);
         pass.value = ""; mode = "";
-        if (neu) await fb.sendEmailVerification(c.user);
         if (dialog.open) dialog.close();
       } catch (err) { say.textContent = errorText(err); }
       go.disabled = false;
