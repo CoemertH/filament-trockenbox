@@ -215,7 +215,9 @@ window.Daten = (() => {
   function buyWrite(id, on) { const m = read(BUY, {}, isMap); on ? (m[id] = today()) : delete m[id]; return [BUY, m]; }
 
   /* ---------- Lagerorte ---------- */
-  const places = () => read(PLACES, [], (v) => isList(v) && v.every((p) => typeof p.name === "string"));
+  // Reihenfolge: das Feld reihe, das die Person selbst festlegt. Ohne es stehen Lagerorte vor Druckern, wie angelegt.
+  const rank = (p) => (Number.isFinite(p.reihe) ? p.reihe : p.drucker ? 2e6 : 1e6);
+  const places = () => [...read(PLACES, [], (v) => isList(v) && v.every((p) => typeof p.name === "string"))].sort((a, b) => rank(a) - rank(b));
   const placeName = (id) => places().find((p) => p.id === id)?.name ?? "Ohne Lagerort";
   // Freie Plätze: null heißt, es wurde keine Zahl angegeben. Negativ heißt überfüllt.
   function free(id, rolls = allRolls()) {

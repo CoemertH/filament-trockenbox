@@ -75,7 +75,7 @@
         ...options.map(([v, t, cls]) => button(t, () => close(v), cls ?? "soft")));
       d.addEventListener("cancel", (e) => { e.preventDefault(); close(""); });
       d.addEventListener("click", (e) => { if (e.target === d) close(""); });
-      document.body.append(d); d.showModal();
+      document.body.append(d); d.showModal(); d.scrollTop = 0; // Lange Fenster beginnen oben, nicht beim Knopf.
     });
   }
   const failed = () => toast(D.broken() ? "Gespeicherte Daten sind beschädigt. Spiele eine Sicherung ein. Es wurde nichts geändert." : "Speichern ging nicht. Es wurde nichts geändert.");
@@ -268,9 +268,28 @@
       h("div", { class: "field" }, h("span", {}, "Hast du ein Bambu AMS?"), segment([["ja", "Ja"], ["nein", "Nein"]], "", (v) => { has = v; if (v === "ja" && !slots.value) slots.value = "4"; }, "Hast du ein Bambu AMS?"), h("small", {}, "Damit liest die App später aus, welche Rollen eingelegt sind.")),
       field("Plätze für Rollen am Drucker", counter(slots), "Bei einem AMS meist 4. Beim ersten Abgleich wird die Zahl geprüft."), h("button", { class: "button" }, "Drucker anlegen"));
   }
+  // Fächer am Drucker gleichmäßig verteilen: Die letzte Reihe steht in der Mitte. Auf dem Mac passen bis zu acht in eine Reihe.
+  function shelfLook(n, printer) {
+    if (!printer) return { class: "shelf" };
+    const rest = (c) => (c - (n % c || c)), cols = n < 4 ? n : rest(4) <= rest(3) ? 4 : 3;
+    return { class: "shelf shelf-even" + (n > 8 ? " shelf-many" : ""), style: "--cols:" + cols + ";--all:" + n + ";--shift:" + (rest(cols) + 1), "data-last": (n % cols) || cols };
+  }
+  // Reihenfolge der Kästen im Bestand. Sie gilt auch in allen Auswahllisten.
+  function pageOrder() {
+    head("Reihenfolge", "bestand", "", "", "Bestand");
+    const list = D.places(), move = (i, by) => {
+      const next = [...list], [p] = next.splice(i, 1); next.splice(i + by, 0, p);
+      if (!write([[D.PLACES, next.map((x, n) => ({ ...x, reihe: n + 1 }))]])) return;
+      render(); const b = view.querySelectorAll("[data-order]")[i + by]?.querySelectorAll("button"); (b?.[by < 0 ? 0 : 1]?.disabled ? b[by < 0 ? 1 : 0] : b?.[by < 0 ? 0 : 1])?.focus();
+    };
+    if (!list.length) return note("Lege zuerst einen Lagerort an.");
+    return [note("So stehen die Kästen im Bestand untereinander. Mit den Pfeilen verschiebst du einen Kasten. Die Reihenfolge gilt auf allen deinen Geräten."),
+      group("", list.map((p, i) => h("div", { class: "row", "data-order": p.id }, h("span", { class: "row-main" }, h("strong", {}, p.name), p.drucker && h("small", {}, "Drucker")), [["↑", -1, "nach oben", i === 0], ["↓", 1, "nach unten", i === list.length - 1]].map(([t, by, say, off]) => h("button", { type: "button", class: "arrow", disabled: off, "aria-label": p.name + " " + say, onclick: () => move(i, by) }, t))))),
+      button("Fertig", () => go("bestand"))];
+  }
   // Lagerorte und Drucker als Regal mit nummerierten Plätzen.
   function shelves(gone = []) {
-    const rolls = D.allRolls(), bare = new Set(unplaced().map((x) => x.key)), blocks = [], known = [...shelfPlaces(), ...D.places().filter((p) => p.drucker)];
+    const rolls = D.allRolls(), bare = new Set(unplaced().map((x) => x.key)), blocks = [], known = D.places();
     const lost = rolls.filter((x) => x.roll.locationId && !known.some((p) => p.id === x.roll.locationId));
     for (const x of lost) x.roll.locationId = "";
     const block = (id, name, printer) => {
@@ -282,7 +301,7 @@
       const box = h("div", { class: "list place" + (left < 0 ? " place-over" : ""), "data-place": id }), bar = h("div", { class: "move-bar", hidden: true });
       const start = phone && here.length > 0 && h("button", { type: "button", class: "move-start", "aria-label": "Rollen aus " + name + " verschieben", onclick: () => marker(box, bar, start, id, here) }, "Verschieben");
       box.append(...[h("div", { class: "row place-head" }, h("span", { class: "row-main" }, h("strong", {}, name), info && h("small", {}, info)), start),
-        grid && h("div", { class: "shelf" }, Array.from({ length: grid.size }, (_, i) => (grid.at.has(i + 1) ? tile(i + 1, grid.at.get(i + 1)) : empty(i + 1, grid.back.get(i + 1))))),
+        grid && h("div", shelfLook(grid.size, printer), Array.from({ length: grid.size }, (_, i) => (grid.at.has(i + 1) ? tile(i + 1, grid.at.get(i + 1)) : empty(i + 1, grid.back.get(i + 1))))),
         grid && grid.rest.length > 0 && left > -grid.rest.length && row({ name: "Plätze nummerieren", link: true, onclick: async () => {
           const n = grid.rest.length;
           if (!await ask("Plätze nummerieren?", (n === 1 ? "Eine Rolle bekommt" : n + " Rollen bekommen") + " die nächsten freien Nummern. Lege sie danach im Lagerort auf diesen Platz. Die Nummer kannst du bei jeder Rolle ändern.", [["ja", "Nummern vergeben", ""], ["", "Abbrechen"]])) return;
@@ -608,7 +627,7 @@
     const gone = D.cards().filter((c) => !c.rolls.length), any = D.allRolls().length > 0, some = D.places().length > 0;
     return [capacityLine(), stockTabs("l"), placeHints(), amsHint(), K.hint(), amountHint(), any && some && !phone && note("Ziehe eine Rolle mit der Maus auf einen anderen Platz."),
       (some || any || gone.length > 0) && shelves(gone),
-      group("", row({ name: "Lagerorte verwalten", href: "einstellungen/lagerorte" }))];
+      group("", D.places().length > 1 && row({ name: "Reihenfolge ändern", href: "bestand/reihenfolge" }), row({ name: "Lagerorte verwalten", href: "einstellungen/lagerorte" }))];
   }
   function pageMove(id) {
     if (id === "ohne") id = "";
@@ -642,7 +661,7 @@
       others.length > 0 && group(r ? "Weitere Rollen" : "Rollen", others.map((x) => row({ card: c, level: D.fill(x), name: place(x), value: D.restText(x) || OPEN, href: rollHref(c, x) }))),
       button("Etikett drucken", () => go("etikett/" + enc(c.id) + (r ? "/" + enc(labelCode({ card: c, roll: r, key: c.id + "|" + r.id }) || "ohne") : "")), empty ? "soft" : ""),
       group("Zum Drucken",
-        v ? VALUE_ROWS.filter(([k]) => v[k] && ["duese", "platte", "bett", "kWert"].includes(k)).map(([k, l, u]) => row({ name: l, value: (k === "kWert" ? D.kValue(v[k]) : v[k]) + (u ? " " + u : "") })) : c.factory ? [] : [["druck", "Düse"], ["druckbett", "Druckbett"]].filter(([k]) => c.specs[k]).map(([k, l]) => row({ name: l, sub: "Laut Hersteller: " + c.specs[k] })),
+        v ? VALUE_ROWS.filter(([k]) => v[k] && ["duese", "platte", "bett", "kWert"].includes(k)).map(([k, l, u]) => row({ name: l, value: shown(k, v[k]) + (u ? " " + u : "") })) : c.factory ? [] : [["druck", "Düse"], ["druckbett", "Druckbett"]].filter(([k]) => c.specs[k]).map(([k, l]) => row({ name: l, sub: "Laut Hersteller: " + c.specs[k] })),
         row({ name: v ? "Alle Druckwerte" : "Druckwerte", value: v ? used[0].printer.name.replace(/^Bambu Lab /, "") + " · " + (used[0].nozzle.diameter || "0,4") + " mm" : c.factory ? "Standardwert" : printer ? "Profil fehlt" : "Kein Drucker", href: "filament/" + enc(c.id) + "/druckwerte" }),
         c.factory && calRow()),
       !c.factory && calibration(c),
@@ -669,7 +688,9 @@
     const all = D.profiles(c.id), used = all.filter((x) => D.hasValues(x.values) || x.values.kalibriert === "ja"), built = used.filter((x) => !x.nozzle.extra), list = built.length ? built : used.length ? used : all.slice(0, 1); // Weitere Größen stehen unter „Druckwerte“.
     return list.map((x) => h("section", {}, h("h2", {}, "Kalibrierung" + (list.length > 1 ? " · " + D.nozzleText(x.printer, x.nozzle) : "")), calSwitch(c, x))).concat(group("", K.cardRow(c)));
   }
-  const VALUE_ROWS = [["duese1", "Düse, erste Schicht", "°C"], ["duese", "Düse", "°C"], ["platte", "Druckplatte", ""], ["bett1", "Druckbett, erste Schicht", "°C"], ["bett", "Druckbett", "°C"], ["flussverhaeltnis", "Flussverhältnis", ""], ["kWert", "K-Wert", ""], ["fluss", "Volumenstrom", "mm³/s"]];
+  const VALUE_ROWS = [["duese1", "Düse, erste Schicht", "°C"], ["duese", "Düse", "°C"], ["platte", "Druckplatte", ""], ["bett1", "Druckbett, erste Schicht", "°C"], ["bett", "Druckbett", "°C"], ["flussverhaeltnis", "Flussverhältnis", ""], ["kWert", "K-Wert", ""], ["fluss", "Max. Volumengeschwindigkeit", "mm³/s"]];
+  // Bambu Studio schreibt diese Zahlen mit Punkt, deshalb zeigt die App sie auch so. Gespeichert wird wie bisher mit Komma.
+  const DOT = ["flussverhaeltnis", "fluss"], shown = (k, v) => (k === "kWert" ? D.kValue(v) : DOT.includes(k) && /^\d*,\d+$/.test(String(v).trim()) ? String(v).trim().replace(",", ".") : v);
   let chosen = "";
   function pageValues(c, edit) {
     head("Druckwerte", "filament/" + enc(c.id) + (edit ? "/druckwerte" : ""), "", "", edit ? "Abbrechen" : c.name);
@@ -682,16 +703,17 @@
     const has = D.hasValues(v);
     if (edit) {
       const f = {}, plate = select([["", "Nicht angegeben"], ...Object.values(D.PLATES).map((p) => [p, p])], v.platte ?? "", (p) => { const b = v[D.plateKey(p)]; f.bett.value = b && b !== "0" ? b : ""; });
-      const first = (k, x = v) => String(x[k] ?? "").trim();
-      for (const [k, , unit] of VALUE_ROWS) f[k] = k === "platte" ? plate : input({ value: v[k] ?? "", inputmode: "decimal", maxLength: 40, placeholder: unit });
+      const first = (k, x = v) => String(shown(k, x[k] ?? "")).trim();
+      for (const [k, , unit] of VALUE_ROWS) f[k] = k === "platte" ? plate : input({ value: shown(k, v[k] ?? ""), inputmode: "decimal", maxLength: 40, placeholder: unit });
       f.notiz = h("textarea", { rows: 3, maxLength: 1000 }, v.notiz ?? "");
       return h("form", { onsubmit: async (e) => {
         e.preventDefault();
         // Nur geänderte Felder schreiben. Hat ein anderes Fenster dasselbe Feld inzwischen geändert, entscheidet die Person.
         const out = Object.fromEntries(Object.entries(f).map(([k, i]) => [k, i.value.trim()]).filter(([k, x]) => x !== first(k))), cur = D.profile(c.id, now.printer.id, now.nozzle.id);
         if ("kWert" in out) out.kWert = D.kValue(out.kWert);
-        const clash = Object.keys(out).filter((k) => first(k, cur) !== first(k) && first(k, cur) !== out[k]), names = { ...Object.fromEntries(VALUE_ROWS), notiz: "Notizen" };
+        const clash = Object.keys(out).filter((k) => first(k, cur) !== first(k) && first(k, cur) !== shown(k, out[k])), names = { ...Object.fromEntries(VALUE_ROWS), notiz: "Notizen" };
         if (clash.length && !await ask("Inzwischen geändert", [...clash.map((k) => names[k] + ": gespeichert ist „" + (first(k, cur) || "leer") + "“, du hast „" + (out[k] || "leer") + "“ eingetragen.")], [["ja", "Meine Werte nehmen", ""], ["", "Zurück"]])) return;
+        for (const k of DOT) if (k in out && /^\d*\.\d+$/.test(out[k])) out[k] = out[k].replace(".", ",");
         const plateNow = out.platte ?? cur.platte, bedNow = out.bett ?? cur.bett;
         if (("platte" in out || "bett" in out) && plateNow && bedNow) out[D.plateKey(plateNow)] = bedNow;
         if (set(out)) { toast("Druckwerte gespeichert."); go("filament/" + enc(c.id) + "/druckwerte", true); }
@@ -699,7 +721,7 @@
         note(now.printer.name + " · " + D.nozzleText(now.printer, now.nozzle)), h("div", { class: "card" }, VALUE_ROWS.map(([k, l, u]) => field(l + (u ? " (" + u + ")" : ""), f[k])), field("Notizen", f.notiz)), h("button", { class: "button" }, "Speichern"));
     }
     const bed = v[D.plateKey(v.platte)], extra = (k) => (k === "duese1" && v.duese1 === v.duese) || (k === "bett1" && v.bett1 === v.bett); // Gleiche erste Schicht nicht doppelt zeigen.
-    return [pick, has ? group("", VALUE_ROWS.filter(([k]) => v[k] && !extra(k)).map(([k, l, u]) => row({ name: l, value: (k === "kWert" ? D.kValue(v[k]) : v[k]) + (u ? " " + u : "") })), bed === "0" && row({ name: "Diese Platte ist im Profil nicht vorgesehen", state: "Prüfen", tone: "warn" })) : note(c.factory ? "Standardwert. Bambu Lab ist ab Werk kalibriert, du musst nichts eintragen. Die Zahlen je Düsengröße holst du am Mac aus Bambu Studio." : "Hier fehlen noch Werte. Lege das Profil in Bambu Studio an und übernimm es am Mac unter „Einstellungen“."),
+    return [pick, has ? group("", VALUE_ROWS.filter(([k]) => v[k] && !extra(k)).map(([k, l, u]) => row({ name: l, value: shown(k, v[k]) + (u ? " " + u : "") })), bed === "0" && row({ name: "Diese Platte ist im Profil nicht vorgesehen", state: "Prüfen", tone: "warn" })) : note(c.factory ? "Standardwert. Bambu Lab ist ab Werk kalibriert, du musst nichts eintragen. Die Zahlen je Düsengröße holst du am Mac aus Bambu Studio." : "Hier fehlen noch Werte. Lege das Profil in Bambu Studio an und übernimm es am Mac unter „Einstellungen“."),
       v.notiz && group("Notizen", h("p", { class: "row pre" }, v.notiz)),
       c.factory ? group("", calRow()) : [h("section", {}, h("h2", {}, "Kalibrierung"), calSwitch(c, now)), group("", K.cardRow(c))],
       group("", row({ name: has ? "Werte ändern" : "Werte von Hand eintragen", href: "filament/" + enc(c.id) + "/druckwerte/aendern" }), !phone && row({ name: "Aus Bambu Studio übernehmen", href: "einstellungen/import" }))];
@@ -886,14 +908,12 @@
     d.addEventListener("cancel", () => d.remove());
     document.body.append(d); d.showModal();
   }
-  const careTabs = (on) => segment([["trocknung", "Trocknung"], ["kalibrieren", "Kalibrieren"]], on, (v) => { careView = v; go(v, true); }, "Ansicht");
-  let careView = "trocknung";
   function pageDry() {
-    careView = "trocknung"; head("Pflege"); const map = D.slotMap();
+    head("Pflege"); const map = D.slotMap();
     const all = D.allRolls().map((x) => ({ ...x, last: D.lastDry(x.roll) })).sort((a, b) => a.last.localeCompare(b.last));
     const line = (x) => row({ card: x.card, name: x.card.name, sub: [brandOf(x.card), x.card.color, x.card.rolls.length > 1 && spot(x.roll, x.key, map)].filter(Boolean).join(" · "), value: x.last ? de(x.last) : "", href: rollHref(x.card, x.roll) });
     const done = all.filter((x) => x.last), never = all.filter((x) => !x.last);
-    return all.length ? [careTabs("trocknung"), note("Tippe auf eine Rolle, um eine Trocknung zu erfassen."), done.length > 0 && group("Zuletzt getrocknet, älteste zuerst", done.map(line)), never.length > 0 && group("Noch nicht erfasst", never.map(line))] : [careTabs("trocknung"), note("Noch keine Rolle im Bestand.")];
+    return all.length ? [note("Tippe auf eine Rolle, um eine Trocknung zu erfassen."), done.length > 0 && group("Zuletzt getrocknet, älteste zuerst", done.map(line)), never.length > 0 && group("Noch nicht erfasst", never.map(line))] : [note("Noch keine Rolle im Bestand.")];
   }
 
   /* ---------- Projekte ---------- */
@@ -1137,6 +1157,25 @@
     } catch { /* offline, beim nächsten Mal */ }
   }
   document.addEventListener("visibilitychange", checkQuietly); window.addEventListener("focus", checkQuietly); setTimeout(checkQuietly, 1500);
+  /* ---------- Neuerungen ---------- */
+  // Das Wichtigste zuerst, höchstens fünf Punkte. Bei jeder neuen Version vorn einen Eintrag ergänzen.
+  const NEWS = [[102, "1.17", [
+    ["Kalibrierung ist ein eigener Menüpunkt", "Die App führt dich mit Bildern durch jeden Schritt und sagt genau, was du in Bambu Studio einträgst."],
+    ["Deine Eingaben gehen nicht verloren", "Jeder Messwert ist sofort gesichert. Auf die Filamentkarte kommen die Werte erst, wenn du die Kalibrierung abschließt."],
+    ["Einfacherer Volumentest", "Er kommt jetzt direkt aus Bambu Studio. Du misst nur eine Höhe, die App rechnet den Rest."],
+    ["Lagerorte selbst ordnen", "Im Bestand ganz unten über „Reihenfolge ändern“."],
+    ["Fächer am Drucker gleichmäßig verteilt", "Die Lücke, die wie ein leeres Fach aussah, ist weg."]]]];
+  // Der Merker gehört zum Gerät und wird nicht abgeglichen.
+  const SEEN = D.P + "neuerungen-gesehen";
+  const newsList = (list) => h("ol", { class: "news" }, list.map(([a, b]) => h("li", {}, h("strong", {}, a), h("span", {}, b))));
+  function showNews() {
+    const r = location.hash.slice(1).split("/")[0], seen = Number(localStorage.getItem(SEEN)) || 0, fresh = NEWS.filter(([v]) => v > seen);
+    if (!fresh.length || document.documentElement.dataset.gate !== undefined || document.querySelector("dialog[open]") || !scanner.hidden || !["", "bestand"].includes(r)) return;
+    if (!D.cards().length) return; // Neue Nutzer sehen zuerst die App.
+    try { localStorage.setItem(SEEN, VERSION); } catch { return; }
+    ask("Neu in Version " + fresh[0][1], [newsList(fresh.flatMap((n) => n[2]).slice(0, 5)), note("Später nachlesen: Einstellungen, „Neu in dieser Version“.")], [["", "Alles klar", ""]]);
+  }
+  setTimeout(showNews, 1200); window.addEventListener("hashchange", () => setTimeout(showNews, 400)); new MutationObserver(() => setTimeout(showNews, 1200)).observe(document.documentElement, { attributes: true, attributeFilter: ["data-gate", "data-sync"] });
   function pageSettings() {
     head("Einstellungen");
     const sync = document.getElementById("sync-state").textContent;
@@ -1145,7 +1184,7 @@
       group("Daten", row({ name: "Aus Bambu Studio übernehmen", sub: phone ? "Geht am Mac oder PC" : "", href: "einstellungen/import" }), row({ name: "Mit AMS abgleichen", sub: phone ? "Geht am Mac oder PC" : "", href: "bestand/ams" }), !phone && row({ name: "AMS einrichten", sub: "Drucker suchen, Zugangscode eingeben", href: amsSetup }), row({ name: "Datensicherung", href: "einstellungen/sicherung" }),
         !D.probe && h("button", { type: "button", class: "row row-go", "data-sync-open": true }, h("span", { class: "row-main" }, h("strong", {}, "Geräteabgleich"), h("small", { "data-sync-status": true }, sync)))),
       window.FilamentFreunde?.admin && group("Freunde", row({ name: "Freunde einladen", sub: "Nur wen du einlädst, kann die App benutzen", href: "einstellungen/freunde" })),
-      group("Version", row({ name: "Nach neuer Version suchen", value: NAME, link: true, onclick: checkNow })),
+      group("Version", row({ name: "Nach neuer Version suchen", value: NAME, link: true, onclick: checkNow }), row({ name: "Neu in dieser Version", link: true, onclick: () => ask("Neu in Version " + NEWS[0][1], [newsList(NEWS[0][2])], [["", "Schließen", ""]]) })),
       h("p", { class: "note center" }, NAME + (D.probe ? " (Testversion)" : ""), h("br"), h("a", { href: "./datenschutz.html" }, "Datenschutz"), " · ", h("a", { href: "./drittanbieter.html" }, "Software-Lizenzen"))];
   }
   /* ---------- Freunde einladen, nur für den Betreiber ---------- */
@@ -1334,7 +1373,7 @@
         field("Filament", select(opts, q.to, (v) => { q.to = v; render(); })),
         q.to === NEW && h("div", { class: "pair" }, field("Name", input({ value: d.name, maxLength: 100, oninput: (e) => { d.name = e.target.value; } })), field("Farbe", input({ value: d.color, maxLength: 60, placeholder: "z. B. Gelb", oninput: (e) => { d.color = e.target.value; } })),
           field("Rollen im Bestand", h("input", { type: "number", min: 0, max: 20, value: d.rolls, oninput: (e) => { d.rolls = Math.min(20, Math.max(0, Math.floor(Number(e.target.value)) || 0)); } })), field("Lagerort", select(placeOptions(undefined, false), d.place, (v) => { d.place = v; }))),
-        hits.map((t) => h("p", { class: "note" }, h("b", {}, t.printer.name + " · " + (t.printer.fresh ? t.nozzle.diameter + " mm" : D.nozzleText(t.printer, t.nozzle)) + ": "), !t.changes.length ? "Schon aktuell" : VALUE_ROWS.filter(([k]) => t.changes.includes(k)).map(([k, l, u]) => l + " " + (t.old[k] ? t.old[k] + " → " : "") + t.next[k] + (u ? " " + u : "")).join(" · ") || "Betttemperaturen der Platten")),
+        hits.map((t) => h("p", { class: "note" }, h("b", {}, t.printer.name + " · " + (t.printer.fresh ? t.nozzle.diameter + " mm" : D.nozzleText(t.printer, t.nozzle)) + ": "), !t.changes.length ? "Schon aktuell" : VALUE_ROWS.filter(([k]) => t.changes.includes(k)).map(([k, l, u]) => l + " " + (t.old[k] ? shown(k, t.old[k]) + " → " : "") + shown(k, t.next[k]) + (u ? " " + u : "")).join(" · ") || "Betttemperaturen der Platten")),
         hits.flatMap((t) => K.differs(t.card, t.printer.id, t.nozzle.id, t.next)).map((x) => h("p", { class: "note warn" }, "Weicht von deiner Kalibrierung ab. " + x + ". Trage den ermittelten Wert erst in Bambu Studio ein, sonst wird er hier ersetzt.")),
         q.to && !hits.length && !lost.some((p) => p.base === base) && h("p", { class: "note warn" }, "Hier kommen keine Druckwerte mit: In Bambu Studio gibt es dieses Profil nur für " + [...new Set(profs.filter((p) => p.base === base).map((p) => p.printer))].join(", ") + ". Wähle oben, zu welchem Drucker es gehört, oder lege das Profil in Bambu Studio für deinen Drucker an."),
         lost.filter((p) => p.base === base).map((p) => h("p", { class: "note warn" }, "Wird ausgelassen: " + missText(p) + ". Ergänze sie zuerst unter „Drucker und Düsen“.")));
@@ -1728,12 +1767,12 @@
     sync.hidden = phone || add !== "anlegen" || !D.places().some((p) => p.drucker && D.meta(p.drucker).ams !== "nein");
     plus.hidden = !add; if (add) { plus.href = "#" + add; plus.setAttribute("aria-label", addLabel); }
   }
-  const TABS = { bestand: 0, filament: 0, anlegen: 0, umlagern: 0, mengen: 0, scan: 1, etikett: 1, projekte: 2, projekt: 2, trocknung: 3, kalibrieren: 3, pflege: 3, einstellungen: 4 };
+  const TABS = { bestand: 0, filament: 0, anlegen: 0, umlagern: 0, mengen: 0, scan: 1, etikett: 1, kalibrieren: 2, projekte: 3, projekt: 3, trocknung: 4, pflege: 4, einstellungen: 5 };
   function page() {
     const r = location.hash.slice(1).split("/").map((s) => { try { return decodeURIComponent(s); } catch { return s; } });
     const missing = () => { head("Nicht gefunden", "bestand", "", "", "Bestand"); return note("Diesen Eintrag gibt es nicht mehr."); };
     switch (r[0]) {
-      case "": case "bestand": if (r[1] === "ams") return pageAms(); return r[1] === "filament" ? (stockView = "bestand/filament", pageStock()) : (stockView = "bestand", D.cards().length ? pagePlaces() : pageStock());
+      case "": case "bestand": if (r[1] === "ams") return pageAms(); if (r[1] === "reihenfolge") return pageOrder(); return r[1] === "filament" ? (stockView = "bestand/filament", pageStock()) : (stockView = "bestand", D.cards().length ? pagePlaces() : pageStock());
       case "mengen": return pageAmounts();
       case "umlagern": return pageMove(r[1] ?? "");
       case "anlegen": return r[1] && !D.card(r[1]) ? missing() : pageCreate(r[1]);
@@ -1750,10 +1789,9 @@
       }
       case "scan": return pageScan();
       case "etikett": return pageScan(D.card(r[1])?.id, r[2]);
-      case "pflege": return careView === "kalibrieren" ? K.overview(careTabs("kalibrieren")) : pageDry();
-      case "trocknung": return pageDry();
+      case "pflege": case "trocknung": return pageDry();
       case "kalibrieren": {
-        if (!r[1]) { careView = "kalibrieren"; return K.overview(careTabs("kalibrieren")); }
+        if (!r[1]) return K.overview();
         if (r[1] === "auswahl") return K.choose();
         const c = D.card(r[1]); return c ? K.page(c) : missing();
       }
