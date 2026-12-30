@@ -1,7 +1,7 @@
 // Anzeige der Filamentbibliothek. Jede Seite hat eine Aufgabe, die Adresse nach # bestimmt die Seite.
 (() => {
   "use strict";
-  const D = window.Daten, view = document.getElementById("view"), title = document.getElementById("title"), back = document.getElementById("back"), plus = document.getElementById("plus"), sync = document.getElementById("ams-sync"); sync.remove(); sync.hidden = false;
+  const D = window.Daten, view = document.getElementById("view"), title = document.getElementById("title"), back = document.getElementById("back"), plus = document.getElementById("plus"), gear = document.getElementById("gear"), sync = document.getElementById("ams-sync"); sync.remove(); sync.hidden = false; sync.append(Object.assign(document.createElement("span"), { textContent: "Aktualisieren" }), document.createElement("i"));
   const phone = /iPhone|iPad|Android/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform));
 
   /* ---------- Bausteine ---------- */
@@ -160,7 +160,7 @@
   }
   const openRoll = (place) => { const { rest, ...x } = D.newRoll(place); return x; };
   const cardRow = (c, map) => { const [state, tone] = badge(c); return row({ card: c, level: cardLevel(c), name: c.name, sub: [[brandOf(c), c.color].filter(Boolean).join(" · "), c.rolls.some((x) => !D.level(x)) && openTag()], value: cardSpot(c, map), state, tone, href: "filament/" + enc(c.id) }); };
-  let stockView = "bestand", query = "", filter = "", only = "", maker = "";
+  let stockView = "bestand", filter = "", only = "", maker = "";
   const stockTabs = (on) => segment([["l", "Nach Lagerort"], ["f", "Nach Filament"]], on, (v) => go(v === "f" ? "bestand/filament" : "bestand/lagerort", true), "Ansicht");
   // Was bei den Lagerorten noch fehlt, steht in beiden Ansichten oben.
   function placeHints() {
@@ -178,14 +178,12 @@
     for (const c of all) { const [s] = badge(c); if (s) counts.set(s, (counts.get(s) ?? 0) + 1); }
     if (filter && !counts.has(filter)) filter = "";
     function draw() {
-      const w = D.plain(query).split(/\s+/).filter(Boolean);
-      const hits = all.filter((c) => (!filter || badge(c)[0] === filter) && (!only || c.material === only) && (!maker || (c.vendor || "-") === maker) && w.every((x) => D.plain([c.title, c.vendor, c.color, c.material, ...c.rolls.map((r) => D.placeName(r.locationId))].join(" ")).includes(x)));
-      const have = hits.filter((c) => c.rolls.length), none = hits.filter((c) => !c.rolls.length).map((c) => (w.length ? { ...c, hidden: false } : c)); // Die Suche findet auch Ausgeblendetes.
+      const hits = all.filter((c) => (!filter || badge(c)[0] === filter) && (!only || c.material === only) && (!maker || (c.vendor || "-") === maker));
+      const have = hits.filter((c) => c.rolls.length), none = hits.filter((c) => !c.rolls.length);
       results.replaceChildren(...[have.length && group("", have.map((c) => cardRow(c, map))), ...withoutRolls(none), !hits.length && note("Nichts gefunden.")].filter(Boolean));
       for (const b of chips.children) b.setAttribute("aria-pressed", String(b.dataset.value === filter));
     }
     if (counts.size > 1) chips.append(...["", ...counts.keys()].map((s) => h("button", { type: "button", "data-value": s, onclick: () => { filter = s; draw(); } }, s || "Alle")));
-    const search = h("input", { type: "search", class: "search", placeholder: "Suchen", "aria-label": "Filament suchen", value: query, oninput: () => { query = search.value; draw(); } });
     const kinds = [...new Set(all.map((c) => c.material))].sort((a, b) => a.localeCompare(b, "de"));
     if (!kinds.includes(only)) only = "";
     const kind = select([["", "Alle Materialien"], ...kinds.map((m) => [m, m])], only, (v) => { only = v; draw(); });
@@ -195,7 +193,7 @@
     const by = select([["", "Alle Hersteller"], ...vendors.map((v) => [v, v === "-" ? "Ohne Hersteller" : v])], maker, (v) => { maker = v; draw(); });
     by.setAttribute("aria-label", "Nach Hersteller filtern"); by.className = "search";
     draw();
-    return [capacityLine(), stockTabs("f"), kinds.length > 1 || vendors.length > 1 ? h("div", { class: "find" }, search, vendors.length > 1 && by, kinds.length > 1 && kind) : search, chips.children.length ? chips : null,
+    return [stockTabs("f"), (kinds.length > 1 || vendors.length > 1) && h("div", { class: "find" }, vendors.length > 1 && by, kinds.length > 1 && kind), chips.children.length ? chips : null,
       placeHints(), K.hint(), amountHint(), results];
   }
   /* ---------- Einrichtung: erst Lagerort, dann Drucker, dann Filament ---------- */
@@ -304,16 +302,17 @@
       const tile = (n, x) => h("a", { class: "slot", "data-key": x.key, "data-nr": n, draggable: "false", href: "#" + rollHref(x.card, x.roll), "aria-label": "Platz " + n + ": " + D.label(x.card) + ", " + calText(x.card) + ", " + (D.level(x.roll) ? D.restText(x.roll) : OPEN) }, h("b", {}, D.slotCode(id, n) || n), reel(x.card, D.fill(x.roll)), h("strong", {}, x.card.color), h("small", {}, brandOf(x.card)), h("small", {}, x.card.name), !D.level(x.roll) && openTag(), printer && bare.has(x.key) && h("span", { class: "amount" }, "Kein Lagerplatz"));
       const empty = (n, back) => h("div", { class: "slot slot-empty" + (back ? " slot-away" : ""), "data-nr": n, ...(back ? { "data-menu": back.key } : {}) }, h("b", {}, D.slotCode(id, n) || n), back ? reel(back.card, D.fill(back.roll)) : spool(""), h("small", {}, back ? back.card.color + (back.roll.projekt ? " im Projekt" : " im Drucker") : "frei"));
       const info = [printer && "Drucker", left < 0 ? "Überfüllt, " + D.freeText(left) : D.freeText(left), away > 0 && away + " reserviert"].filter(Boolean).join(" · ");
-      const box = h("div", { class: "list place" + (left < 0 ? " place-over" : ""), "data-place": id }), bar = h("div", { class: "move-bar", hidden: true });
-      const start = phone && here.length > 0 && h("button", { type: "button", class: "move-start", "aria-label": "Rollen aus " + name + " verschieben", onclick: () => marker(box, bar, start, id, here) }, "Verschieben");
-      box.append(...[h("div", { class: "row place-head" }, h("span", { class: "row-main" }, h("strong", {}, name), info && h("small", {}, info)), start, id && id === syncId && sync),
-        grid && h("div", shelfLook(grid.size, printer), Array.from({ length: grid.size }, (_, i) => (grid.at.has(i + 1) ? tile(i + 1, grid.at.get(i + 1)) : empty(i + 1, grid.back.get(i + 1))))),
+      const shut = !!id && !!known.find((p) => p.id === id)?.zu, text = [h("strong", {}, name), info && h("small", {}, info), id && id === syncId && h("small", { class: "ams-was", hidden: !amsChange }, "Im AMS hat sich etwas geändert")];
+      const box = h("div", { class: "list place" + (left < 0 ? " place-over" : "") + (shut ? " place-shut" : ""), "data-place": id }), bar = h("div", { class: "move-bar", hidden: true });
+      const start = phone && !shut && here.length > 0 && h("button", { type: "button", class: "move-start", "aria-label": "Rollen aus " + name + " verschieben", onclick: () => marker(box, bar, start, id, here) }, "Verschieben");
+      box.append(...[h("div", { class: "row place-head" }, id ? h("button", { type: "button", class: "fold", "aria-expanded": String(!shut), onclick: () => fold(id) }, h("span", { class: "row-main" }, text)) : h("span", { class: "row-main" }, text), start, id && id === syncId && sync),
+        ...(shut ? [] : [grid && h("div", shelfLook(grid.size, printer), Array.from({ length: grid.size }, (_, i) => (grid.at.has(i + 1) ? tile(i + 1, grid.at.get(i + 1)) : empty(i + 1, grid.back.get(i + 1))))),
         grid && grid.rest.length > 0 && left > -grid.rest.length && row({ name: "Plätze nummerieren", link: true, onclick: async () => {
           const n = grid.rest.length;
           if (!await ask("Plätze nummerieren?", (n === 1 ? "Eine Rolle bekommt" : n + " Rollen bekommen") + " die nächsten freien Nummern. Lege sie danach im Lagerort auf diesen Platz. Die Nummer kannst du bei jeder Rolle ändern.", [["ja", "Nummern vergeben", ""], ["", "Abbrechen"]])) return;
           if (write(D.rollWrites(new Map(grid.rest.map((x) => [x.key, { locationId: id }]))))) { toast("Nummern vergeben."); render(); }
         } }),
-        ...(grid ? grid.rest : here).map((x) => { const e = row({ card: x.card, level: D.fill(x.roll), name: x.card.name, sub: [[brandOf(x.card), x.card.color].filter(Boolean).join(" · "), !D.level(x.roll) && openTag()], value: grid ? "Ohne Nummer" : "", href: rollHref(x.card, x.roll) }); e.dataset.key = x.key; e.draggable = false; return e; }), bar].filter(Boolean));
+        ...(grid ? grid.rest : here).map((x) => { const e = row({ card: x.card, level: D.fill(x.roll), name: x.card.name, sub: [[brandOf(x.card), x.card.color].filter(Boolean).join(" · "), !D.level(x.roll) && openTag()], value: grid ? "Ohne Nummer" : "", href: rollHref(x.card, x.roll) }); e.dataset.key = x.key; e.draggable = false; return e; }), bar])].filter(Boolean));
       blocks.push(box);
     };
     known.forEach((p) => block(p.id, p.name, !!p.drucker));
@@ -323,6 +322,11 @@
     root.append(...withoutRolls(gone, (c) => { const e = cardRow(c, new Map()); if (c.all.length) { e.dataset.key = "leer:" + c.id; e.draggable = false; } return e; }));
     dragging(root);
     return root;
+  }
+  // Auf- oder zugeklappt steht beim Lagerort selbst und gilt damit auf allen Geräten (Leons Wunsch).
+  function fold(id) {
+    if (!write([[D.PLACES, D.places().map((p) => (p.id === id ? { ...p, zu: p.zu ? undefined : 1 } : p))]])) return;
+    render(); [...view.querySelectorAll("[data-place]")].find((e) => e.dataset.place === id)?.querySelector(".fold")?.focus({ preventScroll: true });
   }
   // „Verschieben“ am Lagerort, nur am Handy. Am Mac zieht man mit der Maus (Leons Wunsch). Rollen im Regal antippen, Ziel wählen, alle auf einmal verschieben.
   function marker(box, bar, start, id, here) {
@@ -631,7 +635,7 @@
   function pagePlaces() {
     head("Bestand", "", "anlegen", "Filament anlegen");
     const gone = D.cards().filter((c) => !c.rolls.length), any = D.allRolls().length > 0, some = D.places().length > 0;
-    return [capacityLine(), stockTabs("l"), placeHints(), amsHint(), K.hint(), amountHint(), any && some && !phone && note("Ziehe eine Rolle mit der Maus auf einen anderen Platz."),
+    return [stockTabs("l"), h("div", { class: "under" }, capacityLine(), any && some && !phone && note("Ziehe eine Rolle mit der Maus auf einen anderen Platz.")), placeHints(), amsHint(), K.hint(), amountHint(),
       (some || any || gone.length > 0) && shelves(gone),
       group("", D.places().length > 1 && row({ name: "Reihenfolge ändern", href: "bestand/reihenfolge" }), row({ name: "Lagerorte verwalten", href: "einstellungen/lagerorte" }))];
   }
@@ -1177,7 +1181,13 @@
   document.addEventListener("visibilitychange", checkQuietly); window.addEventListener("focus", checkQuietly); setTimeout(checkQuietly, 1500);
   /* ---------- Neuerungen ---------- */
   // Das Wichtigste zuerst, höchstens fünf Punkte. Bei jeder neuen Version vorn einen Eintrag ergänzen.
-  const NEWS = [[105, "1.20", [
+  const NEWS = [[106, "1.21", [
+    ["Neue Optik", "Farbige Symbole, und Blau zeigt überall, was ausgewählt ist. Am Mac nutzt die App jetzt das ganze Fenster."],
+    ["Suche über alles", "Finde Filamente, Plätze wie S03, Projekte, Einstellungen und Hilfe. Am iPhone steht das Suchfeld ganz oben."],
+    ["Lagerorte zuklappen", "Tippe auf den Namen eines Lagerorts. Deine anderen Geräte merken sich das mit."],
+    ["Mengen kommen von selbst", "Am Mac oder PC holt die App die Mengen aus dem AMS. Pulsiert am Drucker ein Punkt, klicke auf „Aktualisieren“."],
+    ["Hilfe", "Kurze Antworten zu allen Bereichen. Du findest sie über das Zahnrad oben rechts."]]],
+  [105, "1.20", [
     ["Abgleichen direkt am Drucker", "Der Knopf steht jetzt im Bestand beim Drucker. Ein Klick, und die Plätze stimmen mit dem AMS überein. Geht am Mac oder PC."],
     ["Rollen wieder eingelagert?", "Kommt eine Rolle aus dem AMS, zeigt dir die App ihren Platz und fragt, ob sie dort liegt oder leer ist."],
     ["Weniger Rückfragen", "Menge und Farbe aus dem AMS gelten immer. Bei gleichen Rollen ordnet die App nach der Menge zu."],
@@ -1213,6 +1223,7 @@
     head("Einstellungen");
     const sync = document.getElementById("sync-state").textContent;
     return [D.probe && group("Testversion", row({ name: "Kopie deines Bestands laden", sub: "Dein echter Bestand bleibt unberührt", href: "einstellungen/kopie" })),
+      group("", row({ name: "Hilfe", sub: "So funktioniert die App", href: "einstellungen/hilfe" })),
       group("Einrichten", row({ name: "Lagerorte", value: String(shelfPlaces().length || ""), href: "einstellungen/lagerorte" }), row({ name: "Drucker und Düsen", value: D.printers().map((p) => p.name.replace(/^Bambu Lab /, "")).join(", "), href: "einstellungen/drucker" })),
       group("Daten", row({ name: "Aus Bambu Studio übernehmen", sub: phone ? "Geht am Mac oder PC" : "", href: "einstellungen/import" }), row({ name: "Mit AMS abgleichen", sub: phone ? "Geht am Mac oder PC" : "", href: "bestand/ams" }), !phone && row({ name: "AMS einrichten", sub: "Drucker suchen, Zugangscode eingeben", href: amsSetup }), helperRow(), row({ name: "Datensicherung", href: "einstellungen/sicherung" }),
         !D.probe && h("button", { type: "button", class: "row row-go", "data-sync-open": true }, h("span", { class: "row-main" }, h("strong", {}, "Geräteabgleich"), h("small", { "data-sync-status": true }, sync)))),
@@ -1220,6 +1231,42 @@
       group("Version", row({ name: "Nach neuer Version suchen", value: NAME, link: true, onclick: checkNow }), row({ name: "Neu in dieser Version", link: true, onclick: () => ask("Neu in Version " + NEWS[0][1], [newsList(NEWS[0][2])], [["", "Schließen", ""]]) })),
       h("p", { class: "note center" }, NAME + (D.probe ? " (Testversion)" : ""), h("br"), h("a", { href: "./datenschutz.html" }, "Datenschutz"), " · ", h("a", { href: "./drittanbieter.html" }, "Software-Lizenzen"))];
   }
+  /* ---------- Hilfe ---------- */
+  const TOPICS = window.Hilfe.flatMap(([, l]) => l), topicRow = (t) => row({ name: t.titel, sub: t.wo && "Geht am " + t.wo, href: "einstellungen/hilfe/" + t.id });
+  function pageHelp(id) {
+    const t = TOPICS.find((x) => x.id === id);
+    if (!t) { head("Hilfe", "einstellungen", "", "", "Einstellungen"); return [note("Tippe auf ein Thema. Stand: " + NAME + "."), window.Hilfe.map(([name, l]) => group(name, l.map(topicRow)))]; }
+    head(t.titel, "einstellungen/hilfe", "", "", "Hilfe");
+    return [t.wo && note("Geht am " + t.wo + "."), h("div", { class: "card help-text" }, t.text?.length > 0 && t.text.map((x) => h("p", {}, x)), t.schritte && h("ol", { class: "todo" }, t.schritte.map((x) => h("li", {}, x)))), t.ziel && !(phone && t.wo) && button(t.ziel[0], () => go(t.ziel[1]), "soft")];
+  }
+
+  /* ---------- Suche über alles ---------- */
+  const find = document.getElementById("find"), finder = document.getElementById("finder"), hits = document.getElementById("hits");
+  const PAGES = [["Kalibrierung", "kalibrieren", ""], ["Projekte", "projekte", ""], ["Pflege", "pflege", "trocknung trocknen"], ["Scan & Druck", "scan", "etikett qr code scannen drucken"], ["Lagerorte", "einstellungen/lagerorte", "schrank kürzel plätze"], ["Drucker und Düsen", "einstellungen/drucker", "düse nebendüse"], ["Aus Bambu Studio übernehmen", "einstellungen/import", "import profil druckwerte"], ["Mit AMS abgleichen", "bestand/ams", "mengen aktualisieren"], ["AMS einrichten", "einstellungen/ams", "zugangscode hilfsprogramm verbinden"], ["Datensicherung", "einstellungen/sicherung", "backup sichern wiederherstellen"], ["Reihenfolge der Lagerorte", "bestand/reihenfolge", "sortieren"], ["Einstellungen", "einstellungen", "geräteabgleich konto version update freunde"], ["Hilfe", "einstellungen/hilfe", "anleitung"]];
+  function showPlace(id) { go("bestand"); [...view.querySelectorAll("[data-place]")].find((e) => e.dataset.place === id)?.scrollIntoView({ block: "center" }); }
+  function search(q) {
+    const words = D.plain(q).split(/\s+/).filter(Boolean), has = (...t) => { const s = D.plain(t.flat(2).filter(Boolean).join(" ")); return words.every((w) => s.includes(w)); };
+    // Treffer am Wortanfang stehen oben: „rot“ zeigt Rot vor Karotte.
+    const early = (...t) => { const l = D.plain(t.flat(2).filter(Boolean).join(" ")).split(/[^a-z0-9+]+/); return words.every((w) => l.some((x) => x.startsWith(w))) ? 0 : 1; };
+    const map = D.slotMap(), bits = (c) => [c.title, c.vendor, c.name, c.color, c.material, c.rolls.map((r) => { const at = home(r); return [spot(r, c.id + "|" + r.id, map), at && slotName(at.id, at.nr)]; })];
+    const cards = D.cards().filter((c) => has(bits(c))).map((c) => [early(bits(c)) + (c.rolls.length ? 0 : 2), c]).sort((a, b) => a[0] - b[0]).map(([, c]) => c), code = D.plain(q).replace(/\s/g, "");
+    const free = D.places().flatMap((p) => Array.from({ length: D.slotCount(p.id) || 0 }, (_, i) => i + 1).filter((n) => D.plain(D.slotCode(p.id, n)) === code && isFree(p.id, n)).map((n) => row({ name: D.slotCode(p.id, n) + " ist frei", sub: p.name, onclick: () => showPlace(p.id) })));
+    const places = D.places().filter((p) => has(p.name, p.kuerzel)).map((p) => row({ name: p.name, sub: D.freeText(D.free(p.id)), onclick: () => showPlace(p.id) }));
+    const projects = D.projects().filter((p) => has(p.name, p.lines.map((l) => l.label))).map((p) => row({ name: p.name, sub: p.closed ? "Abgeschlossen" : "", href: "projekt/" + p.id }));
+    const pages = PAGES.filter(([n, , w]) => has(n, w)).map(([n, to]) => row({ name: n, href: to })), topics = TOPICS.filter((t) => has(t.titel, t.worte)).map(topicRow), top = 30;
+    const out = [cards.length > 0 && group("Filamente", cards.slice(0, top).map((c) => cardRow(c, map))), cards.length > top && note((cards.length - top) + " weitere. Tippe noch ein Wort dazu."), (free.length > 0 || places.length > 0) && group("Lagerorte", free, places), projects.length > 0 && group("Projekte", projects), pages.length > 0 && group("In der App", pages), topics.length > 0 && group("Hilfe", topics)].filter(Boolean);
+    return out.length ? out : [note("Nichts gefunden. Versuche es mit einer Farbe, einer Marke oder einem Platz wie S03.")];
+  }
+  // Die Seite darunter bleibt unverändert stehen, damit angefangene Eingaben nicht verloren gehen.
+  function showHits() { const q = find.value.trim(); hits.hidden = !q; view.hidden = !!q; hits.replaceChildren(...(q ? search(q) : [])); }
+  const clearFind = () => { if (!find.value && hits.hidden) return; find.value = ""; showHits(); };
+  find.addEventListener("input", showHits);
+  find.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); clearFind(); find.blur(); } else if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); if (phone) find.blur(); else hits.querySelector("a,button")?.click(); } });
+  hits.addEventListener("click", (e) => { if (e.target.closest("a,button")) setTimeout(clearFind); });
+  finder.querySelector("kbd").textContent = phone ? "" : /Mac/.test(navigator.platform) ? "⌘ F" : "Strg F";
+  // Beim zweiten Drücken öffnet sich wie gewohnt die Suche des Browsers.
+  document.addEventListener("keydown", (e) => { if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "f" || document.activeElement === find || !finder.offsetParent || !scanner.hidden || document.querySelector("dialog[open]")) return; e.preventDefault(); find.focus(); find.select(); });
+
   /* ---------- Freunde einladen, nur für den Betreiber ---------- */
   document.addEventListener("filament-freunde", () => { if (/^#einstellungen(\/freunde)?$/.test(location.hash)) render(); });
   let invited = null, fresh = null;
@@ -1476,7 +1523,7 @@
   /* ---------- Restmengen aus dem AMS ---------- */
   // Ein kleines Hilfsprogramm auf dem Mac fragt den Drucker. Die App spricht nur mit diesem Programm und stellt nichts um.
   const HELPER = "http://127.0.0.1:" + (window.Probe?.hafen ?? 47653) + "/";
-  let ams = null, amsPick = [], amsNote = "", amsBusy = "";
+  let ams = null, amsPick = [], amsNote = "", amsBusy = "", amsChange = false, quiet = null, quietAt = 0;
   const AMS_TEXT = { "code-fehlt": "Der Zugangscode deines Druckers fehlt noch.", abgelehnt: "Der Drucker hat den Zugangscode nicht angenommen. Lies ihn bitte noch einmal am Drucker ab.", "kein-drucker": "Der Drucker ist im Heimnetz nicht zu finden. Ist er eingeschaltet und nicht gerade mit einem Update beschäftigt?", "keine-angaben": "Der Drucker hat keine Angaben zum AMS geschickt.", abgebrochen: "Abgebrochen. Es wurde nichts gespeichert.", besetzt: "Es läuft schon eine Abfrage. Warte kurz und versuche es noch einmal.", fehler: "Das hat nicht geklappt. Versuche es bitte noch einmal." };
   const amsPage = "bestand/ams", SKIP = "-", amsStep = (q) => q.to && q.to !== SKIP && !q.ask, amsSign = (x) => [x.profil, x.material, x.farbe].join("|");
   // Ein Klick gleicht ab. Alles Eindeutige wird sofort übernommen (Leons Wunsch), nur Unklares und neue Rollen führen auf eine Seite.
@@ -1485,7 +1532,8 @@
     const from = location.hash, here = () => location.hash === from && !document.querySelector("dialog[open]"), busy = (v) => { amsBusy = v; sync.classList.toggle("busy", !!v); sync.setAttribute("aria-busy", String(!!v)); };
     busy("ams"); ams = null; amsPick = []; amsNote = "Der Drucker wird gefragt …";
     if (from === "#" + amsPage) render();
-    const a = await helper("ams", null, 60);
+    await quiet;
+    const a = await helper("ams", null, 60); quietAt = Date.now();
     busy(""); amsNote = a.stand === "ok" ? "" : a.stand === "weg" ? "Das Hilfsprogramm auf diesem " + MACHINE + " antwortet nicht. Fragt der Browser, ob die Seite auf Geräte im lokalen Netzwerk zugreifen darf, erlaube es. Safari lässt die Verbindung nicht zu." : AMS_TEXT[a.stand] ?? AMS_TEXT.fehler;
     // „unklar“: Das Fach meldet etwas, aber nicht, was darin liegt. Dann bleibt in der App alles, wie es ist.
     const rows = a.stand === "ok" ? a.rollen.filter((x) => !x.unklar) : [];
@@ -1495,8 +1543,44 @@
     if (a.stand !== "ok") return here() ? go(amsPage) : toast("Der Abgleich mit dem AMS hat nicht geklappt.");
     matchAms();
     if (ams.unsure) return here() ? go(amsPage) : toast("Wähle auf der Seite „AMS abgleichen“ noch den Drucker.");
-    applyAms(false, here());
+    markAms(false); applyAms(false, here());
   }
+  // Der Punkt am Drucker sagt: Im AMS ist etwas anders als in der App, ein Klick bringt es in Ordnung.
+  function markAms(on) {
+    amsChange = on; sync.classList.toggle("new", on);
+    const text = (on ? "Aktualisieren, " : "") + "Mit AMS abgleichen"; sync.setAttribute("aria-label", text); sync.title = text;
+    view.querySelectorAll(".ams-was").forEach((e) => { e.hidden = !on; });
+  }
+  /* Stiller Abgleich, nur am Mac und PC: beim Öffnen und alle fünf Minuten, solange die App zu sehen ist.
+     Er ändert nur die Menge von Rollen, die sicher noch im selben Fach liegen. Er fragt nie, verschiebt nichts und legt nichts an (Leons Wunsch). */
+  const QUIET = 5 * 60000, quietReady = () => !phone && !document.hidden && Number(localStorage.getItem(HELPER_SEEN)) > 0 && D.places().some((p) => p.drucker && D.meta(p.drucker).ams === "ja" && D.meta(p.drucker).amsId);
+  async function quietAms() {
+    if (quiet || amsBusy || Date.now() - quietAt < QUIET || !quietReady()) return;
+    quietAt = Date.now();
+    // Nie eine Abfrage des Browsers auslösen.
+    try { if ((await navigator.permissions.query({ name: "local-network-access" })).state === "prompt") return; } catch { /* kennt nicht jeder Browser */ }
+    if (amsBusy) return;
+    quiet = helper("ams", null, 60); const a = await quiet; quiet = null;
+    if (amsBusy || a.stand !== "ok" || !Array.isArray(a.rollen)) return;
+    const place = D.places().find((p) => p.drucker && a.drucker?.kennung && D.meta(p.drucker).amsId === a.drucker.kennung); if (!place) return;
+    const rolls = D.allRolls(), all = D.cards(), at = D.slots(place.id, rolls).at, size = D.slotCount(place.id), skip = D.meta(place.drucker).amsOhne ?? {}, changes = new Map(), now = Date.now(); let other = false;
+    const chips = a.rollen.map((x) => x.chip).filter(Boolean);
+    for (const x of a.rollen) {
+      if (x.unklar || !(x.nr <= size)) continue;
+      const r = at.get(x.nr);
+      if (!x.belegt) { if (r) other = true; continue; }
+      if (!r) { if (!(B.generic(x) && skip[x.nr] === amsSign(x))) other = true; continue; }
+      const same = x.chip || r.roll.chip ? x.chip === r.roll.chip && chips.filter((c) => c === x.chip).length === 1 : B.amsCards(x, all).some((c) => c.id === r.card.id) && !amsFuller(x, r.roll);
+      if (!same) { other = true; continue; }
+      const w = D.weighed(r.roll);
+      if (!amsKnown(x) || (r.roll.rest === x.rest && r.roll.restAm && (!w || r.roll.restAm > w.am))) continue;
+      changes.set(r.key, { rest: x.rest, restAm: now, ...(w ? { waage: D.useUp(r.card, r.roll, x.rest, x.gewicht, true) } : {}) });
+    }
+    const saved = changes.size > 0 && D.save(D.rollWrites(changes)); markAms(other);
+    const el = document.activeElement, calm = !document.querySelector("dialog[open],.ghost,.marking,.menu") && !(view.contains(el) && el.matches("input,select,textarea"));
+    if (saved && calm && /^#?(bestand(\/(lagerort|filament))?)?$/.test(location.hash)) render();
+  }
+  setTimeout(quietAms, 2500); setInterval(quietAms, 60000); document.addEventListener("visibilitychange", quietAms);
   const amsKnown = (x) => Number.isInteger(x.rest) && x.rest >= 0 && x.rest <= 100;
   const amsTitle = (x, q) => (x.bambu ? q.name.trim() : D.fullTitle(D.vendorName(q.brand), q.name.trim()));
   // Ohne Chip lässt sich eine Rolle nicht sicher erkennen. Ist sie viel voller als zuletzt, ist es wohl eine andere.
@@ -1903,7 +1987,7 @@
         if (r[1] === "studio") return r[2] === "karte" && !D.card(r[3]) ? missing() : K.studioPage(r[2], r[3]);
         const c = D.card(r[1]); return c ? K.page(c) : missing();
       }
-      case "einstellungen": return { ams: pageAmsSetup, freunde: pageFriends, lagerorte: pagePlacesEdit, drucker: pagePrinters, sicherung: pageBackup, import: pageImport, kopie: () => window.Probe?.page({ h, head, note, button, field, group, row, toast, go, ask, D }) ?? missing() }[r[1]]?.() ?? pageSettings();
+      case "einstellungen": return { ams: pageAmsSetup, freunde: pageFriends, lagerorte: pagePlacesEdit, drucker: pagePrinters, sicherung: pageBackup, import: pageImport, hilfe: () => pageHelp(r[2]), kopie: () => window.Probe?.page({ h, head, note, button, field, group, row, toast, go, ask, D }) ?? missing() }[r[1]]?.() ?? pageSettings();
       default: { // Adresse von einem gedruckten Etikett
         const id = D.fromCode(r[0]);
         if (id) { history.replaceState(null, "", "#filament/" + enc(id)); return page(); }
@@ -1914,8 +1998,8 @@
   }
   function render() {
     if (!scanner.hidden) stopScanner();
-    let nodes;
-    try { nodes = [page()].flat(3).filter(Boolean); }
+    let nodes, main = false;
+    try { nodes = [page()].flat(3).filter(Boolean); main = back.hidden && !/^#einstellungen/.test(location.hash) && D.cards().length > 0; }
     catch (e) { // Notausgang: Die Datensicherung bleibt immer erreichbar.
       setTimeout(() => { throw e; });
       head("Das hat nicht geklappt", "", "", ""); nodes = [note("Diese Seite lässt sich mit den gespeicherten Daten nicht anzeigen. Deine Daten sind noch da. Du kannst eine Sicherung einspielen oder den Stand davor zurückholen."), button("Zur Datensicherung", () => go("einstellungen/sicherung"))];
@@ -1923,12 +2007,15 @@
     view.replaceChildren(...nodes);
     const tab = TABS[location.hash.slice(1).split("/")[0]] ?? 0;
     document.querySelectorAll("#tabbar a").forEach((a, i) => (i === tab ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
+    tab === 5 ? gear.setAttribute("aria-current", "page") : gear.removeAttribute("aria-current");
+    // Auf den Hauptseiten steht am iPhone das Suchfeld statt der Überschrift, denn der Reiter unten zeigt schon, wo man ist.
+    document.body.toggleAttribute("data-main", main); if (find.value) showHits();
     document.body.dataset.page = location.hash.slice(1).split("/")[0];
     document.getElementById("damaged").hidden = !D.broken();
   }
   let lastHash = location.hash;
   sync.onclick = () => syncAms();
-  window.addEventListener("hashchange", () => { document.querySelectorAll("dialog.sheet[open]").forEach((d) => { d.close(); d.remove(); }); if (location.hash.slice(1, 8) !== "anlegen" && location.hash.slice(1, 9) !== "umlagern") draft = null; render(); if (lastHash !== location.hash) window.scrollTo(0, 0); lastHash = location.hash; });
+  window.addEventListener("hashchange", () => { document.querySelectorAll("dialog.sheet[open]").forEach((d) => { d.close(); d.remove(); }); clearFind(); if (location.hash.slice(1, 8) !== "anlegen" && location.hash.slice(1, 9) !== "umlagern") draft = null; render(); if (lastHash !== location.hash) window.scrollTo(0, 0); lastHash = location.hash; });
   window.addEventListener("storage", (e) => { if (e.key?.startsWith(D.P + "filament-") && !view.querySelector("form")) render(); });
   if (!D.probe && "serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("./sw.js").catch(() => {});
   navigator.mediaDevices?.enumerateDevices?.().then((l) => { camera = l.some((d) => d.kind === "videoinput"); if (location.hash === "#scan") render(); }).catch(() => {});

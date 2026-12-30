@@ -256,7 +256,8 @@ window.Kalibrieren = (T) => {
   function overview() {
     head("Kalibrierung"); beta();
     const open = active(), busy = new Set(open.map((x) => x.c.id)), cards = D.cards().filter((c) => !c.factory && !busy.has(c.id)), due = cards.filter((c) => c.rolls.length && D.state(c) !== "bereit"), old = cards.filter((c) => Object.values(runs(c.id)).some((r) => r.fertig));
-    return [open.length > 0 && group("Angefangen", open.map(({ c, run }) => line(c, { value: where(run) }))),
+    const test = note("Beta: Die Kalibrierung ist noch in der Testphase."); test.classList.add("small-only"); // Am iPhone fehlt oben die Überschrift mit dem Zeichen.
+    return [test, open.length > 0 && group("Angefangen", open.map(({ c, run }) => line(c, { value: where(run) }))),
       box("Neue Kalibrierung", text("Ist das Filament schon angelegt?"), button("Ja, auswählen", () => go("kalibrieren/auswahl")), button("Nein, neu anlegen", T.create, "soft")),
       due.length > 0 && group("Steht aus", due.map((c) => line(c))),
       old.length > 0 && group("Hier kalibriert", old.map((c) => line(c, { value: de(Object.values(runs(c.id)).map((r) => r.fertig ?? "").sort().at(-1)) }))),
