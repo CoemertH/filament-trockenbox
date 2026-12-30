@@ -132,7 +132,7 @@ window.Kalibrieren = (T) => {
   // Schreibt in den eigenen Entwurf. Die Druckwerte des Filaments kommen erst beim Abschließen dazu.
   function put(c, at, change, values) {
     const mine = runs(c.id), old = mine[slotOf(at)] ?? {}, next = { ...old, ...change }, list = [[KEY + c.id, { ...mine, [slotOf(at)]: next }]];
-    if (values) { const v = { ...D.profile(c.id, at.printer.id, at.nozzle.id), ...values }; for (const k of Object.keys(v)) if (v[k] === "" && k !== "kalibriert") delete v[k]; list.push([at.key, v]); }
+    if (values) { const v = { ...D.profile(c.id, at.printer.id, at.nozzle.id), ...values, ...D.sources(values, "kalibrierung") }; for (const k of Object.keys(v)) if (v[k] === "" && k !== "kalibriert") delete v[k]; list.push([at.key, v]); }
     return write(list);
   }
   const move = () => { render(); window.scrollTo(0, 0); };

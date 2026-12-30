@@ -299,6 +299,9 @@ window.Daten = (() => {
   const profileKey = (cid, pid, nid) => (pid === "x2d" && (nid === "0" || nid === "1") ? "filament-x2d:" + cid + (nid === "1" ? ":secondary" : "") : "filament-druckprofil:" + pid + ":" + nid + ":" + cid);
   const profile = (cid, pid, nid) => read(profileKey(cid, pid, nid), {}, isMap);
   const VALUES = ["duese", "bett", "fluss", "flussverhaeltnis", "kWert"];
+  // Woher ein Druckwert kommt, steht als „von:Feld“ daneben: Datum der Übernahme aus Bambu Studio, „kalibrierung“ oder „hand“.
+  const SOURCED = ["duese1", "duese", "bett1", "bett", "flussverhaeltnis", "kWert", "fluss"];
+  const sources = (values, from) => Object.fromEntries(SOURCED.filter((k) => k in values).map((k) => ["von:" + k, values[k] ? from : ""]));
   const hasValues = (v) => VALUES.some((k) => v[k]);
   // Druckwerte gibt es je Düsengröße, wie in Bambu Studio. Die Größe der eingebauten Düse behält ihren alten Schlüssel,
   // jede weitere hängt mit „@“ an der Düse, zum Beispiel „0@0,6“. Welche Größen ein Filament hat, steht im Feld „duesen“.
@@ -419,6 +422,6 @@ window.Daten = (() => {
 
   return { konto, before, probe, P, plan, save, read, text, keys, plain, today, COLORS, MATERIALS, VENDORS: Object.keys(VENDORS), vendorName, brandIn, colorHex, material, records, cardOf, cards, card, label, shortCode, fromCode, sameCard, fullTitle, cardWrite, cardPatch, removeCard,
     ROLLS, STOCK, PLACES, PRINTERS, PROJECTS, LINKS, stock, STEPS, weighed, useUp, full, guessed, percent, level, fill, restText, gramsLeft, newRoll, newRolls, slots, slotMap, slotCount, CODE, placeCode, slotCode, suggestCode, lastDry, rollWrites, allRolls, buy, buyWrite, places, placeName, free, freeText,
-    capacity, emptyMark, SIZES, mm, sized, mixed, cardSizes, chosenSizes, PLATES, plateKey, meta, metaWrite, ownPrinters, printers, rawNozzles, nozzles, nozzleText, profileKey, profile, profiles, hasValues, kValue, state, links, projects, enough, all, checkBackup, restore,
+    capacity, emptyMark, SIZES, mm, sized, mixed, cardSizes, chosenSizes, PLATES, plateKey, meta, metaWrite, ownPrinters, printers, rawNozzles, nozzles, nozzleText, profileKey, profile, profiles, sources, hasValues, kValue, state, links, projects, enough, all, checkBackup, restore,
     broken: () => broken.size > 0 };
 })();

@@ -664,7 +664,7 @@
       others.length > 0 && group(r ? "Weitere Rollen" : "Rollen", others.map((x) => row({ card: c, level: D.fill(x), name: place(x), value: D.restText(x) || OPEN, href: rollHref(c, x) }))),
       button("Etikett drucken", () => go("etikett/" + enc(c.id) + (r ? "/" + enc(labelCode({ card: c, roll: r, key: c.id + "|" + r.id }) || "ohne") : "")), empty ? "soft" : ""),
       group("Zum Drucken",
-        v ? VALUE_ROWS.filter(([k]) => v[k] && ["duese", "platte", "bett", "kWert"].includes(k)).map(([k, l, u]) => row({ name: l, value: shown(k, v[k]) + (u ? " " + u : "") })) : c.factory ? [] : [["druck", "Düse"], ["druckbett", "Druckbett"]].filter(([k]) => c.specs[k]).map(([k, l]) => row({ name: l, sub: "Laut Hersteller: " + c.specs[k] })),
+        v ? VALUE_ROWS.filter(([k]) => v[k] && ["duese", "platte", "bett", "kWert"].includes(k)).map(([k, l, u]) => row({ name: l, value: (v[k + "1"] && v[k + "1"] !== v[k] ? v[k + "1"] + " " + u + ", danach " : "") + shown(k, v[k]) + (u ? " " + u : "") })) : c.factory ? [] : [["druck", "Düse"], ["druckbett", "Druckbett"]].filter(([k]) => c.specs[k]).map(([k, l]) => row({ name: l, sub: "Laut Hersteller: " + c.specs[k] })),
         row({ name: v ? "Alle Druckwerte" : "Druckwerte", value: v ? used[0].printer.name.replace(/^Bambu Lab /, "") + " · " + (used[0].nozzle.diameter || "0,4") + " mm" : c.factory ? "Standardwert" : printer ? "Profil fehlt" : "Kein Drucker", href: "filament/" + enc(c.id) + "/druckwerte" }),
         c.factory && calRow()),
       !c.factory && calibration(c),
@@ -705,7 +705,7 @@
     const set = (change) => { const next = { ...D.profile(c.id, now.printer.id, now.nozzle.id), ...change }; for (const k of Object.keys(next)) if (next[k] === "" && k !== "kalibriert") delete next[k]; return write([[now.key, next]]); };
     const has = D.hasValues(v);
     if (edit) {
-      const f = {}, plate = select([["", "Nicht angegeben"], ...Object.values(D.PLATES).map((p) => [p, p])], v.platte ?? "", (p) => { const b = v[D.plateKey(p)]; f.bett.value = b && b !== "0" ? b : ""; });
+      const f = {}, plate = select([["", "Nicht angegeben"], ...Object.values(D.PLATES).map((p) => [p, p])], v.platte ?? "", (p) => { const b = v[D.plateKey(p)]; f.bett.value = b && b !== "0" ? b : ""; f.bett1.value = ""; }); // Die erste Schicht galt für die vorige Platte.
       const first = (k, x = v) => String(shown(k, x[k] ?? "")).trim();
       for (const [k, , unit] of VALUE_ROWS) f[k] = k === "platte" ? plate : input({ value: shown(k, v[k] ?? ""), inputmode: "decimal", maxLength: 40, placeholder: unit });
       f.notiz = h("textarea", { rows: 3, maxLength: 1000 }, v.notiz ?? "");
@@ -718,13 +718,18 @@
         if (clash.length && !await ask("Inzwischen geändert", [...clash.map((k) => names[k] + ": gespeichert ist „" + (first(k, cur) || "leer") + "“, du hast „" + (out[k] || "leer") + "“ eingetragen.")], [["ja", "Meine Werte nehmen", ""], ["", "Zurück"]])) return;
         for (const k of DOT) if (k in out && /^\d*\.\d+$/.test(out[k])) out[k] = out[k].replace(".", ",");
         const plateNow = out.platte ?? cur.platte, bedNow = out.bett ?? cur.bett;
+        const same = "platte" in out && out.bett && out.bett === cur[D.plateKey(plateNow)] && /^\d/.test(cur["von:bett"] ?? ""); // Mit der Platte kam nur ihr Wert aus Bambu Studio mit.
+        Object.assign(out, D.sources(out, "hand"), same ? { "von:bett": cur["von:bett"] } : {});
         if (("platte" in out || "bett" in out) && plateNow && bedNow) out[D.plateKey(plateNow)] = bedNow;
         if (set(out)) { toast("Druckwerte gespeichert."); go("filament/" + enc(c.id) + "/druckwerte", true); }
       } },
         note(now.printer.name + " · " + D.nozzleText(now.printer, now.nozzle)), h("div", { class: "card" }, VALUE_ROWS.map(([k, l, u]) => field(l + (u ? " (" + u + ")" : ""), f[k])), field("Notizen", f.notiz)), h("button", { class: "button" }, "Speichern"));
     }
     const bed = v[D.plateKey(v.platte)], extra = (k) => (k === "duese1" && v.duese1 === v.duese) || (k === "bett1" && v.bett1 === v.bett); // Gleiche erste Schicht nicht doppelt zeigen.
-    return [pick, has ? group("", VALUE_ROWS.filter(([k]) => v[k] && !extra(k)).map(([k, l, u]) => row({ name: l, value: shown(k, v[k]) + (u ? " " + u : "") })), bed === "0" && row({ name: "Diese Platte ist im Profil nicht vorgesehen", state: "Prüfen", tone: "warn" })) : note(c.factory ? "Standardwert. Bambu Lab ist ab Werk kalibriert, du musst nichts eintragen. Die Zahlen je Düsengröße holst du am Mac aus Bambu Studio." : "Hier fehlen noch Werte. Lege das Profil in Bambu Studio an und übernimm es am Mac unter „Einstellungen“."),
+    // Die Herkunft steht einmal oben. Beim einzelnen Wert steht sie nur, wenn sie davon abweicht.
+    const rows = VALUE_ROWS.filter(([k]) => v[k] && !extra(k)), studio = rows.map(([k]) => v["von:" + k] ?? "").filter((x) => /^\d/.test(x)).sort().at(-1) ?? "", studioAt = (d) => "Aus Bambu Studio, " + d.split("-").reverse().join(".");
+    const from = (k) => { const x = v["von:" + k]; return k === "platte" || x === studio ? "" : x === "kalibrierung" ? "Aus deiner Kalibrierung" : x === "hand" ? "Selbst eingetragen" : x ? studioAt(x) : studio ? "Schon vorher gespeichert" : ""; };
+    return [pick, studio && note(studioAt(studio)), has ? group("", rows.map(([k, l, u]) => row({ name: l, sub: from(k), value: shown(k, v[k]) + (u ? " " + u : "") })), bed === "0" && row({ name: "Diese Platte ist im Profil nicht vorgesehen", state: "Prüfen", tone: "warn" })) : note(c.factory ? "Standardwert. Bambu Lab ist ab Werk kalibriert, du musst nichts eintragen. Die Zahlen je Düsengröße holst du am Mac aus Bambu Studio." : "Hier fehlen noch Werte. Lege das Profil in Bambu Studio an und übernimm es am Mac unter „Einstellungen“."),
       v.notiz && group("Notizen", h("p", { class: "row pre" }, v.notiz)),
       c.factory ? group("", calRow()) : [h("section", {}, h("h2", {}, "Kalibrierung"), calSwitch(c, now)), group("", K.cardRow(c))],
       group("", row({ name: has ? "Werte ändern" : "Werte von Hand eintragen", href: "filament/" + enc(c.id) + "/druckwerte/aendern" }), !phone && row({ name: "Aus Bambu Studio übernehmen", href: "einstellungen/import" }))];
@@ -1168,7 +1173,12 @@
   document.addEventListener("visibilitychange", checkQuietly); window.addEventListener("focus", checkQuietly); setTimeout(checkQuietly, 1500);
   /* ---------- Neuerungen ---------- */
   // Das Wichtigste zuerst, höchstens fünf Punkte. Bei jeder neuen Version vorn einen Eintrag ergänzen.
-  const NEWS = [[103, "1.18", [
+  const NEWS = [[104, "1.19", [
+    ["Neues Hilfsprogramm für Mac und Windows", "Es liest jetzt auch die Temperaturen der ersten Schicht. Benutzt du es schon, erneuere es unter „Einstellungen“."],
+    ["Erste Schicht auf der Karte", "Druckt die erste Schicht mit einer anderen Temperatur, siehst du beide Werte."],
+    ["Woher kommt der Wert?", "Unter „Druckwerte“ steht, was aus Bambu Studio stammt, was du kalibriert und was du selbst eingetragen hast."],
+    ["System stabiler und zuverlässiger gemacht", ""]]],
+  [103, "1.18", [
     ["Anleitung für Bambu Studio", "So legst du dort ein eigenes Filament an, Schritt für Schritt mit Bildern. Du findest sie unter „Kalibrierung“."],
     ["Nur einmal tippen", "Lege ein Filament in Bambu Studio an. Die App übernimmt Name und Druckwerte."],
     ["Vorsichtigere Projektplanung", "Ist das Gewicht einer Rolle unbekannt, sagt dir die App, dass sie mit 1 kg rechnet."],
@@ -1195,7 +1205,7 @@
     const sync = document.getElementById("sync-state").textContent;
     return [D.probe && group("Testversion", row({ name: "Kopie deines Bestands laden", sub: "Dein echter Bestand bleibt unberührt", href: "einstellungen/kopie" })),
       group("Einrichten", row({ name: "Lagerorte", value: String(shelfPlaces().length || ""), href: "einstellungen/lagerorte" }), row({ name: "Drucker und Düsen", value: D.printers().map((p) => p.name.replace(/^Bambu Lab /, "")).join(", "), href: "einstellungen/drucker" })),
-      group("Daten", row({ name: "Aus Bambu Studio übernehmen", sub: phone ? "Geht am Mac oder PC" : "", href: "einstellungen/import" }), row({ name: "Mit AMS abgleichen", sub: phone ? "Geht am Mac oder PC" : "", href: "bestand/ams" }), !phone && row({ name: "AMS einrichten", sub: "Drucker suchen, Zugangscode eingeben", href: amsSetup }), row({ name: "Datensicherung", href: "einstellungen/sicherung" }),
+      group("Daten", row({ name: "Aus Bambu Studio übernehmen", sub: phone ? "Geht am Mac oder PC" : "", href: "einstellungen/import" }), row({ name: "Mit AMS abgleichen", sub: phone ? "Geht am Mac oder PC" : "", href: "bestand/ams" }), !phone && row({ name: "AMS einrichten", sub: "Drucker suchen, Zugangscode eingeben", href: amsSetup }), helperRow(), row({ name: "Datensicherung", href: "einstellungen/sicherung" }),
         !D.probe && h("button", { type: "button", class: "row row-go", "data-sync-open": true }, h("span", { class: "row-main" }, h("strong", {}, "Geräteabgleich"), h("small", { "data-sync-status": true }, sync)))),
       window.FilamentFreunde?.admin && group("Freunde", row({ name: "Freunde einladen", sub: "Nur wen du einlädst, kann die App benutzen", href: "einstellungen/freunde" })),
       group("Version", row({ name: "Nach neuer Version suchen", value: NAME, link: true, onclick: checkNow }), row({ name: "Neu in dieser Version", link: true, onclick: () => ask("Neu in Version " + NEWS[0][1], [newsList(NEWS[0][2])], [["", "Schließen", ""]]) })),
@@ -1369,7 +1379,8 @@
       for (const n of same.length ? same : D.SIZES.includes(want) && (printer.fresh || !D.mixed(printer)) ? built.map((n) => D.sized(n, want)) : []) {
         const card = to === NEW ? NEW + p.base : to, old = printer.fresh || to === NEW ? {} : D.profile(to, printer.id, n.id), next = B.values(p, n.position, plate, old);
         const slot = [card, printer.id, n.id].join("|");
-        res.set(slot, { from: new Set([...(res.get(slot)?.from ?? []), p]), base: p.base, card, printer, nozzle: n, old, next, changes: Object.keys(next).filter((k) => next[k] !== old[k]) });
+        res.set(slot, { from: new Set([...(res.get(slot)?.from ?? []), p]), base: p.base, card, printer, nozzle: n, old, next, changes: Object.keys(next).filter((k) => next[k] !== old[k]),
+          marks: D.sources(Object.fromEntries(Object.entries(next).filter(([k, x]) => !(old["von:" + k] === "kalibrierung" && old[k] === x))), D.today()) }); // Ein ermittelter Wert, der in Bambu Studio genauso steht, bleibt „Aus deiner Kalibrierung“.
       }
     }
     return [...res.values()];
@@ -1445,7 +1456,7 @@
     if (Object.keys(ids).length) list.push([D.PRINTERS, printers]);
     if (JSON.stringify(recs) !== before) list.push([D.ROLLS, recs]);
     for (const [id, rolls] of stock) list.push([D.STOCK + id, rolls]);
-    for (const t of targets) if (t.changes.length) list.push([D.profileKey(made[t.card] ?? t.card, ids[t.printer.id] ?? t.printer.id, t.nozzle.id), { ...t.old, ...t.next }]);
+    for (const t of targets) if (t.changes.length || Object.keys(t.marks).some((k) => t.marks[k] !== t.old[k])) list.push([D.profileKey(made[t.card] ?? t.card, ids[t.printer.id] ?? t.printer.id, t.nozzle.id), { ...t.old, ...t.next, ...t.marks }]);
     list.push([D.LINKS, links]);
     if (!write(list)) return;
     const saved = targets.filter((t) => t.changes.length).length, same = targets.length - saved, cards = stock.size, many = (n, one, more) => n > 0 && n + " " + (n === 1 ? one : more);
@@ -1536,10 +1547,16 @@
   // Schritte: start (was gleich passiert), laden (Hilfsprogramm), suche, code, fertig.
   let setup = null;
   const PC = /Win/.test(navigator.platform || navigator.userAgent), MACHINE = PC ? "PC" : "Mac", FILES = { mac: "./hilfe/Filamentbibliothek-AMS-Mac.zip", windows: "./hilfe/Filamentbibliothek-AMS.exe" };
+  // Dieses Gerät merkt sich, welche Fassung zuletzt geantwortet hat. Bei einer neuen Fassung HELPER_NOW erhöhen.
+  const HELPER_NOW = 5, HELPER_SEEN = D.P + "hilfsprogramm", helperOld = () => { const n = Number(localStorage.getItem(HELPER_SEEN)); return n > 0 && n < HELPER_NOW; };
+  const helperRow = () => !phone && helperOld() && row({ name: "Hilfsprogramm erneuern", sub: "Es gibt eine neue Fassung", state: "Neu", tone: "warn", onclick: () => { setup = { step: "laden", old: true, renew: true, asked: true }; go(amsSetup); } });
   async function helper(path, data, seconds) {
     try {
       const r = await fetch(HELPER + path, { method: "POST", headers: { "X-Filament": "1" }, cache: "no-store", body: data ? JSON.stringify(data) : undefined, signal: AbortSignal.timeout(seconds * 1000) });
-      return r.ok ? await r.json() : { stand: r.status === 403 ? "alt" : "fehler" };
+      if (!r.ok) return { stand: r.status === 403 ? "alt" : "fehler" };
+      const a = await r.json();
+      if (a.fassung) try { localStorage.setItem(HELPER_SEEN, a.fassung); } catch { /* nur ein Merker */ }
+      return a;
     } catch { return { stand: "weg" }; }
   }
   const CODE_WHERE = [["Code nur Nullen?", "Tippe auf das Zeichen zum Erneuern neben dem Code."]];
@@ -1557,6 +1574,8 @@
     setStep(setup.step, { busy: true, text: "Das Hilfsprogramm wird gesucht …" });
     const a = await helper("status", null, 60);
     if (a.stand === "weg" || a.stand === "alt") return setStep("laden", { old: a.stand === "alt", text: setup.asked ? "Das Hilfsprogramm antwortet noch nicht. Hast du es geöffnet und auf „" + (PC ? "Ja" : "Einrichten") + "“ geklickt?" : "", asked: true });
+    if (a.fassung < HELPER_NOW) return setStep("laden", { old: true, text: setup.asked ? "Es antwortet noch das bisherige Hilfsprogramm. Hast du das neue geöffnet und auf „" + (PC ? "Ja" : "Erneuern") + "“ geklickt?" : "", asked: true });
+    if (setup.renew) { setup = null; toast("Das Hilfsprogramm ist auf dem neuesten Stand."); return go("einstellungen"); }
     setupSearch();
   }
   async function setupSearch() {
@@ -1585,7 +1604,7 @@
     const other = PC ? "mac" : "windows", mine = PC ? "windows" : "mac";
     return [
       h("a", { class: "button", href: FILES[mine], download: "" }, "Für " + (PC ? "Windows" : "Mac") + " herunterladen"),
-      h("ol", { class: "todo" }, (PC ? ["Öffne die heruntergeladene Datei.", "Windows warnt vor unbekannten Programmen. Klicke auf „Weitere Informationen“ und dann auf „Trotzdem ausführen“.", "Klicke auf „Ja“."] : ["Öffne die heruntergeladene Datei und dann „Filamentbibliothek AMS“.", "Der Mac warnt, weil Apple das Programm nicht geprüft hat. Klicke auf „Fertig“.", "Öffne die Systemeinstellungen, dann „Datenschutz & Sicherheit“. Klicke ganz unten auf „Dennoch öffnen“.", "Klicke auf „Einrichten“."]).map((t) => h("li", {}, t))),
+      h("ol", { class: "todo" }, (PC ? ["Öffne die heruntergeladene Datei.", "Windows warnt vor unbekannten Programmen. Klicke auf „Weitere Informationen“ und dann auf „Trotzdem ausführen“.", "Klicke auf „Ja“."] : ["Öffne die heruntergeladene Datei und dann „Filamentbibliothek AMS“.", "Der Mac warnt, weil Apple das Programm nicht geprüft hat. Klicke auf „Fertig“.", "Öffne die Systemeinstellungen, dann „Datenschutz & Sicherheit“. Klicke ganz unten auf „Dennoch öffnen“.", "Klicke auf „" + (setup?.old ? "Erneuern" : "Einrichten") + "“."]).map((t) => h("li", {}, t))),
       group("", h("a", { class: "row row-go", href: "./ams-hilfe.html", target: "_blank", rel: "noopener" }, h("span", { class: "row-main" }, h("strong", {}, "Anleitung mit Bildern"))), h("a", { class: "row", href: FILES[other], download: "" }, h("span", { class: "row-main" }, h("strong", {}, "Datei für " + (PC ? "Mac" : "Windows")), other === "windows" && h("small", {}, "Noch nicht auf einem echten PC getestet")))),
       PC && note("Die Datei für Windows ist noch nicht auf einem echten PC getestet.")];
   }
@@ -1599,7 +1618,7 @@
       group("Gleich kommen Abfragen", row({ name: "Vom Browser: Geräte im lokalen Netzwerk", sub: "Bitte zulassen. Sonst erreicht die App das Hilfsprogramm nicht" }), !PC && row({ name: "Vom Mac: Geräte im lokalen Netzwerk finden", sub: "Bitte erlauben. Sonst findet das Hilfsprogramm den Drucker nicht" })),
       note("Benutze dafür Chrome oder Edge. Safari lässt die Verbindung nicht zu."), say, wait(button("Los geht’s", setupCheck)),
       D.printers().some((p) => D.meta(p.id).ams === "ja") && button("Drucker auf diesem " + MACHINE + " trennen", async () => { if (!(await ask("Drucker trennen?", "Der Zugangscode wird von diesem " + MACHINE + " gelöscht. Dein Bestand bleibt.", [["ja", "Trennen", "danger"], ["", "Abbrechen"]]))) return; const a = await helper("vergessen", null, 30); toast(a.stand === "ok" ? "Der Drucker ist getrennt." : a.stand === "weg" ? "Das Hilfsprogramm antwortet nicht." : AMS_TEXT.fehler); }, "plain")];
-    if (s.step === "laden") return [steps3(2), note(s.old ? "Dein Hilfsprogramm ist älter als diese App. Lade es bitte neu und wähle „Erneuern“." : "Eine Internetseite darf nicht selbst im Heimnetz suchen. Das übernimmt ein kleines Hilfsprogramm auf diesem " + MACHINE + "."), getHelper(), say, wait(button("Weiter", setupCheck))];
+    if (s.step === "laden") return [!s.renew && steps3(2), note(s.old ? "Dein Hilfsprogramm ist älter als diese App. Lade es bitte neu und wähle „" + (PC ? "Ja" : "Erneuern") + "“. Dein Zugangscode bleibt gespeichert." : "Eine Internetseite darf nicht selbst im Heimnetz suchen. Das übernimmt ein kleines Hilfsprogramm auf diesem " + MACHINE + "."), getHelper(), say, wait(button("Weiter", setupCheck))];
     if (s.step === "suche") return [steps3(3), s.busy ? [say, note("Fragt dein " + MACHINE + ", ob das Hilfsprogramm Geräte im lokalen Netzwerk finden darf, erlaube es.")] : s.found?.length ? [note("Welcher Drucker ist deiner?"), h("div", { class: "list" }, s.found.map((d) => row({ name: "Bambu Lab " + (d.modell || "Drucker") + (d.name ? " · " + d.name : ""), sub: "Seriennummer endet auf " + d.ende, onclick: () => setStep("code", { pick: d }) })))]
       : [note("Kein Drucker gefunden. Sieh bitte nach:"), h("ol", { class: "todo" }, ["Ist der Drucker eingeschaltet und mit dem WLAN verbunden?", "Ist dieser " + MACHINE + " im selben Netzwerk? Ein Gastnetz oder VPN trennt die Geräte.", ...(PC ? [] : ["Steht in den Systemeinstellungen unter „Datenschutz & Sicherheit“, „Lokales Netzwerk“ der Schalter bei „Filamentbibliothek AMS“ auf Ein?"]), "Macht der Drucker gerade ein Update? Dann warte kurz."].map((t) => h("li", {}, t))), say],
       wait(button("Noch einmal suchen", setupSearch, s.found?.length ? "soft" : ""))];
