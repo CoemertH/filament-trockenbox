@@ -17,3 +17,4 @@ Web-App für Filamente, Rollen, Lagerorte, Trocknung, Druckwerte und Etiketten. 
 | `filament-jsqr.js`, `filament-qrcode.js` | QR-Codes lesen und zeichnen (fremde Bibliotheken) |
 
 Bei Änderungen erhöhen: `app-version` und `?v=` in `index.html`, `?v=` und Zwischenspeicher in `sw.js`, die Fassung in `etikett.html`. QR-Adressen und Karten-IDs nicht ändern, sie stehen auf gedruckten Etiketten.
+
