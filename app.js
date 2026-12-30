@@ -60,6 +60,8 @@
     for (const v of options) { const b = h("button", { type: "button", "data-value": v, "aria-pressed": String(set.has(v)), onclick: () => { if (set.has(v) && set.size === 1) return toast("Mindestens eine Größe bleibt gewählt."); set.has(v) ? set.delete(v) : set.add(v); b.setAttribute("aria-pressed", String(set.has(v))); onpick(options.filter((x) => set.has(x))); } }, v); box.append(b); }
     return box;
   }
+  // Kleines Zeichen aus festen Linien, nie aus Eingaben.
+  const icon = (d) => { const e = h("span", { class: "icon", "aria-hidden": "true" }); e.innerHTML = '<svg viewBox="0 0 24 24"><path d="' + d + '"/></svg>'; return e; };
   const note = (...t) => h("p", { class: "note" }, ...t);
 
   let toastTimer;
@@ -201,17 +203,29 @@
   const room2 = (p) => (p.platz ? p.platz + (p.platz === "1" ? " Platz" : " Plätze") : "Keine Grenze");
   function pageWelcome() {
     const places = shelfPlaces(), printers = D.printers();
-    const step = !places.length || morePlaces ? 1 : !printers.length && !noPrinter ? 2 : 3;
-    head(["", "Wo lagerst du?", "Womit druckst du?", "Dein erstes Filament"][step]);
-    const bar = h("div", { class: "steps", role: "img", "aria-label": "Schritt " + step + " von 3" }, [1, 2, 3].map((n) => h("span", { class: n <= step ? "on" : "" }))), line = h("p", { class: "note" }, "Schritt " + step + " von 3");
+    const step = !places.length || morePlaces ? 1 : !printers.length && !noPrinter ? 2 : !localStorage.getItem(HELP_READ) && !Number(localStorage.getItem(HELPER_SEEN)) ? 3 : 4;
+    head(["", "Wo lagerst du?", "Womit druckst du?", "Lass die App für dich arbeiten", "Dein erstes Filament"][step]);
+    const bar = h("div", { class: "steps", role: "img", "aria-label": "Schritt " + step + " von 4" }, [1, 2, 3, 4].map((n) => h("span", { class: n <= step ? "on" : "" }))), line = h("p", { class: "note" }, "Schritt " + step + " von 4");
     if (step === 1) return [bar, line, note("Zum Beispiel ein Schrank. Mit der Zahl der Plätze bekommt jeder Platz eine Nummer, und du siehst, wann er voll ist."), placeForm(null, () => { morePlaces = false; render(); }), morePlaces && button("Weiter ohne weiteren Lagerort", () => { morePlaces = false; render(); }, "plain")];
     const done = group("Schon eingerichtet", places.filter((p) => !printers.some((x) => x.id === p.drucker)).map((p) => row({ name: p.name, sub: "Lagerort · " + D.placeCode(p.id), value: room2(p) })), printers.map((p) => row({ name: p.name, sub: "Drucker · " + nozzleSum(p), value: printerPlace(p.id) ? room2(printerPlace(p.id)) : "" })),
       step === 2 && row({ name: "Weiteren Lagerort anlegen", link: true, onclick: () => { morePlaces = true; render(); } }));
     if (step === 2) return [bar, line, printerForm(render), button("Später einrichten", () => { noPrinter = true; render(); }, "plain"), done];
+    if (step === 3) {
+      const read = () => { try { localStorage.setItem(HELP_READ, "1"); } catch { noPrinter = true; } }, studioOnly = printers.length > 0 && printers.every((p) => D.meta(p.id).ams === "nein");
+      if (phone) return [bar, line, h("p", { class: "lead" }, "Dafür gibt es ein kleines Hilfsprogramm für Mac oder PC."), helperGains(), note("Öffne die App später am Mac oder PC und wähle in den Einstellungen „AMS einrichten“. Das Ergebnis siehst du danach auch hier."), button("Weiter", () => { read(); render(); })];
+      return [bar, line, h("p", { class: "lead" }, "Dafür gibt es ein kleines Hilfsprogramm. Lies das bitte kurz: Beim Einrichten kommen Fragen und eine Warnung. Das ist normal."), helperGains(), helperAsks(), note(HELPER_SAFE),
+        button("Jetzt einrichten", () => { read(); setup = null; go(studioOnly ? "einstellungen/import" : amsSetup); }), button("Später einrichten", () => { read(); render(); toast("Du findest es später in den Einstellungen unter „AMS einrichten“."); }, "plain")];
+    }
     return [bar, line, note("Alles bereit. Lege jetzt dein erstes Filament an."), best("In Bambu Studio anlegen", "Du tippst alles nur einmal. Die App übernimmt Name und Druckwerte." + (phone ? " Geht am Mac oder PC." : ""), "kalibrieren/studio/neu"),
       h("h2", {}, "Oder von Hand anlegen"), button("Hier in der App anlegen", () => go("anlegen"), "soft"),
       !phone && group("", row({ name: "Schon in Bambu Studio angelegt?", sub: "Direkt übernehmen", href: "einstellungen/import" })), done];
   }
+  /* Was das Hilfsprogramm bringt und welche Fragen kommen. Steht beim ersten Einrichten und vor „AMS einrichten“ (Leons Wunsch). */
+  const HELP_READ = D.P + "hilfsprogramm-gelesen";
+  const helperGains = () => group("Das bringt es dir", row({ name: "Restmengen von allein", sub: "Die App liest aus dem AMS, wie viel noch auf jeder Rolle ist" }), row({ name: "Rollen im richtigen Fach", sub: "Die App weiß, welche Rolle wo im Drucker liegt" }), row({ name: "Druckwerte ohne Abtippen", sub: "Deine Filamente aus Bambu Studio kommen mit einem Klick" }));
+  const helperAsks = () => group("Diese Fragen kommen gleich", row({ name: "Browser: Zugriff auf Geräte im lokalen Netzwerk?", sub: "Klicke auf „Zulassen“. Sonst findet die App das Hilfsprogramm nicht" }),
+    PC ? row({ name: "Windows: Der Computer wurde geschützt", sub: "Windows kennt das Programm nicht. Klicke auf „Weitere Informationen“, dann auf „Trotzdem ausführen“" }) : [row({ name: "Mac: Programm wurde nicht geöffnet", sub: "Apple hat es nicht geprüft. Klicke auf „Fertig“. Dann in den Systemeinstellungen unter „Datenschutz & Sicherheit“ auf „Dennoch öffnen“" }), row({ name: "Mac: Geräte im lokalen Netzwerk finden?", sub: "Klicke auf „Erlauben“. Sonst findet das Hilfsprogramm den Drucker nicht" })]);
+  const HELPER_SAFE = "Das Hilfsprogramm liest nur und ändert nichts am Drucker. Nimm Chrome oder Edge, denn Safari lässt die Verbindung nicht zu.";
   // Formular für einen Lagerort. Ohne p wird ein neuer angelegt.
   function placeForm(p, done, extra) {
     const name = input({ value: p?.name ?? "", required: true, maxLength: 60, placeholder: "z. B. Schrank" }), n = h("input", { type: "number", min: 1, max: 999, step: 1, inputmode: "numeric", value: p?.platz ?? "", placeholder: "z. B. 12" });
@@ -289,24 +303,33 @@
       group("", list.map((p, i) => h("div", { class: "row", "data-order": p.id }, h("span", { class: "row-main" }, h("strong", {}, p.name), p.drucker && h("small", {}, "Drucker")), [["↑", -1, "nach oben", i === 0], ["↓", 1, "nach unten", i === list.length - 1]].map(([t, by, say, off]) => h("button", { type: "button", class: "arrow", disabled: off, "aria-label": p.name + " " + say, onclick: () => move(i, by) }, t))))),
       button("Fertig", () => go("bestand"))];
   }
-  // Der Knopf zum Abgleichen steht beim Drucker (Leons Wunsch), nur am Mac und PC. Bei mehreren Druckern bei dem mit dem verbundenen AMS.
-  const syncPlace = () => { const l = phone ? [] : D.places().filter((p) => p.drucker && D.meta(p.drucker).ams !== "nein"); return (l.find((p) => D.meta(p.drucker).amsId) ?? l.find((p) => D.meta(p.drucker).ams === "ja") ?? l[0])?.id; };
+  // Der Knopf zum Abgleichen steht bei jedem Drucker mit AMS (Leons Wunsch), nur am Mac und PC. Er behält seinen Zustand, wenn die Seite neu gezeichnet wird.
+  const syncButtons = new Map(), canSync = (p) => !phone && !!p?.drucker && D.meta(p.drucker).ams !== "nein";
+  function syncButton(id) {
+    let b = syncButtons.get(id);
+    if (!b) { b = sync.cloneNode(true); b.removeAttribute("id"); b.className = "ams-sync"; b.dataset.sync = id; b.onclick = () => syncAms(id); syncButtons.set(id, b); }
+    return b;
+  }
+  const syncPlace = () => { const l = D.places().filter(canSync); return (l.find((p) => D.meta(p.drucker).amsId) ?? l.find((p) => D.meta(p.drucker).ams === "ja") ?? l[0])?.id; };
+  // Ein Platz im Regal, belegt oder frei.
+  const slotTile = (id, n, x, bare) => h("a", { class: "slot", "data-key": x.key, "data-nr": n, draggable: "false", href: "#" + rollHref(x.card, x.roll), "aria-label": "Platz " + n + ": " + D.label(x.card) + ", " + calText(x.card) + ", " + (D.level(x.roll) ? D.restText(x.roll) : OPEN) }, h("b", {}, D.slotCode(id, n) || n), reel(x.card, D.fill(x.roll)), h("strong", {}, x.card.color), h("small", {}, brandOf(x.card)), h("small", {}, x.card.name), !D.level(x.roll) && openTag(), bare && h("span", { class: "amount" }, "Kein Lagerplatz"));
+  const slotEmpty = (id, n, back) => h("div", { class: "slot slot-empty" + (back ? " slot-away" : ""), "data-nr": n, ...(back ? { "data-menu": back.key } : {}) }, h("b", {}, D.slotCode(id, n) || n), back ? reel(back.card, D.fill(back.roll)) : spool(""), h("small", {}, back ? back.card.color + (back.roll.projekt ? " im Projekt" : " im Drucker") : "frei"));
+  const shelfOf = (id, grid, printer, bare) => h("div", shelfLook(grid.size, printer), Array.from({ length: grid.size }, (_, i) => (grid.at.has(i + 1) ? slotTile(id, i + 1, grid.at.get(i + 1), printer && bare.has(grid.at.get(i + 1).key)) : slotEmpty(id, i + 1, grid.back.get(i + 1)))));
+  // Ein Kasten ist nur so breit wie seine Plätze (Leons Wunsch). Viele Plätze verteilen sich auf gleich volle Reihen.
+  const boxWidth = (n, printer) => { if (!n) return 5; const c = printer && n > 8 ? 4 : n > 14 ? Math.ceil(n / Math.ceil(n / 14)) : n; return Math.max(3, c); };
   // Lagerorte und Drucker als Regal mit nummerierten Plätzen.
   function shelves(gone = []) {
-    const rolls = D.allRolls(), bare = new Set(unplaced().map((x) => x.key)), blocks = [], known = D.places(), syncId = syncPlace();
+    const rolls = D.allRolls(), bare = new Set(unplaced().map((x) => x.key)), blocks = [], known = D.places();
     const lost = rolls.filter((x) => x.roll.locationId && !known.some((p) => p.id === x.roll.locationId));
     for (const x of lost) x.roll.locationId = "";
     const block = (id, name, printer) => {
       const here = rolls.filter((x) => (x.roll.locationId || "") === id), left = id ? D.free(id, rolls) : null, grid = D.slotCount(id) ? D.slots(id, rolls) : null, away = id ? rolls.filter((x) => x.roll.heim === id && x.roll.heimfach && x.roll.locationId !== id).length : 0;
       if (!id && !here.length) return;
-      const tile = (n, x) => h("a", { class: "slot", "data-key": x.key, "data-nr": n, draggable: "false", href: "#" + rollHref(x.card, x.roll), "aria-label": "Platz " + n + ": " + D.label(x.card) + ", " + calText(x.card) + ", " + (D.level(x.roll) ? D.restText(x.roll) : OPEN) }, h("b", {}, D.slotCode(id, n) || n), reel(x.card, D.fill(x.roll)), h("strong", {}, x.card.color), h("small", {}, brandOf(x.card)), h("small", {}, x.card.name), !D.level(x.roll) && openTag(), printer && bare.has(x.key) && h("span", { class: "amount" }, "Kein Lagerplatz"));
-      const empty = (n, back) => h("div", { class: "slot slot-empty" + (back ? " slot-away" : ""), "data-nr": n, ...(back ? { "data-menu": back.key } : {}) }, h("b", {}, D.slotCode(id, n) || n), back ? reel(back.card, D.fill(back.roll)) : spool(""), h("small", {}, back ? back.card.color + (back.roll.projekt ? " im Projekt" : " im Drucker") : "frei"));
       const info = [printer && "Drucker", left < 0 ? "Überfüllt, " + D.freeText(left) : D.freeText(left), away > 0 && away + " reserviert"].filter(Boolean).join(" · ");
-      const shut = !!id && !!known.find((p) => p.id === id)?.zu, text = [h("strong", {}, name), info && h("small", {}, info), id && id === syncId && h("small", { class: "ams-was", hidden: !amsChange }, "Im AMS hat sich etwas geändert")];
-      const box = h("div", { class: "list place" + (left < 0 ? " place-over" : "") + (shut ? " place-shut" : ""), "data-place": id }), bar = h("div", { class: "move-bar", hidden: true });
-      const start = phone && !shut && here.length > 0 && h("button", { type: "button", class: "move-start", "aria-label": "Rollen aus " + name + " verschieben", onclick: () => marker(box, bar, start, id, here) }, "Verschieben");
-      box.append(...[h("div", { class: "row place-head" }, id ? h("button", { type: "button", class: "fold", "aria-expanded": String(!shut), onclick: () => fold(id) }, h("span", { class: "row-main" }, text)) : h("span", { class: "row-main" }, text), start, id && id === syncId && sync),
-        ...(shut ? [] : [grid && h("div", shelfLook(grid.size, printer), Array.from({ length: grid.size }, (_, i) => (grid.at.has(i + 1) ? tile(i + 1, grid.at.get(i + 1)) : empty(i + 1, grid.back.get(i + 1))))),
+      const can = printer && canSync(known.find((p) => p.id === id)), shut = !!id && !!known.find((p) => p.id === id)?.zu, text = [h("strong", {}, name), info && h("small", {}, info), can && h("small", { class: "ams-was", hidden: !amsChange.has(id) }, "Im AMS hat sich etwas geändert")];
+      const box = h("div", { class: "list place" + (left < 0 ? " place-over" : "") + (shut ? " place-shut" : ""), style: "--w:" + (shut ? 4 : boxWidth(grid?.size, printer)), "data-place": id }), bar = h("div", { class: "move-bar", hidden: true });
+      box.append(...[h("div", { class: "row place-head" }, id ? h("button", { type: "button", class: "fold", "aria-expanded": String(!shut), onclick: () => fold(id) }, h("span", { class: "row-main" }, text)) : h("span", { class: "row-main" }, text), can && syncButton(id), placeDots(id)),
+        ...(shut ? [] : [grid && shelfOf(id, grid, printer, bare),
         grid && grid.rest.length > 0 && left > -grid.rest.length && row({ name: "Plätze nummerieren", link: true, onclick: async () => {
           const n = grid.rest.length;
           if (!await ask("Plätze nummerieren?", (n === 1 ? "Eine Rolle bekommt" : n + " Rollen bekommen") + " die nächsten freien Nummern. Lege sie danach im Lagerort auf diesen Platz. Die Nummer kannst du bei jeder Rolle ändern.", [["ja", "Nummern vergeben", ""], ["", "Abbrechen"]])) return;
@@ -328,16 +351,137 @@
     if (!write([[D.PLACES, D.places().map((p) => (p.id === id ? { ...p, zu: p.zu ? undefined : 1 } : p))]])) return;
     render(); [...view.querySelectorAll("[data-place]")].find((e) => e.dataset.place === id)?.querySelector(".fold")?.focus({ preventScroll: true });
   }
-  // „Verschieben“ am Lagerort, nur am Handy. Am Mac zieht man mit der Maus (Leons Wunsch). Rollen im Regal antippen, Ziel wählen, alle auf einmal verschieben.
-  function marker(box, bar, start, id, here) {
+  /* ---------- Kleine Ansicht: Drucker als Kacheln, Lagerorte darunter ---------- */
+  // Gilt nur für dieses Gerät.
+  const ZOOM = D.P + "ansicht", small = () => localStorage.getItem(ZOOM) === "klein";
+  function zoomer() {
+    const b = (on, name, d) => h("button", { type: "button", "aria-label": name, title: name, disabled: small() === on, onclick: () => { try { on ? localStorage.setItem(ZOOM, "klein") : localStorage.removeItem(ZOOM); } catch { /* bleibt wie bisher */ } render(); view.querySelector(".zoom button:enabled")?.focus({ preventScroll: true }); } }, icon("M10.500 4a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13zM15.500 15.500l5 5" + d));
+    return h("div", { class: "zoom", role: "group", "aria-label": "Größe der Ansicht" }, b(true, "Kleine Ansicht", "M7.800 10.500h5.400"), b(false, "Große Ansicht", "M7.800 10.500h5.400M10.500 7.800v5.400"));
+  }
+  // Was beim Drucker gerade wichtig ist, in einer Zeile.
+  function printerNews(p, grid, here) {
+    const low = here.filter((x) => D.level(x.roll) === "20").length, free = grid ? grid.size - grid.at.size : 0;
+    if (canSync(p) && amsChange.has(p.id)) return ["AMS geändert", true];
+    if (low) return [low === 1 ? "1 Rolle fast leer" : low + " Rollen fast leer", true];
+    return [free ? (free === 1 ? "1 Platz frei" : free + " Plätze frei") : grid ? "Alles in Ordnung" : rollCount(here.length), false];
+  }
+  function tiles() {
+    const rolls = D.allRolls(), all = D.places(), ids = new Set(all.map((p) => p.id)), at = (id) => rolls.filter((x) => (ids.has(x.roll.locationId) ? x.roll.locationId : "") === id);
+    const tile = (id, name, sub, warn, mid) => h("button", { type: "button", class: "tile", "data-place": id, onclick: () => placeSheet(id) }, h("strong", {}, name), mid, h("small", { class: warn ? "warn" : "" }, sub));
+    const printers = all.filter((p) => p.drucker).map((p) => { const grid = D.slotCount(p.id) ? D.slots(p.id, rolls) : null, here = at(p.id);
+      return tile(p.id, p.name, ...printerNews(p, grid, here), h("span", { class: "spools" }, grid ? Array.from({ length: grid.size }, (_, i) => { const x = grid.at.get(i + 1); return x ? spool(x.card.hex, D.fill(x.roll)) : spool(""); }) : here.map((x) => spool(x.card.hex, D.fill(x.roll))))); });
+    const shelfs = shelfPlaces().map((p) => { const left = D.free(p.id, rolls); return tile(p.id, p.name, left < 0 ? "Überfüllt, " + D.freeText(left) : left === null ? rollCount(at(p.id).length) : D.freeText(left), left < 0); }), loose = at("").length;
+    if (loose) shelfs.push(tile("", "Ohne Lagerort", rollCount(loose), true));
+    return h("div", { class: "small-view" }, printers.length > 0 && [h("h2", {}, "Drucker"), h("div", { class: "tiles" }, printers)], shelfs.length > 0 && [h("h2", {}, "Lagerorte"), h("div", { class: "tiles" }, shelfs)]);
+  }
+  // Kleines Fenster mit den Rollen eines Druckers oder Lagerorts.
+  function placeSheet(id) {
+    const p = D.places().find((x) => x.id === id), known = new Set(D.places().map((x) => x.id)), rolls = D.allRolls(), grid = p && D.slotCount(id) ? D.slots(id, rolls) : null, bare = new Set(unplaced().map((x) => x.key));
+    const here = rolls.filter((x) => (known.has(x.roll.locationId) ? x.roll.locationId : "") === id), rest = grid ? grid.rest : here, d = h("dialog", { class: "sheet place-sheet", "aria-label": p?.name ?? "Ohne Lagerort" }), close = () => { closeMenu?.(); d.close(); d.remove(); }, can = canSync(p);
+    d.append(h("div", { class: "sheet-top" }, h("h2", {}, p?.name ?? "Ohne Lagerort"), placeDots(id, close)), can && amsChange.has(id) ? h("p", { class: "warn" }, "Im AMS hat sich etwas geändert.") : "",
+      grid ? h("div", { class: "list" }, shelfOf(id, grid, !!p.drucker, bare)) : "", rest.length ? h("div", { class: "list" }, rest.map((x) => row({ card: x.card, level: D.fill(x.roll), name: x.card.name, sub: [brandOf(x.card), x.card.color].join(" · "), value: grid ? "Ohne Nummer" : "", href: rollHref(x.card, x.roll) }))) : !grid ? note("Hier liegt gerade keine Rolle.") : "",
+      can ? button("AMS abgleichen", () => { close(); syncAms(id); }) : "", button("Schließen", close, "soft"));
+    d.addEventListener("cancel", (e) => { e.preventDefault(); close(); });
+    d.addEventListener("click", (e) => { if (e.target === d) close(); });
+    document.body.append(d); d.showModal(); d.scrollTop = 0; d.querySelector(".dots")?.focus({ preventScroll: true });
+  }
+
+  /* ---------- Menü mit drei Punkten an Drucker und Lagerort, am Mac auch per Rechtsklick ---------- */
+  function placeMenu(id, x, y, origin, before) {
+    const p = D.places().find((q) => q.id === id), here = D.allRolls().filter((q) => (q.roll.locationId || "") === id).length, name = p?.name ?? "Ohne Lagerort", run = (f) => () => { before?.(); f(); };
+    openMenu(name, [
+      canSync(p) && ["AMS abgleichen", run(() => syncAms(id))],
+      p?.drucker && here > 0 && ["Alle einlagern …", run(() => storeAll(id))],
+      here > 0 && ["Rollen verschieben …", run(() => startMove(id))],
+      p?.drucker && ["Rolle einlegen …", run(() => insertRoll(id))],
+      p?.drucker && ["Projekt laden …", run(() => loadProject(id))],
+      p && !p.drucker && here > 0 && ["Etiketten drucken …", run(() => placeLabels(id))],
+      p && (p.drucker ? ["Drucker bearbeiten …", run(() => go("einstellungen/drucker/" + enc(p.drucker)))] : ["Lagerort bearbeiten …", run(() => go("einstellungen/lagerorte/" + enc(id)))])], x, y, origin);
+  }
+  function placeDots(id, before) {
+    const b = h("button", { type: "button", class: "dots", "aria-haspopup": "menu", "aria-label": "Mehr zu " + (id ? D.placeName(id) : "Ohne Lagerort"), title: "Mehr", onclick: () => { const r = b.getBoundingClientRect(); placeMenu(id, r.right - 232, r.bottom + 4, b, before); } }, icon("M5.500 12h.01M12 12h.01M18.500 12h.01"));
+    return b;
+  }
+  // Freie Plätze am Drucker, der Reihe nach.
+  const freeSlots = (id) => Array.from({ length: D.slotCount(id) || 0 }, (_, i) => i + 1).filter((n) => isFree(id, n));
+  // Alle Rollen aus dem Drucker zurück: auf den festen Platz, sonst auf den nächsten freien. Erst die Liste, dann ein Klick.
+  async function storeAll(id) {
+    const rolls = D.allRolls(), map = D.slotMap(rolls), here = rolls.filter((x) => x.roll.locationId === id).sort((a, b) => (map.get(a.key) ?? 99) - (map.get(b.key) ?? 99)), used = new Set(), goal = new Map(), key = (g) => g.id + "|" + g.nr;
+    if (!shelfPlaces().length) return toast("Lege zuerst einen Lagerort an.");
+    for (const x of here) { const k = keptSlot(x); if (k && !used.has(key(k))) { goal.set(x.key, { ...k, kept: true }); used.add(key(k)); } }
+    const spare = numbered().flatMap((p) => freeSlots(p.id).map((nr) => ({ id: p.id, nr }))).filter((g) => !used.has(key(g))), open = shelfPlaces().find((p) => !D.slotCount(p.id));
+    for (const x of here) if (!goal.has(x.key)) { const g = spare.shift() ?? (open && { id: open.id, nr: 0 }); if (g) goal.set(x.key, g); }
+    const go1 = here.filter((x) => goal.has(x.key)), stay = here.length - go1.length;
+    if (!go1.length) return toast("Im Lagerort ist kein Platz frei.");
+    const line = (x) => { const g = goal.get(x.key); return row({ card: x.card, level: D.fill(x.roll), name: x.card.color, sub: [brandOf(x.card), x.card.name].join(" · "), value: g ? (g.nr ? slotName(g.id, g.nr) : D.placeName(g.id)) : "", state: !g ? "Kein Platz frei" : g.kept || !g.nr ? "" : "Neuer Platz", tone: "warn" }); };
+    if (!await ask(go1.length === 1 ? "Rolle einlagern?" : "Alle einlagern?", ["Lege die Rollen aus „" + D.placeName(id) + "“ auf diese Plätze:", h("div", { class: "list" }, here.map(line)), stay > 0 && (stay === 1 ? "Eine Rolle bleibt" : stay + " Rollen bleiben") + " im Drucker, weil kein Platz frei ist."].filter(Boolean), [["ja", go1.length === 1 ? "1 Rolle einlagern" : go1.length + " Rollen einlagern", ""], ["", "Abbrechen"]])) return;
+    const moved = commit(D.rollWrites(new Map(go1.map((x) => [x.key, relocate(x, goal.get(x.key).id, goal.get(x.key).nr || undefined)])))); if (!moved) return;
+    const say = () => toast(rollCount(go1.length) + " eingelagert.", undoMoves(rolls, go1.map((x) => x.key)));
+    say(); render(); await offerLabels(moved.filter((x) => goal.has(x.key)), say);
+  }
+  // In der großen Ansicht direkt im Regal antippen, sonst über die Liste.
+  function startMove(id) {
+    const box = [...view.querySelectorAll(".shelves [data-place]")].find((e) => e.dataset.place === id && !e.classList.contains("place-shut"));
+    if (!box) return go("umlagern/" + enc(id || "ohne"));
+    marker(box, id); box.scrollIntoView({ block: "nearest" });
+  }
+  // Rolle in den Drucker: Etikett scannen oder aus der Liste wählen.
+  function insertRoll(id) {
+    const free = freeSlots(id), map = D.slotMap(); if (!D.slotCount(id)) return toast("Gib zuerst an, wie viele Plätze der Drucker hat."); if (!free.length) return toast("Im Drucker ist kein Platz frei. Lagere zuerst eine Rolle ein.");
+    let nr = free[0]; const all = stored(), list = h("div", { class: "list" }), d = h("dialog", { class: "sheet", "aria-label": "Rolle einlegen" }), close = () => { d.close(); d.remove(); };
+    const q = h("input", { type: "search", class: "search", placeholder: "Farbe, Marke oder Platz suchen", "aria-label": "Rolle suchen", oninput: () => draw() });
+    const draw = () => { const w = D.plain(q.value).split(/\s+/).filter(Boolean), hit = all.filter((x) => w.every((t) => D.plain([D.label(x.card), x.card.material, spot(x.roll, x.key, map)].join(" ")).includes(t)));
+      list.replaceChildren(...(hit.length ? hit.map((x) => row({ card: x.card, level: D.fill(x.roll), name: x.card.color, sub: [brandOf(x.card), x.card.name].join(" · "), value: spot(x.roll, x.key, map) || "Ohne Lagerort", onclick: () => { close(); drop(x.key, id, nr, true); } })) : [h("p", { class: "row" }, "Keine Rolle gefunden.")])); };
+    draw();
+    d.append(h("h2", {}, "Rolle einlegen"), h("div", { class: "card" }, field("Platz in „" + D.placeName(id) + "“", select(free.map((n) => [String(n), "Platz " + n]), String(nr), (v) => { nr = Number(v); }))), ...(phone || camera ? [button("Etikett scannen", () => { close(); openScanner({ id, nr }); })] : []), q, list, button("Abbrechen", close, "soft"));
+    d.addEventListener("cancel", () => d.remove());
+    document.body.append(d); d.showModal(); d.scrollTop = 0;
+  }
+  // Rollen, die gerade in keinem Drucker liegen.
+  const stored = () => { const map = D.slotMap(); return D.allRolls().filter((x) => !isPrinter(x.roll.locationId)).sort((a, b) => D.placeName(a.roll.locationId).localeCompare(D.placeName(b.roll.locationId), "de") || (map.get(a.key) ?? 999) - (map.get(b.key) ?? 999)); };
+  async function scannedInto(cardId, at) {
+    const c = D.card(cardId), list = stored().filter((x) => x.card.id === cardId), map = D.slotMap();
+    if (!list.length) return toast(c?.rolls.length ? "Diese Rolle liegt schon in einem Drucker." : "Von diesem Filament ist keine Rolle da.");
+    const key = list.length === 1 ? list[0].key : await ask("Welche Rolle ist es?", "Von „" + D.label(c) + "“ gibt es mehrere Rollen.", [...list.map((x) => [x.key, [spot(x.roll, x.key, map) || "Ohne Lagerort", D.restText(x.roll)].filter(Boolean).join(" · ")]), ["", "Abbrechen", "plain"]]);
+    if (key) drop(key, at.id, at.nr, true);
+  }
+  // Projekt laden: Die App zeigt, welche Rollen zu holen sind, und legt sie auf die freien Plätze.
+  function loadProject(id) {
+    const projects = D.projects().filter((p) => !p.closed && p.lines.some((l) => D.card(l.cardId))); if (!projects.length) return toast("Es gibt noch kein offenes Projekt mit Farben.");
+    const rolls = D.allRolls(), map = D.slotMap(rolls), free = freeSlots(id), list = h("div", { class: "list" }), hint = h("p", { class: "note warn", role: "status" }); let get = [], p = projects[0];
+    const ok = sheet("Projekt laden", [h("div", { class: "card" }, field("Projekt", select(projects.map((x) => [x.id, x.name]), p.id, (v) => { p = projects.find((x) => x.id === v); draw(); }))), list, hint], () => {
+      if (!get.length) return;
+      const now = freeSlots(id); if (now.length < get.length) { toast("Im Drucker ist inzwischen weniger Platz frei."); return false; }
+      if (!write(D.rollWrites(new Map(get.map((x, i) => [x.key, { ...relocate(x, id, now[i]), projekt: p.id }]))))) return false;
+      toast(rollCount(get.length) + (get.length === 1 ? " liegt" : " liegen") + " jetzt in „" + D.placeName(id) + "“.", undoMoves(rolls, get.map((x) => x.key))); render();
+    });
+    function draw() {
+      const pool = rolls.filter((x) => !x.roll.projekt || x.roll.projekt === p.id || !D.projects().some((q) => q.id === x.roll.projekt)), order = (x) => (x.roll.locationId === id ? 0 : isPrinter(x.roll.locationId) ? 2 : 1), picked = takeFor(p, pool, order);
+      get = pool.filter((x) => picked.has(x.key) && x.roll.locationId !== id);
+      list.replaceChildren(...p.lines.flatMap((l) => { const c = D.card(l.cardId); if (!c) return []; const mine = pool.filter((x) => picked.has(x.key) && x.card.id === c.id);
+        return mine.length ? mine.map((x) => row({ card: c, level: D.fill(x.roll), name: c.color, sub: [brandOf(c), c.name].join(" · "), value: x.roll.locationId === id ? "" : spot(x.roll, x.key, map) || "Ohne Lagerort", state: x.roll.locationId === id ? "Schon im Drucker" : "Holen", tone: x.roll.locationId === id ? "good" : "warn" })) : [row({ card: c, level: "leer", name: c.color, sub: [brandOf(c), c.name].join(" · "), state: "Keine Rolle da", tone: "warn" })]; }));
+      const much = get.length > free.length; hint.hidden = !much; hint.textContent = !much ? "" : "Du brauchst " + get.length + (get.length === 1 ? " Platz" : " Plätze") + ", frei " + (free.length === 1 ? "ist 1" : "sind " + free.length) + ". Lagere zuerst Rollen ein.";
+      ok.disabled = much || !get.length; ok.textContent = get.length ? rollCount(get.length) + " einlegen" : "Alles liegt schon bereit";
+    }
+    draw();
+  }
+  // Etiketten eines Lagerorts: Liste nach Platz, ein Klick öffnet das fertige Etikett.
+  function placeLabels(id) {
+    const map = D.slotMap(), due = new Set(labelsDue().map((x) => x.key)), all = D.allRolls().map((x) => ({ ...x, at: fixedSpot(x, map) })).filter((x) => x.at?.id === id).sort((a, b) => a.at.nr - b.at.nr);
+    if (!all.length || !D.placeCode(id)) return ask("Etiketten drucken", "Damit der Platz auf das Etikett kommt, braucht „" + D.placeName(id) + "“ ein Kürzel und eine Anzahl an Plätzen.", [["ja", "Lagerort bearbeiten", ""], ["", "Später"]]).then((a) => a && go("einstellungen/lagerorte/" + enc(id)));
+    ask("Etiketten drucken", ["Welches Etikett möchtest du drucken?", h("div", { class: "list" }, all.map((x) => row({ card: x.card, level: D.fill(x.roll), name: x.card.color, sub: [brandOf(x.card), x.card.name].join(" · "), value: D.slotCode(id, x.at.nr), state: due.has(x.key) ? "Neu nötig" : "", tone: "warn", href: "etikett/" + enc(x.card.id) + "/" + enc(D.slotCode(id, x.at.nr)) })))], [["", "Schließen"]]);
+  }
+  // Rollen im Regal antippen, Ziel wählen, alle auf einmal verschieben. Am Mac geht auch Ziehen mit der Maus (Leons Wunsch).
+  function marker(box, id) {
     if (box.classList.contains("marking")) return render();
+    const bar = box.querySelector(".move-bar"), dots = box.querySelector(".dots"), here = D.allRolls().filter((x) => (box.dataset.place ? x.roll.locationId === id : !D.places().some((p) => p.id === x.roll.locationId)));
     const picked = new Set(), printers = D.places().filter((p) => p.drucker), back = here.map((x) => home(x.roll)?.id).find(Boolean);
     const target = select(placeOptions("Ziel wählen").filter(([v]) => v !== id || !v), isPrinter(id) ? back ?? "" : printers.length === 1 ? printers[0].id : ""), go2 = button("", async () => {
       if (await moveRolls([...picked].map((k) => here.find((x) => x.key === k)), id, target.value)) render();
     });
     const paint = () => { go2.disabled = !picked.size || !target.value; go2.textContent = picked.size ? rollCount(picked.size) + " verschieben" : "Rollen antippen"; };
     target.onchange = paint; paint();
-    box.classList.add("marking"); start.textContent = "Abbrechen"; bar.hidden = false;
+    box.classList.add("marking"); dots.replaceWith(h("button", { type: "button", class: "move-start", onclick: () => render() }, "Abbrechen")); bar.hidden = false;
     bar.replaceChildren(field("Verschieben nach", target), go2);
     const all = box.querySelectorAll("[data-key]");
     for (const el of all) { el.setAttribute("role", "checkbox"); el.setAttribute("aria-checked", "false"); }
@@ -592,7 +736,7 @@
     say(); render();
     if (!await offerLabels(moved, say)) remind([from, id, sent].filter(Boolean));
   }
-  // Ziehen gibt es nur mit der Maus. Am iPhone verschiebt man über „Verschieben“ am Lagerort (Leons Wunsch).
+  // Ziehen gibt es nur mit der Maus. Am iPhone verschiebt man über die drei Punkte am Lagerort (Leons Wunsch).
   function dragging(root) {
     let held = null, skipClick = false;
     const goal = (el) => { const slot = el?.closest?.("[data-nr]"), place = el?.closest?.("[data-place]"); return place && root.contains(place) ? { el: slot ?? place, id: place.dataset.place, nr: slot ? Number(slot.dataset.nr) : 0 } : null; };
@@ -635,8 +779,8 @@
   function pagePlaces() {
     head("Bestand", "", "anlegen", "Filament anlegen");
     const gone = D.cards().filter((c) => !c.rolls.length), any = D.allRolls().length > 0, some = D.places().length > 0;
-    return [stockTabs("l"), h("div", { class: "under" }, capacityLine(), any && some && !phone && note("Ziehe eine Rolle mit der Maus auf einen anderen Platz.")), placeHints(), amsHint(), K.hint(), amountHint(),
-      (some || any || gone.length > 0) && shelves(gone),
+    return [stockTabs("l"), h("div", { class: "under" }, capacityLine(), any && some && !phone && !small() && note("Ziehe eine Rolle mit der Maus auf einen anderen Platz."), some && zoomer()), placeHints(), amsHint(), K.hint(), amountHint(),
+      some && small() ? tiles() : (some || any || gone.length > 0) && shelves(gone),
       group("", D.places().length > 1 && row({ name: "Reihenfolge ändern", href: "bestand/reihenfolge" }), row({ name: "Lagerorte verwalten", href: "einstellungen/lagerorte" }))];
   }
   function pageMove(id) {
@@ -1023,15 +1167,19 @@
       if (write([saveProject(next)])) { toast("Projekt gespeichert."); go("projekt/" + next.id); }
     } }, h("div", { class: "card" }, field("Name", name)), h("h2", {}, "Farben"), note("Die Gramm je Farbe stehen nach dem Slicen in Bambu Studio. Du kannst sie auch weglassen."), find, list, h("button", { class: "button sticky" }, "Speichern"));
   }
-  function pageTake(p) {
-    head("Zum Drucker bringen", "projekt/" + p.id, "", "", p.name);
-    const all = D.allRolls(), map = D.slotMap(all), mine = all.filter((x) => p.lines.some((l) => l.cardId === x.card.id) && !D.projects().some((q) => q.id === x.roll.projekt)).sort((a, b) => D.placeName(a.roll.locationId).localeCompare(D.placeName(b.roll.locationId), "de") || (map.get(a.key) ?? 999) - (map.get(b.key) ?? 999)), picked = new Set();
-    // Angebrochene Rollen zuerst, und nur so viele, wie das Projekt voraussichtlich braucht.
+  // Angebrochene Rollen zuerst, und nur so viele, wie das Projekt voraussichtlich braucht. first ordnet davor, zum Beispiel nach dem Ort.
+  function takeFor(p, mine, first = () => 0) {
+    const picked = new Set(), left = (x) => D.percent(x.roll) ?? 99;
     for (const l of p.lines) {
       const c = D.card(l.cardId); if (!c) continue;
-      const order = (x) => D.percent(x.roll) ?? 99, rolls = mine.filter((x) => x.card.id === c.id).sort((a, b) => order(a) - order(b)), take = [];
+      const rolls = mine.filter((x) => x.card.id === c.id).sort((a, b) => first(a) - first(b) || left(a) - left(b)), take = [];
       for (const x of rolls) { take.push(x); picked.add(x.key); if (!(l.gramm > 0) || D.enough({ ...c, rolls: take.map((t) => t.roll) }, Number(l.gramm)) === "reicht") break; }
     }
+    return picked;
+  }
+  function pageTake(p) {
+    head("Zum Drucker bringen", "projekt/" + p.id, "", "", p.name);
+    const all = D.allRolls(), map = D.slotMap(all), mine = all.filter((x) => p.lines.some((l) => l.cardId === x.card.id) && !D.projects().some((q) => q.id === x.roll.projekt)).sort((a, b) => D.placeName(a.roll.locationId).localeCompare(D.placeName(b.roll.locationId), "de") || (map.get(a.key) ?? 999) - (map.get(b.key) ?? 999)), picked = takeFor(p, mine);
     const guess = (D.places().find((x) => x.drucker) ?? D.places().find((x) => /drucker/i.test(x.name)))?.id ?? "", target = select(placeOptions("Ziel wählen"), guess), go2 = button("", run);
     const paint = () => { go2.disabled = !picked.size || !target.value; go2.textContent = !picked.size ? "Rollen auswählen" : target.value ? rollCount(picked.size) + " herausnehmen" : "Ziel wählen"; };
     target.onchange = paint; paint();
@@ -1135,8 +1283,8 @@
     return wanted ? [label, dueBox] : [scan, dueBox, label];
   }
   const scanner = document.getElementById("filament-scanner"), video = scanner.querySelector("video"), scanText = scanner.querySelector("p");
-  let scanRun = 0, stream = null;
-  function stopScanner(message) { scanRun++; stream?.getTracks().forEach((t) => t.stop()); stream = null; video.srcObject = null; scanner.hidden = true; const n = document.getElementById("scan-note"); if (n && message !== undefined) n.textContent = message; }
+  let scanRun = 0, stream = null, scanInto = null;
+  function stopScanner(message) { scanRun++; stream?.getTracks().forEach((t) => t.stop()); stream = null; video.srcObject = null; scanner.hidden = true; const n = document.getElementById("scan-note"); if (n && message !== undefined) n.textContent = message; else if (message && scanInto) toast(message); scanInto = null; }
   document.getElementById("scan-stop").onclick = () => stopScanner("");
   const paper = document.createElement("canvas"), ink = paper.getContext("2d", { willReadFrequently: true });
   function readCode(src, w, hh, max) {
@@ -1150,10 +1298,11 @@
     if (!((u.origin === "https://coemerth.github.io" && path === "/filament-trockenbox/") || (u.origin === location.origin && path === here))) return false;
     let id; try { id = D.fromCode(decodeURIComponent(u.hash.slice(1))); } catch { return false; } // beschädigtes Etikett
     if (!id) return false;
-    stopScanner(); go("filament/" + enc(id)); return true;
+    const into = scanInto; stopScanner(); if (into) scannedInto(id, into); else go("filament/" + enc(id)); return true;
   }
   let reader; const loadReader = () => (reader ??= new Promise((ok, no) => { if (window.jsQR) return ok(); document.head.append(h("script", { src: "./filament-jsqr.js", onload: ok, onerror: no })); }).catch((e) => { reader = null; throw e; }));
-  async function openScanner() {
+  async function openScanner(into) {
+    scanInto = into?.nr ? into : null;
     if (!navigator.mediaDevices?.getUserMedia) return stopScanner("Die Kamera ist hier nicht verfügbar. Wähle stattdessen ein QR-Foto.");
     const me = ++scanRun; let since = 0, seen = false, tries = 0;
     scanner.hidden = false; scanText.textContent = "Warte auf Kamerazugriff …";
@@ -1213,7 +1362,12 @@
   document.addEventListener("visibilitychange", checkQuietly); window.addEventListener("focus", checkQuietly); setTimeout(checkQuietly, 1500);
   /* ---------- Neuerungen ---------- */
   // Das Wichtigste zuerst, höchstens fünf Punkte. Bei jeder neuen Version vorn einen Eintrag ergänzen.
-  const NEWS = [[107, "1.22", [
+  const NEWS = [[108, "1.23", [
+    ["Mehrere Drucker abgleichen", "Jeder Drucker mit AMS hat jetzt seinen eigenen Knopf. Erneuere dafür einmal das Hilfsprogramm in den Einstellungen und verbinde deine Drucker nacheinander."],
+    ["Kleine und große Ansicht", "Mit den beiden Lupen im Bestand wechselst du. Klein zeigt alle Drucker auf einen Blick, ein Klick öffnet die Rollen."],
+    ["Drei Punkte für alles Weitere", "Am Drucker: alle Rollen einlagern, eine Rolle einlegen oder ein Projekt laden. Am Lagerort: Rollen verschieben und Etiketten drucken."],
+    ["Kästen passen sich an", "Drucker und Lagerorte sind nur noch so breit wie ihre Plätze. In einem breiten Fenster stehen sie nebeneinander."]]],
+  [107, "1.22", [
     ["Projekte löschen", "„Projekt löschen“ steht jetzt immer unten im Projekt. Vorher ging es erst, wenn das Projekt abgeschlossen war."],
     ["Falsches wieder löschen", "Auch eine falsch erfasste Trocknung, eine versehentlich angelegte Rolle und eine angefangene Kalibrierung kannst du jetzt löschen. Die App fragt vorher nach, und mit „Rückgängig“ holst du es kurz danach zurück."]]],
   [106, "1.21", [
@@ -1332,8 +1486,9 @@
         }
       } }))), invited && !invited.length && note("Du hast noch niemanden eingeladen.")];
   }
-  function pagePlacesEdit() {
-    head("Lagerorte", "einstellungen", "", "", "Einstellungen");
+  function pagePlacesEdit(id) {
+    const one = shelfPlaces().find((p) => p.id === id);
+    one ? head(one.name, "bestand", "", "", "Bestand") : head("Lagerorte", "einstellungen", "", "", "Einstellungen");
     const list = D.places(), rolls = D.allRolls();
     const form = (p) => {
       const count = p ? rolls.filter((x) => x.roll.locationId === p.id).length : 0;
@@ -1344,12 +1499,13 @@
         if (await ask("„" + p.name + "“ entfernen?", "Der Lagerort ist leer.", [["ja", "Entfernen", "danger"], ["", "Behalten"]]) && write([[D.PLACES, D.places().filter((x) => x.id !== p.id)]])) render();
       }, "plain danger-text"));
     };
+    if (one) return [note("Änderst du das Kürzel, drucke die Etiketten neu."), form(one)];
     return [note("Ein Platz ist ein Behältnis mit einer Rolle. Aus Kürzel und Nummer wird die Beschriftung, zum Beispiel S01 bis S12. Änderst du ein Kürzel, drucke die Etiketten neu."), list.filter((p) => !p.drucker).map(form), h("h2", {}, "Neuer Lagerort"), form(null)];
   }
-  function pagePrinters() {
-    head("Drucker und Düsen", "einstellungen", "", "", "Einstellungen");
-    const all = D.printers(true);
-    return [all.filter((p) => !p.archived).map((p) => {
+  function pagePrinters(id) {
+    const all = D.printers(true), one = all.some((p) => p.id === id && !p.archived);
+    one ? head("Drucker bearbeiten", "bestand", "", "", "Bestand") : head("Drucker und Düsen", "einstellungen", "", "", "Einstellungen");
+    return [all.filter((p) => !p.archived && (!one || p.id === id)).map((p) => {
       const list = D.rawNozzles(p, true), shown = list.filter((n) => !n.hidden), m = D.meta(p.id);
       const addSize = select([["", list.length === 1 ? "Nebendüse hinzufügen" : "Düse hinzufügen"], ...SIZES], "", (v) => {
         if (!v) return;
@@ -1363,8 +1519,8 @@
           if (await ask("Plätze für Rollen", [field(p.name, counter(i), "Zum Beispiel 4 bei einem AMS.")], [["ja", "Speichern", ""], ["", "Abbrechen"]]) && Number(i.value) > 0 && write([printerPlaceWrite(p.id, p.name, String(Math.floor(Number(i.value))))])) { render(); remind([printerPlace(p.id).id]); }
         } }), row({ name: "Umbenennen", link: true, onclick: async () => { const i = input({ value: p.name, maxLength: 80 }); if (await ask("Drucker umbenennen", [field("Name", i)], [["ja", "Speichern", ""], ["", "Abbrechen"]]) && i.value.trim() && write([D.metaWrite(p.id, { name: i.value.trim() }), ...(printerPlace(p.id) ? [printerPlaceWrite(p.id, i.value.trim(), printerPlace(p.id).platz)] : [])])) render(); } }),
         row({ name: "Drucker entfernen", danger: true, onclick: async () => { const at = printerPlace(p.id); if (at && D.allRolls().some((x) => x.roll.locationId === at.id)) return toast("Am Drucker liegen noch Rollen. Lagere sie zuerst um."); if (await ask(p.name + " entfernen?", "Die Druckwerte bleiben gespeichert. Du kannst den Drucker später zurückholen.", [["ja", "Entfernen", "danger"], ["", "Behalten"]]) && write([D.metaWrite(p.id, { archived: true }), ...(at ? [[D.PLACES, D.places().filter((x) => x.id !== at.id)]] : [])])) render(); } })));
-    }), all.some((p) => p.archived) && group("Entfernt", all.filter((p) => p.archived).map((p) => row({ name: p.name + " zurückholen", link: true, onclick: () => { if (write([D.metaWrite(p.id, { archived: false })])) render(); } }))),
-    h("section", {}, h("h2", {}, "Neuer Drucker"), printerForm(render))];
+    }), !one && all.some((p) => p.archived) && group("Entfernt", all.filter((p) => p.archived).map((p) => row({ name: p.name + " zurückholen", link: true, onclick: () => { if (write([D.metaWrite(p.id, { archived: false })])) render(); } }))),
+    !one && h("section", {}, h("h2", {}, "Neuer Drucker"), printerForm(render))];
   }
   function pageBackup() {
     head("Datensicherung", "einstellungen", "", "", "Einstellungen");
@@ -1558,18 +1714,23 @@
   /* ---------- Restmengen aus dem AMS ---------- */
   // Ein kleines Hilfsprogramm auf dem Mac fragt den Drucker. Die App spricht nur mit diesem Programm und stellt nichts um.
   const HELPER = "http://127.0.0.1:" + (window.Probe?.hafen ?? 47653) + "/";
-  let ams = null, amsPick = [], amsNote = "", amsBusy = "", amsChange = false, quiet = null, quietAt = 0;
+  const amsChange = new Set(); // Drucker, bei denen im AMS etwas anders ist als in der App
+  let ams = null, amsPick = [], amsNote = "", amsBusy = "", amsFor = "", quiet = null, quietAt = 0;
   const AMS_TEXT = { "code-fehlt": "Der Zugangscode deines Druckers fehlt noch.", abgelehnt: "Der Drucker hat den Zugangscode nicht angenommen. Lies ihn bitte noch einmal am Drucker ab.", "kein-drucker": "Der Drucker ist im Heimnetz nicht zu finden. Ist er eingeschaltet und nicht gerade mit einem Update beschäftigt?", "keine-angaben": "Der Drucker hat keine Angaben zum AMS geschickt.", abgebrochen: "Abgebrochen. Es wurde nichts gespeichert.", besetzt: "Es läuft schon eine Abfrage. Warte kurz und versuche es noch einmal.", fehler: "Das hat nicht geklappt. Versuche es bitte noch einmal." };
   const amsPage = "bestand/ams", SKIP = "-", amsStep = (q) => q.to && q.to !== SKIP && !q.ask, amsSign = (x) => [x.profil, x.material, x.farbe].join("|");
   // Ein Klick gleicht ab. Alles Eindeutige wird sofort übernommen (Leons Wunsch), nur Unklares und neue Rollen führen auf eine Seite.
-  async function syncAms() {
+  async function syncAms(id = syncPlace()) {
     if (amsBusy) return;
-    const from = location.hash, here = () => location.hash === from && !document.querySelector("dialog[open]"), busy = (v) => { amsBusy = v; sync.classList.toggle("busy", !!v); sync.setAttribute("aria-busy", String(!!v)); };
-    busy("ams"); ams = null; amsPick = []; amsNote = "Der Drucker wird gefragt …";
+    const place = D.places().find((p) => p.id === id && p.drucker), mark = place && syncButton(place.id);
+    const from = location.hash, here = () => location.hash === from && !document.querySelector("dialog[open]"), busy = (v) => { amsBusy = v; mark?.classList.toggle("busy", !!v); mark?.setAttribute("aria-busy", String(!!v)); };
+    busy("ams"); ams = null; amsPick = []; amsFor = place?.id ?? ""; amsNote = "Der Drucker wird gefragt …";
     if (from === "#" + amsPage) render();
     await quiet;
-    const a = await helper("ams", null, 60); quietAt = Date.now();
+    const a = await askAms(place); quietAt = Date.now();
     busy(""); amsNote = a.stand === "ok" ? "" : a.stand === "weg" ? "Das Hilfsprogramm auf diesem " + MACHINE + " antwortet nicht. Fragt der Browser, ob die Seite auf Geräte im lokalen Netzwerk zugreifen darf, erlaube es. Safari lässt die Verbindung nicht zu." : AMS_TEXT[a.stand] ?? AMS_TEXT.fehler;
+    // Dieser Drucker ist noch nicht verbunden, oder das Hilfsprogramm kennt erst einen Drucker: direkt dorthin, wo es weitergeht.
+    if (a.stand === "einrichten") { amsNote = ""; if (!here()) return; setup = { step: "start", target: place.drucker }; return go(amsSetup); }
+    if (a.stand === "erneuern") { amsNote = ""; if (!here()) return toast("Erneuere zuerst das Hilfsprogramm in den Einstellungen."); setup = { step: "laden", old: true, renew: true, asked: true }; return go(amsSetup); }
     // „unklar“: Das Fach meldet etwas, aber nicht, was darin liegt. Dann bleibt in der App alles, wie es ist.
     const rows = a.stand === "ok" ? a.rollen.filter((x) => !x.unklar) : [];
     ams = { stand: a.stand, device: a.drucker?.kennung ?? "", end: a.drucker?.ende ?? "", list: rows.filter((x) => x.belegt), empty: rows.filter((x) => !x.belegt).map((x) => x.nr), odd: a.stand === "ok" ? a.rollen.filter((x) => x.unklar).map((x) => x.nr) : [] };
@@ -1578,13 +1739,29 @@
     if (a.stand !== "ok") return here() ? go(amsPage) : toast("Der Abgleich mit dem AMS hat nicht geklappt.");
     matchAms();
     if (ams.unsure) return here() ? go(amsPage) : toast("Wähle auf der Seite „AMS abgleichen“ noch den Drucker.");
-    markAms(false); applyAms(false, here());
+    if (ams.place) markAms(ams.place, false); applyAms(false, here());
+  }
+  // Fragt genau den Drucker, um den es geht.
+  async function askAms(place) {
+    const device = place && D.meta(place.drucker).amsId, linked = D.places().filter((p) => p.drucker && D.meta(p.drucker).amsId);
+    if (device) {
+      const a = await helper("ams", { kennung: device }, 60);
+      return a.stand === "ok" && a.drucker?.kennung !== device && linked.some((p) => D.meta(p.drucker).amsId === a.drucker?.kennung) ? { stand: "erneuern" } : a;
+    }
+    if (!linked.length) return helper("ams", null, 60);
+    // Andere Drucker sind schon verbunden. Kennt das Hilfsprogramm noch einen, der zu keinem gehört?
+    const s = await helper("status", null, 30); if (!["ok", "code-fehlt"].includes(s.stand)) return s;
+    const free = (s.alle ?? (s.drucker ? [s.drucker] : [])).find((d) => !owner(d.kennung));
+    return free ? helper("ams", { kennung: free.kennung }, 60) : { stand: s.fassung < HELPER_NOW ? "erneuern" : "einrichten" };
   }
   // Der Punkt am Drucker sagt: Im AMS ist etwas anders als in der App, ein Klick bringt es in Ordnung.
-  function markAms(on) {
-    amsChange = on; sync.classList.toggle("new", on);
-    const text = (on ? "Aktualisieren, " : "") + "Mit AMS abgleichen"; sync.setAttribute("aria-label", text); sync.title = text;
-    view.querySelectorAll(".ams-was").forEach((e) => { e.hidden = !on; });
+  function markAms(id, on) {
+    if (!id) return;
+    const was = amsChange.has(id); on ? amsChange.add(id) : amsChange.delete(id);
+    const b = syncButton(id), text = (on ? "Aktualisieren, " : "") + "Mit AMS abgleichen"; b.classList.toggle("new", on); b.setAttribute("aria-label", text); b.title = text;
+    for (const e of view.querySelectorAll(".place")) if (e.dataset.place === id) e.querySelector(".ams-was")?.toggleAttribute("hidden", !on);
+    // Die kleine Ansicht nennt es in der Kachel.
+    if (was !== on && small() && view.querySelector(".tiles") && !document.querySelector("dialog[open],.menu")) render();
   }
   /* Stiller Abgleich, nur am Mac und PC: beim Öffnen und alle fünf Minuten, solange die App zu sehen ist.
      Er ändert nur die Menge von Rollen, die sicher noch im selben Fach liegen. Er fragt nie, verschiebt nichts und legt nichts an (Leons Wunsch). */
@@ -1595,9 +1772,17 @@
     // Nie eine Abfrage des Browsers auslösen.
     try { if ((await navigator.permissions.query({ name: "local-network-access" })).state === "prompt") return; } catch { /* kennt nicht jeder Browser */ }
     if (amsBusy) return;
-    quiet = helper("ams", null, 60); const a = await quiet; quiet = null;
-    if (amsBusy || a.stand !== "ok" || !Array.isArray(a.rollen)) return;
-    const place = D.places().find((p) => p.drucker && a.drucker?.kennung && D.meta(p.drucker).amsId === a.drucker.kennung); if (!place) return;
+    // Ein Drucker nach dem anderen. Klickt jemand auf „Abgleichen“, hat das Vorrang.
+    let saved = false;
+    quiet = (async () => { for (const p of D.places().filter((p) => p.drucker && D.meta(p.drucker).ams === "ja" && D.meta(p.drucker).amsId)) { if (amsBusy) return; const a = await helper("ams", { kennung: D.meta(p.drucker).amsId }, 60); if (amsBusy) return; if (quietTake(a)) saved = true; if (a.stand === "weg") return; } })();
+    try { await quiet; } finally { quiet = null; }
+    const el = document.activeElement, calm = !document.querySelector("dialog[open],.ghost,.marking,.menu") && !(view.contains(el) && el.matches("input,select,textarea"));
+    if (saved && calm && /^#?(bestand(\/(lagerort|filament))?)?$/.test(location.hash)) render();
+  }
+  // Ergebnis: true, wenn Mengen gespeichert wurden.
+  function quietTake(a) {
+    if (a.stand !== "ok" || !Array.isArray(a.rollen)) return false;
+    const place = D.places().find((p) => p.drucker && a.drucker?.kennung && D.meta(p.drucker).amsId === a.drucker.kennung); if (!place) return false;
     const rolls = D.allRolls(), all = D.cards(), at = D.slots(place.id, rolls).at, size = D.slotCount(place.id), skip = D.meta(place.drucker).amsOhne ?? {}, changes = new Map(), now = Date.now(); let other = false;
     const chips = a.rollen.map((x) => x.chip).filter(Boolean);
     for (const x of a.rollen) {
@@ -1611,9 +1796,8 @@
       if (!amsKnown(x) || (r.roll.rest === x.rest && r.roll.restAm && (!w || r.roll.restAm > w.am))) continue;
       changes.set(r.key, { rest: x.rest, restAm: now, ...(w ? { waage: D.useUp(r.card, r.roll, x.rest, x.gewicht, true) } : {}) });
     }
-    const saved = changes.size > 0 && D.save(D.rollWrites(changes)); markAms(other);
-    const el = document.activeElement, calm = !document.querySelector("dialog[open],.ghost,.marking,.menu") && !(view.contains(el) && el.matches("input,select,textarea"));
-    if (saved && calm && /^#?(bestand(\/(lagerort|filament))?)?$/.test(location.hash)) render();
+    const saved = changes.size > 0 && D.save(D.rollWrites(changes)); markAms(place.id, other);
+    return saved;
   }
   setTimeout(quietAms, 2500); setInterval(quietAms, 60000); document.addEventListener("visibilitychange", quietAms);
   const amsKnown = (x) => Number.isInteger(x.rest) && x.rest >= 0 && x.rest <= 100;
@@ -1653,8 +1837,8 @@
       if (r.roll.chip && !x.chip) return unread(i);
       if (!amsFuller(x, r.roll)) take(i, r); else if (B.generic(x)) fuller(i, r);
     });
-    // Sonst die Rolle, deren Menge am besten passt. Bei gleichem Abstand eher eine aus dem Drucker.
-    const cost = (x, r) => (amsKnown(x) && D.percent(r.roll) !== null ? Math.abs(D.percent(r.roll) - x.rest) : 50) + (place && r.roll.locationId === place.id ? 0 : 10), pairs = [], had = new Map();
+    // Sonst die Rolle, deren Menge am besten passt. Bei gleichem Abstand eher eine aus diesem Drucker, eine aus einem anderen Drucker zuletzt.
+    const cost = (x, r) => (amsKnown(x) && D.percent(r.roll) !== null ? Math.abs(D.percent(r.roll) - x.rest) : 50) + (place && r.roll.locationId === place.id ? 0 : isPrinter(r.roll.locationId) ? 35 : 10), pairs = [], had = new Map();
     ams.list.forEach((x, i) => {
       if (!open(i) || B.generic(x)) return;
       const l = mine(i), ok = l.filter((r) => x.chip || !r.roll.chip); if (!l.length) return;
@@ -1700,7 +1884,7 @@
   let setup = null;
   const PC = /Win/.test(navigator.platform || navigator.userAgent), MACHINE = PC ? "PC" : "Mac", FILES = { mac: "./hilfe/Filamentbibliothek-AMS-Mac.zip", windows: "./hilfe/Filamentbibliothek-AMS.exe" };
   // Dieses Gerät merkt sich, welche Fassung zuletzt geantwortet hat. Bei einer neuen Fassung HELPER_NOW erhöhen.
-  const HELPER_NOW = 5, HELPER_SEEN = D.P + "hilfsprogramm", helperOld = () => { const n = Number(localStorage.getItem(HELPER_SEEN)); return n > 0 && n < HELPER_NOW; };
+  const HELPER_NOW = 6, HELPER_SEEN = D.P + "hilfsprogramm", helperOld = () => { const n = Number(localStorage.getItem(HELPER_SEEN)); return n > 0 && n < HELPER_NOW; };
   const helperRow = () => !phone && helperOld() && row({ name: "Hilfsprogramm erneuern", sub: "Es gibt eine neue Fassung", state: "Neu", tone: "warn", onclick: () => { setup = { step: "laden", old: true, renew: true, asked: true }; go(amsSetup); } });
   async function helper(path, data, seconds) {
     try {
@@ -1719,6 +1903,8 @@
       : ["Tippe am Drucker auf das Zahnrad.", "Öffne „Netzwerk“ oder „Nur-LAN-Modus“ (LAN Only Mode). Dort steht der Zugangscode (Access Code)."];
     return h("details", { class: "help" }, h("summary", {}, "Wo finde ich den Code?"), h("ol", {}, [...way, "Der Code hat meist 8 Zeichen. Großbuchstaben und kleine Buchstaben sind verschieden."].map((t) => h("li", {}, t))), ...CODE_WHERE.map(([a, b]) => h("p", { class: "note" }, h("strong", {}, a), " " + b)), h("p", { class: "note" }, "Der Weg kann je nach Softwarestand des Druckers etwas anders heißen. Der Nur-LAN-Modus muss nicht eingeschaltet bleiben."));
   }
+  // Welcher Drucker in der App gehört zu diesem Gerät?
+  const owner = (device) => D.printers().find((p) => device && D.meta(p.id).amsId === device);
   const steps3 = (n) => h("div", { class: "steps", role: "img", "aria-label": "Schritt " + n + " von 4" }, [1, 2, 3, 4].map((i) => h("span", { class: i <= n ? "on" : "" })));
   const setStep = (step, more) => { setup = { ...setup, busy: false, text: "", ...more, step }; if (location.hash === "#" + amsSetup) render(); };
   const amsSetup = "einstellungen/ams";
@@ -1741,8 +1927,10 @@
     setStep("code", { busy: true, text: "Der Code wird geprüft …" });
     const a = await helper("einrichten", { kennung: setup.pick.kennung, code }, 90);
     if (a.stand !== "ok") return setStep(a.stand === "weg" ? "laden" : "code", { text: AMS_TEXT[a.stand] ?? (a.stand === "weg" ? "" : AMS_TEXT.fehler) });
-    const n = a.ams.reduce((x, y) => x + y, 0), full = "Bambu Lab " + (a.drucker.modell || "Drucker"), list = D.printers(), model = D.plain(a.drucker.modell || "?"), hit = list.filter((p) => D.plain(p.name).split(/[^a-z0-9+]+/).join(" ").includes(model));
-    setStep("fertig", { ams: a.ams, total: n, full, printer: hit.length === 1 ? hit[0].id : "" });
+    const names = new Set(D.printers(true).map((p) => D.plain(p.name))), base = "Bambu Lab " + (a.drucker.modell || "Drucker"); let full = base; for (let i = 2; names.has(D.plain(full)); i++) full = base + " Nr. " + i;
+    // Vorschlag: der gemerkte, der angeklickte oder der einzige passende, der noch frei ist.
+    const n = a.ams.reduce((x, y) => x + y, 0), model = D.plain(a.drucker.modell || "?"), hit = D.printers().filter((p) => !D.meta(p.id).amsId && D.plain(p.name).split(/[^a-z0-9+]+/).join(" ").includes(model));
+    setStep("fertig", { ams: a.ams, total: n, full, printer: owner(setup.pick.kennung)?.id ?? (D.printers().some((p) => p.id === setup.target) ? setup.target : hit.length === 1 ? hit[0].id : "") });
   }
   // Der Drucker in der App bekommt so viele Plätze, wie das AMS Fächer hat. Mehr Plätze bleiben, zum Beispiel für eine Rolle hinten am Drucker.
   function setupSave() {
@@ -1750,7 +1938,7 @@
     if (!p) { p = { id: crypto.randomUUID(), name: setup.full }; if (D.printers(true).some((x) => D.plain(x.name) === D.plain(p.name))) return toast("Diesen Drucker gibt es schon. Wähle ihn aus."); list.push([D.PRINTERS, [...D.ownPrinters(), { ...p, diameters: ["0,4"] }]]); }
     const at = printerPlace(p.id); if (!at || !(Number(at.platz) >= setup.total)) list.push(printerPlaceWrite(p.id, at?.name ?? p.name, String(setup.total)));
     if ((list.length && !write(list)) || !bindPrinter(p.id, setup.pick.kennung)) return;
-    setup = null; ams = null; amsNote = ""; go("bestand"); syncAms();
+    setup = null; ams = null; amsNote = ""; go("bestand"); syncAms(printerPlace(p.id)?.id);
   }
   function getHelper() {
     const other = PC ? "mac" : "windows", mine = PC ? "windows" : "mac";
@@ -1760,25 +1948,33 @@
       group("", h("a", { class: "row row-go", href: "./ams-hilfe.html", target: "_blank", rel: "noopener" }, h("span", { class: "row-main" }, h("strong", {}, "Anleitung mit Bildern"))), h("a", { class: "row", href: FILES[other], download: "" }, h("span", { class: "row-main" }, h("strong", {}, "Datei für " + (PC ? "Mac" : "Windows")), other === "windows" && h("small", {}, "Noch nicht auf einem echten PC getestet")))),
       PC && note("Die Datei für Windows ist noch nicht auf einem echten PC getestet.")];
   }
+  // Trennt nur diesen einen Drucker. Die anderen bleiben verbunden.
+  async function unlink(p) {
+    if (!await ask("„" + p.name + "“ trennen?", "Der Zugangscode wird von diesem " + MACHINE + " gelöscht. Dein Bestand bleibt.", [["ja", "Trennen", "danger"], ["", "Abbrechen"]])) return;
+    const a = await helper("vergessen", { kennung: D.meta(p.id).amsId }, 30);
+    if (a.stand !== "ok") return toast(a.stand === "weg" ? "Das Hilfsprogramm antwortet nicht." : AMS_TEXT.fehler);
+    if (!write([D.metaWrite(p.id, { amsId: undefined })])) return;
+    markAms(printerPlace(p.id)?.id, false); toast("„" + p.name + "“ ist getrennt."); render();
+  }
   function pageAmsSetup() {
     head("AMS einrichten", "einstellungen", "", "", "Einstellungen");
     if (phone) return note("Das geht am Mac oder PC, denn nur dort läuft das Hilfsprogramm. Deine Mengen siehst du danach auch hier.");
     setup ??= { step: "start" };
     const s = setup, say = s.text && h("p", { class: "note", role: "status" }, s.text), wait = (b) => { b.disabled = !!s.busy; return b; };
-    if (s.step === "start") return [steps3(1), note("Danach siehst du mit einem Klick, was im AMS liegt und wie viel noch auf jeder Rolle ist. Es wird nur gelesen, am Drucker ändert sich nichts."),
+    const linked = D.printers().filter((p) => D.meta(p.id).ams === "ja" && D.meta(p.id).amsId);
+    if (s.step === "start") return [steps3(1), note(linked.length ? "Du kannst mehrere Drucker verbinden, einen nach dem anderen." : "Danach siehst du mit einem Klick, was im AMS liegt und wie viel noch auf jeder Rolle ist."),
+      linked.length > 0 && group("Schon verbunden", linked.map((p) => row({ name: p.name, value: "Trennen", onclick: () => unlink(p) }))),
       group("Das brauchst du", row({ name: "Bambu-Drucker mit AMS", sub: "Eingeschaltet und im selben Netzwerk wie dieser " + MACHINE }), row({ name: "Den Zugangscode", sub: "Er steht am Bildschirm des Druckers. Wo genau, zeigen wir dir gleich" })),
-      group("Gleich kommen Abfragen", row({ name: "Vom Browser: Geräte im lokalen Netzwerk", sub: "Bitte zulassen. Sonst erreicht die App das Hilfsprogramm nicht" }), !PC && row({ name: "Vom Mac: Geräte im lokalen Netzwerk finden", sub: "Bitte erlauben. Sonst findet das Hilfsprogramm den Drucker nicht" })),
-      note("Benutze dafür Chrome oder Edge. Safari lässt die Verbindung nicht zu."), say, wait(button("Los geht’s", setupCheck)),
-      D.printers().some((p) => D.meta(p.id).ams === "ja") && button("Drucker auf diesem " + MACHINE + " trennen", async () => { if (!(await ask("Drucker trennen?", "Der Zugangscode wird von diesem " + MACHINE + " gelöscht. Dein Bestand bleibt.", [["ja", "Trennen", "danger"], ["", "Abbrechen"]]))) return; const a = await helper("vergessen", null, 30); toast(a.stand === "ok" ? "Der Drucker ist getrennt." : a.stand === "weg" ? "Das Hilfsprogramm antwortet nicht." : AMS_TEXT.fehler); }, "plain")];
+      helperAsks(), note(HELPER_SAFE), say, wait(button("Los geht’s", setupCheck))];
     if (s.step === "laden") return [!s.renew && steps3(2), note(s.old ? "Dein Hilfsprogramm ist älter als diese App. Lade es bitte neu und wähle „" + (PC ? "Ja" : "Erneuern") + "“. Dein Zugangscode bleibt gespeichert." : "Eine Internetseite darf nicht selbst im Heimnetz suchen. Das übernimmt ein kleines Hilfsprogramm auf diesem " + MACHINE + "."), getHelper(), say, wait(button("Weiter", setupCheck))];
-    if (s.step === "suche") return [steps3(3), s.busy ? [say, note("Fragt dein " + MACHINE + ", ob das Hilfsprogramm Geräte im lokalen Netzwerk finden darf, erlaube es.")] : s.found?.length ? [note("Welcher Drucker ist deiner?"), h("div", { class: "list" }, s.found.map((d) => row({ name: "Bambu Lab " + (d.modell || "Drucker") + (d.name ? " · " + d.name : ""), sub: "Seriennummer endet auf " + d.ende, onclick: () => setStep("code", { pick: d }) })))]
+    if (s.step === "suche") return [steps3(3), s.busy ? [say, note("Fragt dein " + MACHINE + ", ob das Hilfsprogramm Geräte im lokalen Netzwerk finden darf, erlaube es.")] : s.found?.length ? [note("Welchen Drucker möchtest du verbinden?"), h("div", { class: "list" }, s.found.map((d) => row({ name: "Bambu Lab " + (d.modell || "Drucker") + (d.name ? " · " + d.name : ""), sub: "Seriennummer endet auf " + d.ende + (owner(d.kennung) ? " · schon verbunden mit „" + owner(d.kennung).name + "“" : ""), onclick: () => setStep("code", { pick: d }) })))]
       : [note("Kein Drucker gefunden. Sieh bitte nach:"), h("ol", { class: "todo" }, ["Ist der Drucker eingeschaltet und mit dem WLAN verbunden?", "Ist dieser " + MACHINE + " im selben Netzwerk? Ein Gastnetz oder VPN trennt die Geräte.", ...(PC ? [] : ["Steht in den Systemeinstellungen unter „Datenschutz & Sicherheit“, „Lokales Netzwerk“ der Schalter bei „Filamentbibliothek AMS“ auf Ein?"]), "Macht der Drucker gerade ein Update? Dann warte kurz."].map((t) => h("li", {}, t))), say],
       wait(button("Noch einmal suchen", setupSearch, s.found?.length ? "soft" : ""))];
     if (s.step === "code") { const code = h("input", { type: "password", autocomplete: "off", required: true, maxLength: 32, spellcheck: false, autocapitalize: "none" }); return [steps3(3), group("Gefunden", row({ name: "Bambu Lab " + (s.pick.modell || "Drucker"), sub: "Seriennummer endet auf " + s.pick.ende }), s.found?.length > 1 && row({ name: "Anderen Drucker wählen", link: true, onclick: () => setStep("suche", {}) })),
       h("form", { class: "card", onsubmit: (e) => { e.preventDefault(); const v = code.value.trim(); code.value = ""; if (v) setupCode(v); } }, field("Zugangscode", code), codeHelp(s.pick.modell || ""), wait(h("button", { class: "button" }, "Verbinden"))), say,
       note("Der Code bleibt " + (PC ? "verschlüsselt auf diesem PC" : "im Schlüsselbund dieses Macs") + ". Er wird nicht in der App oder im Internet gespeichert.")]; }
     const all = D.printers(), units = s.ams.length === 1 ? "1 AMS mit " + s.ams[0] + (s.ams[0] === 1 ? " Platz" : " Plätzen") : s.ams.length + " AMS mit zusammen " + s.total + " Plätzen";
-    return [steps3(4), group("Verbunden", row({ name: s.full, sub: units })), all.length > 0 && h("div", { class: "card" }, field("Welcher Drucker in der App ist das?", select([...(s.printer || all.length ? all.map((p) => [p.id, p.name]) : []), ["", "Neu anlegen: " + s.full]], s.printer, (v) => { s.printer = v; }))), note("Was eindeutig ist, übernimmt die App beim Abgleichen sofort. Mit „Rückgängig“ nimmst du es wieder zurück."), button("Fertig und abgleichen", setupSave)];
+    return [steps3(4), group("Verbunden", row({ name: s.full, sub: units })), all.length > 0 && h("div", { class: "card" }, field("Welcher Drucker in der App ist das?", select([...(s.printer || all.length ? all.map((p) => [p.id, p.name + (D.meta(p.id).amsId && D.meta(p.id).amsId !== s.pick.kennung ? " (anderer Drucker verbunden)" : "")]) : []), ["", "Neu anlegen: " + s.full]], s.printer, (v) => { s.printer = v; }))), note("Was eindeutig ist, übernimmt die App beim Abgleichen sofort. Mit „Rückgängig“ nimmst du es wieder zurück."), button("Fertig und abgleichen", setupSave)];
   }
 
   function pageAms() {
@@ -1786,7 +1982,7 @@
     const open = unplaced(), wait = ams?.stand === "ok" && (ams.unsure || ams.list.length > 0);
     if (phone) return [note("Abgleichen geht am Mac oder PC, denn nur dort läuft das Hilfsprogramm."), open.length > 0 && placeAms(open)];
     if (wait) return ams.unsure ? [note("Dieser " + MACHINE + " ist mit einem Drucker verbunden" + (ams.end ? ", dessen Seriennummer auf " + ams.end + " endet" : "") + ". Wähle einmal, welcher es in der App ist. Ist es nicht dein Drucker, geh einfach zurück, dann ändert sich nichts."), h("div", { class: "card" }, field("Welcher Drucker ist das?", select([["", "Bitte wählen"], ...D.places().filter((p) => p.drucker).map((p) => [p.id, p.name])], "", (v) => { if (!v) return; ams.place = v; matchAms(); applyAms(false, true); })))] : amsList();
-    const code = ["code-fehlt", "abgelehnt", "weg", "alt"].includes(ams?.stand), again = button(ams && ams.stand !== "ok" ? "Noch einmal versuchen" : "Jetzt abgleichen", () => syncAms(), code || open.length ? "soft" : ""), enter = code && button("AMS einrichten", () => { setup = null; go(amsSetup); });
+    const code = ["code-fehlt", "abgelehnt", "weg", "alt"].includes(ams?.stand), again = button(ams && ams.stand !== "ok" ? "Noch einmal versuchen" : "Jetzt abgleichen", () => syncAms(amsFor || undefined), code || open.length ? "soft" : ""), enter = code && button("AMS einrichten", () => { setup = { step: "start", target: D.places().find((p) => p.id === amsFor)?.drucker }; go(amsSetup); });
     again.disabled = !!amsBusy;
     if (open.length && !amsNote) return placeAms(open);
     return [amsNote ? h("p", { class: "note", role: "status" }, amsNote) : note("Fragt deinen Drucker nach den Rollen im AMS. Es wird nur gelesen, am Drucker ändert sich nichts."), enter, again, open.length > 0 && placeAms(open)];
@@ -1947,7 +2143,7 @@
       if (e.key === "Escape" || e.key === "Tab") { e.preventDefault(); closeMenu(); origin?.focus?.({ preventScroll: true }); } else if (to !== undefined) { e.preventDefault(); l[(to + l.length) % l.length].focus(); }
     };
     closeMenu = () => { closeMenu = null; m.remove(); removeEventListener("pointerdown", outside, true); removeEventListener("keydown", keys, true); for (const n of ["scroll", "resize", "blur", "hashchange"]) removeEventListener(n, off); };
-    document.body.append(m);
+    ([...document.querySelectorAll("dialog[open]")].at(-1) ?? document.body).append(m); // Über einem offenen Fenster liegt nur, was in ihm steht.
     m.style.left = Math.max(8, Math.min(x, innerWidth - m.offsetWidth - 8)) + "px"; m.style.top = Math.max(8, Math.min(y, innerHeight - m.offsetHeight - 8)) + "px";
     addEventListener("pointerdown", outside, true); addEventListener("keydown", keys, true); for (const n of ["scroll", "resize", "blur", "hashchange"]) addEventListener(n, off);
     m.querySelector("button").focus({ preventScroll: true });
@@ -1974,7 +2170,9 @@
     ["Für Projekt vormerken …", () => planFor(c)], ["Trocknung erfassen …", () => dry(c, r, window.Hersteller.drying(c.specs.trocknung))], ["Rolle ist leer …", () => emptyRoll(c, r, true), "deep"]];
   function cardMenu(e) {
     if (phone || !/^#?(bestand|$)/.test(location.hash) || location.hash === "#" + amsPage) return;
-    const el = e.target.closest?.("[data-menu],a[href^='#filament/']"); if (!el) return;
+    const el = e.target.closest?.("[data-menu],a[href^='#filament/']"), box1 = !el && e.target.closest?.("[data-place]:not(.marking)");
+    if (box1) { e.preventDefault(); const b = box1.getBoundingClientRect(); return placeMenu(box1.dataset.place, e.clientX || b.left + 20, e.clientY || b.top + 20, box1.querySelector(".fold") ?? box1); }
+    if (!el) return;
     const [cid, rid] = el.dataset.menu ? el.dataset.menu.split("|") : ((p) => [decodeURIComponent(p[1]), p[2] === "rolle" ? decodeURIComponent(p[3]) : ""])(el.getAttribute("href").split("/")), c = D.card(cid); if (!c) return;
     e.preventDefault();
     const box = el.getBoundingClientRect(), x = e.clientX || box.left + 20, y = e.clientY || box.top + 20, show = (r) => openMenu(D.label(c) + (c.rolls.length > 1 ? " · " + spot(r, c.id + "|" + r.id) : ""), rollMenu(c, r), x, y, el), one = rid ? c.rolls.find((r) => r.id === rid) : c.rolls.length === 1 && c.rolls[0];
@@ -2022,7 +2220,7 @@
         if (r[1] === "studio") return r[2] === "karte" && !D.card(r[3]) ? missing() : K.studioPage(r[2], r[3]);
         const c = D.card(r[1]); return c ? K.page(c) : missing();
       }
-      case "einstellungen": return { ams: pageAmsSetup, freunde: pageFriends, lagerorte: pagePlacesEdit, drucker: pagePrinters, sicherung: pageBackup, import: pageImport, hilfe: () => pageHelp(r[2]), kopie: () => window.Probe?.page({ h, head, note, button, field, group, row, toast, go, ask, D }) ?? missing() }[r[1]]?.() ?? pageSettings();
+      case "einstellungen": return { ams: pageAmsSetup, freunde: pageFriends, lagerorte: () => pagePlacesEdit(r[2]), drucker: () => pagePrinters(r[2]), sicherung: pageBackup, import: pageImport, hilfe: () => pageHelp(r[2]), kopie: () => window.Probe?.page({ h, head, note, button, field, group, row, toast, go, ask, D }) ?? missing() }[r[1]]?.() ?? pageSettings();
       default: { // Adresse von einem gedruckten Etikett
         const id = D.fromCode(r[0]);
         if (id) { history.replaceState(null, "", "#filament/" + enc(id)); return page(); }
@@ -2049,7 +2247,6 @@
     document.getElementById("damaged").hidden = !D.broken();
   }
   let lastHash = location.hash;
-  sync.onclick = () => syncAms();
   window.addEventListener("hashchange", () => { document.querySelectorAll("dialog.sheet[open]").forEach((d) => { d.close(); d.remove(); }); clearFind(); if (location.hash.slice(1, 8) !== "anlegen" && location.hash.slice(1, 9) !== "umlagern") draft = null; render(); if (lastHash !== location.hash) window.scrollTo(0, 0); lastHash = location.hash; });
   window.addEventListener("storage", (e) => { if (e.key?.startsWith(D.P + "filament-") && !view.querySelector("form")) render(); });
   if (!D.probe && "serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("./sw.js").catch(() => {});
