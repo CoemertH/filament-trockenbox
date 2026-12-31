@@ -1,9 +1,9 @@
-// Der dunkelblaue Rahmen: verbundener Reiter, wandernde Einträge, Mitteilungen und die Lasche am iPhone.
+// Der dunkelblaue Rahmen: verbundener Reiter, Register wie in einem Aktenordner, Mitteilungen und die Lasche am iPhone.
 // Was die Einträge heißen und welche Mitteilungen es gibt, sagt app.js.
 window.Rahmen = ({ h, key, pick }) => {
   const $ = (id) => document.getElementById(id), nav = $("tabbar"), grip = $("lasche"), svg = $("rahmen"), path = svg.lastElementChild, box = $("eintraege"), lamp = $("meldung"), foot = $("fuss"), tools = $("werkzeuge"), root = document.documentElement;
   const wide = matchMedia("(min-width:60rem)"), side = () => wide.matches, EDGE = 12, BIG = 16, W = 9;
-  let off = 0, els = [], now = "", active = null, news = [];
+  let off = 0, els = [], now = "", active = null, news = [], loose = false;
   const links = [...nav.querySelectorAll("a")], arc = (r, x, y, out) => "a" + r + " " + r + " 0 0 " + (out ? 0 : 1) + " " + x * r + " " + y * r;
   const rest = () => { const p = parseFloat(getComputedStyle(nav).paddingBottom) || 0; return p > 10 ? p * 2 : p; }, /* über dem Streifen, in dem das iPhone wischt */ deep = () => Math.max(0, nav.offsetHeight - rest()), field = () => lamp.offsetTop + lamp.offsetHeight + 10;
 
@@ -33,30 +33,26 @@ window.Rahmen = ({ h, key, pick }) => {
     path.setAttribute("d", "M0 0H" + w + "V" + t + "H0Z" + d + "Z");
   }
 
-  /* ---------- Einträge: Einer ist die Überschrift, die anderen stehen an ihrem festen Platz ---------- */
+  /* ---------- Register: Am Mac links in der hellen Spalte, sonst oben am Blatt ---------- */
+  const STEP = 40, view = $("view"), left = () => side() && field() + 14 + els.length * STEP < innerHeight - 20;
   function spots() {
-    const w = svg.getBoundingClientRect().width, on = els.findIndex((e) => e.dataset.key === active), T = tools.offsetTop + tools.offsetHeight + 11, many = els.length - (on >= 0 ? 1 : 0);
-    let n = 0;
-    els.forEach((e, i) => {
-      const head = i === on; let x, y, room;
-      if (side()) { x = head ? nav.offsetWidth + 20 : EDGE + 10; y = head ? EDGE + 12 : field() + 12 + n++ * 40; room = head ? tools.offsetLeft - x - 60 : nav.offsetWidth - x - 44; }
-      else { x = head ? 14 : w - 14 - 32 - 40 * (many - 1 - n++); y = T + 11; room = head ? w - 14 - 42 - 40 * many - 16 : 0; }
-      e.classList.toggle("auf", head); e.style.transform = "translate(" + x + "px," + y + "px)"; e.querySelector("b").style.maxWidth = Math.max(0, room) + "px";
-      head ? e.setAttribute("aria-current", "page") : e.removeAttribute("aria-current");
-    });
-    root.style.setProperty("--symbole", (side() ? 0 : many * 40) + "px"); // So viel Platz lässt die Überschrift rechts frei.
+    const at = left(), any = els.length > 0 && !(loose && !at); box.hidden = !any;
+    box.classList.toggle("links", at); box.classList.toggle("oben", !at); box.style.top = at ? field() + 12 + "px" : "";
+    root.classList.toggle("reg-oben", any && !at); root.classList.toggle("reg-links", any && at);
+    view.classList.add("blatt"); view.classList.toggle("allein", !any || (loose && !at)); view.classList.toggle("ohne-register", loose);
+    // Passen nicht alle Namen in die Reihe, steht der Name nur am offenen Register.
+    box.classList.remove("eng"); if (any && !at) { const z = els.at(-1); box.classList.toggle("eng", z.offsetLeft + z.offsetWidth > box.clientWidth - 5); }
   }
-  // list: { key, href, name, icon, tone, chip, act }. act: Klick auf die Überschrift selbst.
-  function entries(list, on, id) {
-    const next = id + list.map((q) => q.key).join(), same = next === now && els.length; now = next; active = on ?? null;
-    if (!same) { els = list.map((q) => h("a", { class: "eintrag", "data-key": q.key }, h("span", { class: "kachel" }), h("b", {}))); box.classList.add("still"); box.replaceChildren(...els); }
+  // list: { key, href, name, icon, done, later }. id: zu welchem Gegenstand die Register gehören. free: Seite ohne eigenes Register.
+  function entries(list, on, id, free) {
+    const next = id + "/" + list.map((q) => q.key).join(), same = next === now && els.length === list.length, turned = !same || active !== (on ?? null); now = next; active = on ?? null; loose = !!free;
+    if (!same) { els = list.map((q, i) => h("a", { class: "register", "data-key": q.key, style: "--i:" + i }, h("span", { class: "kachel" }), h("b", {}))); box.replaceChildren(...els); }
     els.forEach((e, i) => {
-      const q = list[i], tile = e.querySelector(".kachel"), b = e.querySelector("b") ?? e.insertBefore(h("b", {}), null);
-      e.querySelector(".name-neu")?.remove(); e.href = "#" + q.href; e.title = q.key === on && q.act ? "Klicken zum Umbenennen" : q.name; e.setAttribute("aria-label", q.name); e.style.setProperty("--f", q.tone); tile.innerHTML = '<svg viewBox="0 0 24 24">' + q.icon + "</svg>";
-      b.replaceChildren(h("span", {}, q.name), q.chip && q.key === on ? h("em", { class: "beta" }, q.chip) : "");
-      e.onclick = (ev) => { if (ev.target.closest("input")) return ev.preventDefault(); if (q.key !== active) return; ev.preventDefault(); q.act?.(b); };
+      const q = list[i], open = q.key === on; e.href = "#" + q.href; e.title = q.name; e.setAttribute("aria-label", q.name + (q.done ? ", fertig" : "")); e.querySelector(".kachel").innerHTML = '<svg viewBox="0 0 24 24">' + q.icon + "</svg>"; e.querySelector("b").textContent = q.name;
+      e.querySelector("i")?.remove(); if (q.done) e.append(h("i", { "aria-hidden": "true" }, "✓"));
+      e.classList.toggle("spaet", !!q.later && !open); open ? e.setAttribute("aria-current", "page") : e.removeAttribute("aria-current");
     });
-    spots(); if (!same) { void box.offsetWidth; requestAnimationFrame(() => box.classList.remove("still")); }
+    spots(); if (turned) { view.classList.remove("um"); void view.offsetWidth; view.classList.add("um"); }
   }
 
   /* ---------- Mitteilungen ---------- */
@@ -93,11 +89,11 @@ window.Rahmen = ({ h, key, pick }) => {
   /* ---------- Unten links: Ansicht und Belegung, wenn dort Platz ist ---------- */
   function bottom(...kids) {
     foot.replaceChildren(...kids.filter(Boolean)); foot.hidden = !foot.childElementCount || !side(); if (foot.hidden) return false;
-    const list = field() + 12 + els.length * 40; if (foot.offsetTop > list + 6) return true;
+    const list = field() + 12 + (left() ? els.length * STEP : 0); if (foot.offsetTop > list + 6) return true;
     foot.replaceChildren(); foot.hidden = true; return false;
   }
   function draw() { if (side()) { off = 0; nav.style.transform = ""; } else off = localStorage.getItem(KEEP) === "unten" ? deep() : 0; goal = off > 0; settle(); shape(); spots(); }
-  function again() { box.classList.add("still"); cancelAnimationFrame(frame); draw(); void box.offsetWidth; requestAnimationFrame(() => box.classList.remove("still")); }
+  function again() { cancelAnimationFrame(frame); draw(); }
   const watch = new ResizeObserver(again); watch.observe(svg); watch.observe(nav); watch.observe(tools);
   document.fonts?.ready.then(again);
   return { side, entries, notices, bottom, shape, draw: () => { shape(); settle(); } };

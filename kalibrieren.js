@@ -83,11 +83,11 @@ window.Kalibrierbilder = (h) => {
   }
 
   /* K-Wert: ganzes Muster, darunter drei vergrößerte Spitzen */
-  function muster(from, to) {
+  function muster(from, to, only) {
     const k = (i) => (from + (to - from) * i / 4).toFixed(3), v = (x, w) => [0, 6, 12].map((d) => `<path class="linie" style="stroke-width:${w}" d="M${x + d} 8l20 24-20 24"/>`).join("");
     const all = svg(300, 78, "Muster mit mehreren Gruppen aus V-förmigen Linien, jede Gruppe hat einen eigenen K-Wert", `<rect class="gut" x="121" y="2" width="58" height="74" rx="8"/>` + [0, 1, 2, 3, 4].map((i) => v(10 + i * 59, 2.4) + `<text x="${29 + i * 59}" y="71" text-anchor="middle" class="${i === 2 ? "fett" : ""}">${k(i)}</text>`).join(""));
     const zoom = (name, d, good) => h("div", { class: "paar" + (good ? " paar-gut" : "") }, svg(90, 62, name, d + (good ? ok(14, 50) : no(14, 50))), h("small", {}, name));
-    return h("div", { class: "bilder" }, all, cap("Beispiel. Bei dir kann eine andere Gruppe die beste sein. Schau auf die Spitzen:"), h("div", { class: "paare paare-3" },
+    return h("div", { class: "bilder" }, !only && all, !only && cap("Beispiel. Bei dir kann eine andere Gruppe die beste sein. Schau auf die Spitzen:"), h("div", { class: "paare paare-3" },
       zoom("Spitze dick: Wert zu klein", '<path class="linie" style="stroke-width:7" d="M22 6l34 25-34 25"/><circle class="voll" cx="56" cy="31" r="9"/>'), zoom("Überall gleich breit: gut", '<path class="linie" style="stroke-width:7" d="M22 6l34 25-34 25"/>', true),
       zoom("Spitze dünn oder mit Lücke: Wert zu groß", '<path class="linie" style="stroke-width:7" d="M22 6l22 16M44 40 22 56"/><path class="linie" style="stroke-width:2" d="m44 22 8 6M52 34l-8 6"/>')));
   }
@@ -103,14 +103,28 @@ window.Kalibrierbilder = (h) => {
     return h("div", { class: "bilder" }, svg(300, 150, "Wand von der Seite: unten glatt, oben rau mit Rissen. Gemessen wird von der Unterseite bis zum ersten Fehler.",
       `<path class="teil" d="M90 10l12 4 14-6 16 5 18-4 14 6 20-6 16 5 20-3V140H90z"/><path class="kante" d="M90 80H220M90 95H220M90 110H220M90 125H220" style="opacity:.25"/>${rough}<path class="riss" d="M128 30q14-6 26 1M176 44q12-5 24 1M106 52q10 5 20 0"/><path class="mass" d="M70 140V64M64 140H84M64 64H226M66 70l4-6 4 6M66 134l4 6 4-6"/><text x="60" y="106" text-anchor="end" class="fett">Höhe</text><text x="230" y="36">rau, Risse</text><text x="230" y="68" class="fett">erster Fehler</text><text x="230" y="112">sauber</text>`));
   }
-  return { karton, fenster, wahl, menu, MENU, turm, muster, wuerfel, wand, anlegen };
+  /* Zum Antippen: Stufen des Turms, Gruppen des Musters und die vier Wände des Würfels */
+  const mark = (all, e) => all.forEach((x) => x.setAttribute("aria-pressed", String(x === e)));
+  function stufen(list, now, pick) {
+    const all = list.map((d) => { const e = h("button", { type: "button", class: "stufe", "aria-pressed": String(String(d) === now), onclick: () => { mark(all, e); pick(String(d)); } }, h("b", {}, d + " °C"), h("i", { "aria-hidden": "true" })); return e; });
+    return h("div", { class: "stufen", role: "group", "aria-label": "Stufen des Turms, oben die wärmste" }, all);
+  }
+  function gruppen(list, now, pick) {
+    const all = list.map((k) => { const e = h("button", { type: "button", class: "gruppe", "aria-pressed": String(k === now), onclick: () => { mark(all, e); pick(k); } }); e.innerHTML = '<svg viewBox="0 0 44 48" aria-hidden="true"><path d="M8 6l20 18L8 42M16 6l20 18-20 18"/></svg>'; e.append(h("b", {}, k)); return e; });
+    return h("div", { class: "gruppen", role: "group", "aria-label": "Gruppen auf dem Druck" }, all);
+  }
+  const ergebnis = (list) => h("ol", { class: "schrittbild" }, list.map(([n, ok]) => h("li", { class: ok ? "da" : "" }, n)));
+  const waende = (spots, f) => h("div", { class: "waende" }, h("span"), [1, 2, 3, 4].map((s) => h("b", {}, "Seite " + s)), [...spots].reverse().map((p) => [h("small", {}, p), [1, 2, 3, 4].map((s) => h("label", { class: "wandpunkt" }, f[s + p]))]));
+  return { karton, fenster, wahl, menu, MENU, turm, muster, wuerfel, wand, anlegen, stufen, gruppen, waende, ergebnis };
 };
 
 window.Kalibrieren = (T) => {
   "use strict";
-  const { D, B, h, head, note, button, field, input, select, segment, group, row, toast, go, ask, write, render, brandOf, cardLevel, enc, de, phone, kiste, kisten, newBox, work } = T;
+  const { D, B, h, head, note, button, field, input, select, segment, group, row, toast, go, ask, write, render, brandOf, cardLevel, enc, de, phone, kiste, kisten, newBox, work, mitte, unten, folder } = T;
   const R = window.Kalibrierrechner, Z = window.Kalibrierbilder(h), KEY = "filament-kalibrierung:", isMap = (v) => !!v && typeof v === "object" && !Array.isArray(v);
   const STEPS = ["karton", "temp", "k", "fluss", "vol", "fertig"], NAMES = { karton: "Karton", temp: "Temperatur", k: "K-Wert", fluss: "Flussverhältnis", vol: "Max. Volumengeschwindigkeit", fertig: "Übersicht" };
+  // Name und Zeichen auf dem Register.
+  const REG = { karton: ["Karton", "karton"], temp: ["Temperatur", "temp"], k: ["K-Wert", "kwert"], fluss: ["Fluss", "fluss"], vol: ["Volumen", "volumen"], fertig: ["Ergebnis", "ok"] };
   // Jede Seite des Ablaufs mit dem Schritt, zu dem sie gehört.
   const STEP_OF = { karton: "karton", studio: "karton", bekannt: "temp", start: "temp", turm: "temp", turmwert: "temp", tempsave: "temp", kgrob: "k", kfein: "k", ksave: "k", wuerfel: "fluss", messen: "fluss", flusssave: "fluss", volumen: "vol", hoehe: "vol", volsave: "vol", fertig: "fertig" };
   const AFTER = { temp: "kgrob", k: "wuerfel", fluss: "volumen", vol: "fertig" }, FIRST = { karton: "karton", temp: "start", k: "kgrob", fluss: "wuerfel", vol: "volumen" };
@@ -269,45 +283,72 @@ window.Kalibrieren = (T) => {
   // Zeilen auf der Filamentkarte.
   function cardRow(c) {
     const { run } = current(c), open = run && !run.fertig;
-    return [row({ name: open ? "Kalibrierung fortsetzen" : "Geführt kalibrieren", sub: open ? where(run) : run ? "Zuletzt " + de(run.fertig) : "Schritt für Schritt, noch in der Testphase", value: "Beta", href: "kalibrieren/" + enc(c.id) }), troubleRow()];
+    return [run && row({ name: open ? "Angefangen" : "Zuletzt kalibriert", value: open ? where(run) : de(run.fertig), href: "kalibrieren/" + enc(c.id) }), troubleRow()];
   }
 
   /* ---------- Ablauf ---------- */
-  function page(c) {
-    head("Kalibrieren", "kalibrieren", "", "", "Kalibrierung"); beta();
+  // Teile eines Schritts: Name, Seite und bei zweigeteilten Seiten der Teil.
+  const PARTS = { temp: [["Startwerte", "start"], ["Drucken", "turm"], ["Ablesen", "turmwert"], ["Eintragen", "tempsave"]], k: [["Drucken", "kgrob"], ["Ablesen", "kgrob", "lesen"], ["Eintragen", "ksave"]], fluss: [["Drucken", "wuerfel"], ["Messen", "messen"], ["Eintragen", "flusssave"]], vol: [["Drucken", "volumen"], ["Messen", "hoehe"], ["Eintragen", "volsave"]] };
+  function partsOf(run, step) {
+    if (step === "temp") { if (run.stand === "bekannt" || (run.stand === "tempsave" && run.temp?.art === "serie")) return [["Übernehmen", "bekannt"], ["Eintragen", "tempsave"]]; if (run.karton && R.tower(num(run.karton.dv), num(run.karton.db)).length < 2) return []; }
+    if (step === "k" && (run.stand === "kfein" || (run.stand === "ksave" && !run.k?.grob))) return [["Grob", "kgrob", "lesen"], ["Fein drucken", "kfein"], ["Ablesen", "kfein", "lesen"], ["Eintragen", "ksave"]];
+    return PARTS[step] ?? [];
+  }
+  const hasOf = (run) => ({ karton: run.karton, temp: run.temp?.am, k: run.k?.wert, fluss: run.fluss?.neu, vol: run.vol?.wert });
+  function page(c, want) {
+    const base = "kalibrieren/" + enc(c.id);
+    head(c.name, "kalibrieren", [brandOf(c), c.color].filter(Boolean).join(" · "), "", "Kalibrierung"); beta();
     if (c.factory) return [note("Filament von Bambu Lab ist ab Werk kalibriert. Du musst nichts tun."), button("Zum Filament", () => go("filament/" + enc(c.id)))];
     const { all, at, run: raw } = current(c);
     if (!at) return [note("Richte zuerst deinen Drucker ein."), button("Drucker einrichten", () => go("einstellungen/drucker"))];
     const pick = all.length > 1 && box("", field("Drucker und Düse", select(all.map((x) => [slotOf(x), x.printer.name + " · " + D.nozzleText(x.printer, x.nozzle)]), slotOf(at), (v) => { chosen[c.id] = v; render(); })));
-    if (!raw?.stand) return begin(c, at, pick);
+    const register = (now, on, run) => folder("kal:" + c.id, on, STEPS.map((s) => [s, s === now ? base : base + "/" + s, ...REG[s], { done: !!run && s !== "fertig" && s !== now && !!hasOf(run)[s] && !run.pruefen?.[s], later: s !== now && !(run && hasOf(run)[s]) }]));
+    if (!raw?.stand) { register("karton", "karton", null); return begin(c, at, pick); }
     const stand = standOf(raw), run = { ...raw, stand };
     if (stand !== raw.stand) put(c, at, { stand });
-    const step = STEP_OF[stand], i = STEPS.indexOf(step), x = { c, at, run, v: at.values, set: (change, values) => { if (runs(c.id)[slotOf(at)]?.stand !== stand) { toast("In einem anderen Fenster ging es schon weiter. Hier ist der neue Stand."); return move(); } if (put(c, at, { eingabe: without(run.eingabe, stand), ...change }, values)) move(); } };
-    // Zurück behält die Eingaben dieser Seite.
-    const back = BACK[stand]?.(run), skip = ["temp", "k", "fluss", "vol"].includes(step) && !/save$/.test(stand);
-    return [h("div", { class: "steps", role: "img", "aria-label": "Schritt " + (i + 1) + " von 6: " + NAMES[step] }, STEPS.map((_, n) => h("span", { class: n <= i ? "on" : "" }))),
-      note(D.label(c)), step === "fertig" && pick, PAGES[stand](x),
-      (back || skip) && h("div", { class: "pair" }, back && button("Schritt zurück", () => { if (put(c, at, { stand: back })) move(); }, "plain"), skip && button("Überspringen", () => x.set({ stand: run.nur ? "fertig" : AFTER[step], nur: undefined, skip: { ...run.skip, [step]: today() } }), "plain")),
-      step !== "fertig" && note("Jede Eingabe ist sofort in der Filamentbibliothek gesichert. Du kannst jederzeit aufhören."),
-      !raw.fertig && button("Kalibrierung verwerfen", () => discardRun(c, at), "plain danger-text")];
+    const step = STEP_OF[stand], look = STEPS.includes(want) && want !== step ? want : ""; register(step, look || step, run);
+    const x = { c, at, run, v: at.values, set: (change, values) => { if (runs(c.id)[slotOf(at)]?.stand !== stand) { toast("In einem anderen Fenster ging es schon weiter. Hier ist der neue Stand."); return move(); } if (put(c, at, { eingabe: without(run.eingabe, stand), teil: undefined, ...change }, values)) turn(c); } };
+    if (look) return peek(x, look, step, base);
+    const skip = ["temp", "k", "fluss", "vol"].includes(step) && !/save$/.test(stand), parts = partsOf(run, step), here = parts.findIndex(([, s, p]) => s === stand && (p ?? "") === (run.teil ?? "")), jump2 = ([, s, p]) => { if (put(c, at, { stand: s, teil: p })) move(); };
+    const nodes = [PAGES[stand](x)].flat(Infinity).filter(Boolean), bar = nodes.map((n) => (n.matches?.(".unten") ? n : n.querySelector?.(".unten"))).find(Boolean), end = !raw.fertig && h("p", { class: "ende" }, "Jede Eingabe ist sofort gesichert. Du kannst jederzeit aufhören. ", button("Kalibrierung verwerfen", () => discardRun(c, at), "plain danger-text"));
+    if (skip && bar) bar.querySelector(".unten-links").append(button("Überspringen", () => x.set({ stand: run.nur ? "fertig" : AFTER[step], nur: undefined, skip: { ...run.skip, [step]: today() } }), "plain"));
+    const place = bar?.parentElement ?? null; if (end) place ? bar.before(end) : bar ? nodes.splice(nodes.indexOf(bar), 0, end) : nodes.push(end);
+    return [parts.length > 1 && h("div", { class: "segment teile", role: "group", "aria-label": NAMES[step] }, parts.map((p, i) => h("button", { type: "button", "aria-pressed": String(i === here), disabled: i > here, onclick: () => { if (i < here) jump2(p); } }, p[0]))),
+      step === "fertig" && pick, nodes];
+  }
+  // Nach einer Eingabe geht es auf der offenen Seite der Kalibrierung weiter, nicht auf einem nachgeschlagenen Register.
+  const turn = (c) => { const to = "kalibrieren/" + enc(c.id); if (location.hash === "#" + to) return move(); go(to); };
+  // Ein anderes Register als der offene Schritt: das Ergebnis ansehen oder den Schritt wiederholen.
+  function peek(x, k, step, base) {
+    const { run, set } = x, got = hasOf(run)[k], on = button("Weiter bei " + REG[step][0], () => go(base)), t = run.temp, p = run.karton;
+    if (k === "fertig") return [mitte([Z.ergebnis(STEPS.slice(0, 5).map((s) => [REG[s][0], !!hasOf(run)[s]]))], h("h3", {}, "Das Ergebnis kommt zum Schluss"), text("Hier stehen am Ende alle Werte auf einen Blick.")), unten(on)];
+    if (!got) return [mitte([PICTURE[k]()], h("h3", {}, NAMES[k]), text(run.skip?.[k] ? "Diesen Schritt hast du übersprungen." : "Dieser Schritt kommt noch."), text(WHY[k], "note")), unten(on, run.skip?.[k] && button("Schritt nachholen", () => again(x, k), "soft"))];
+    const rows = { karton: () => [row({ name: "Düse", value: span(p.dv, p.db) }), row({ name: "Druckbett", value: p.bv ? span(p.bv, p.bb) : "Üblicher Wert, " + deg(p.gb) })], temp: () => [row({ name: "Düse", value: pair(t.d1, t.d, " °C") }), row({ name: "Druckbett", value: pair(t.b1, t.b, " °C") })], k: () => [row({ name: "K-Wert", value: run.k.wert })], fluss: () => [row({ name: "Gemessene Wand", value: run.fluss.mittel ? run.fluss.mittel + " mm" : "" }), row({ name: "Flussverhältnis", value: P(run.fluss.neu) })], vol: () => [row({ name: "Fehler ab", value: run.vol.hoehe ? run.vol.hoehe + " mm" : "Kein Fehler" }), row({ name: "Max. Volumen", value: P(run.vol.wert) + " mm³/s" })] }[k]();
+    return [mitte([PICTURE[k]()], group(NAMES[k], rows), run.pruefen?.[k] && text("Die Temperatur hat sich danach geändert. Prüfe diesen Wert neu.", "warn")), unten(on, button("Schritt wiederholen", () => again(x, k), "soft"))];
+  }
+  const PICTURE = { karton: () => Z.karton(), temp: () => Z.turm(), k: () => Z.muster(0, 0.05), fluss: () => Z.wuerfel(), vol: () => Z.wand() };
+  const WHY = { karton: "Die Angaben vom Karton sind der Anfang für alle Tests.", temp: "Der Temperaturturm zeigt, bei welcher Wärme dein Filament am besten druckt.", k: "Der K-Wert sorgt für saubere Ecken und gleichmäßige Linien.", fluss: "Das Flussverhältnis sorgt dafür, dass die Wände genau so dick werden wie geplant.", vol: "Dieser Wert sagt, wie schnell dein Filament höchstens gedruckt werden kann." };
+  // Einen Schritt noch einmal machen. In der laufenden Kalibrierung geht es danach mit dem nächsten Schritt weiter.
+  async function again({ c, at, run, set }, k) {
+    const end = STEP_OF[run.stand] === "fertig";
+    if (!await ask(NAMES[k], end ? "Möchtest du diesen Schritt wiederholen? Die anderen Ergebnisse bleiben erhalten." : "Möchtest du diesen Schritt noch einmal machen? Danach geht es mit den Schritten dahinter weiter. Ihre Werte bleiben, bis du sie änderst.", [["ja", "Wiederholen", ""], ["", "Zurück"]])) return;
+    set({ stand: k === "temp" && known(c, at)?.card.id !== c.id && known(c, at) ? "bekannt" : FIRST[k], nur: end ? "ja" : undefined, fertig: undefined, ...(k === "k" ? { k: { ...run.k, a: undefined, b: undefined, von: undefined, bis: undefined, fa: undefined, fb: undefined } } : {}), ...(k === "fluss" ? { fluss: { ...run.fluss, m: undefined, kontrolle: undefined } } : {}), ...(k === "vol" ? { vol: { ...run.vol, plan: undefined } } : {}) });
   }
   async function discardRun(c, at) {
     if (!await ask("Kalibrierung verwerfen?", "Deine Eingaben zu „" + D.label(c) + "“ aus dieser Kalibrierung werden gelöscht. Das Filament und seine Druckwerte bleiben.", [["ja", "Verwerfen", "danger"], ["", "Behalten"]])) return;
     const k = slotOf(at), old = runs(c.id)[k]; if (!old || !write([[KEY + c.id, without(runs(c.id), k)]])) return;
     go("kalibrieren"); toast("Kalibrierung verworfen.", () => { if (!runs(c.id)[k] && write([[KEY + c.id, { ...runs(c.id), [k]: old }]])) render(); });
   }
-  const BACK = { studio: () => "karton", bekannt: (r) => (r.studio ? "studio" : "karton"), start: (r) => (r.studio ? "studio" : "karton"), turm: () => "start", turmwert: () => "turm", tempsave: (r) => (r.temp?.art === "serie" ? "bekannt" : "turmwert"), kgrob: (r) => (r.temp?.art === "karton" || !r.temp ? "start" : "tempsave"), kfein: () => "kgrob", ksave: (r) => (r.k?.grob ? "kgrob" : "kfein"),
-    wuerfel: (r) => (r.k?.wert ? "ksave" : "kgrob"), messen: () => "wuerfel", flusssave: () => "messen", volumen: (r) => (r.fluss?.neu ? "flusssave" : "wuerfel"), hoehe: () => "volumen", volsave: () => "hoehe" };
 
   function begin(c, at, pick) {
     const v = at.values, plate = select(Object.values(D.PLATES).map((p) => [p, p]), v.platte || D.PLATES.textured), last = c.rolls.map((r) => D.lastDry(r)).sort().at(-1), was = known(c, at);
     const wrong = SORT_WORDS.exec(c.color)?.[0], ready = !wrong || D.plain(c.name).includes(D.plain(wrong).replace(/e$/, ""));
-    return [note(D.label(c)), pick,
+    return [
       !ready && box("Gehört „" + wrong + "“ zur Sorte?", text("Es steht bei der Farbe. Schreibe es besser in den Namen, zum Beispiel „" + c.name + " " + wrong + "“. Sonst erkennt die App gleiche Sorten nicht."), button("Filament bearbeiten", () => go("filament/" + enc(c.id) + "/bearbeiten"), "soft")),
-      box("So läuft es ab", steps("Karton ablesen", was ? "Temperatur übernehmen, die Sorte ist schon getestet" : "Temperatur testen, die Sorte ist noch neu", "K-Wert", "Flussverhältnis mit dem Würfel", "Max. Volumengeschwindigkeit"), text("Gedruckt und eingestellt wird in Bambu Studio. Die Filamentbibliothek sagt dir, was du dort eintragen musst, und rechnet für dich."), text("Du kannst jederzeit aufhören und später weitermachen, auch am anderen Gerät.")),
+      mitte([Z.ergebnis(STEPS.slice(0, 5).map((s) => [REG[s][0], false])), h("small", {}, "Fünf Schritte, einer nach dem anderen")], pick, box("So läuft es ab", steps("Karton ablesen", was ? "Temperatur übernehmen, die Sorte ist schon getestet" : "Temperatur testen, die Sorte ist noch neu", "K-Wert", "Flussverhältnis mit dem Würfel", "Max. Volumengeschwindigkeit"), text("Gedruckt und eingestellt wird in Bambu Studio. Die Filamentbibliothek sagt dir, was du dort eintragen musst, und rechnet für dich."), text("Du kannst jederzeit aufhören und später weitermachen, auch am anderen Gerät."))),
       box("Für alle Tests gleich", field("Druckplatte", plate), text("Nimm immer dieselbe Rolle, denselben Werkzeugkopf und dieselbe Platte. Das Filament sollte 1,75 mm dick sein.")),
-      group("Trocknung", row({ name: "Zuletzt getrocknet", value: last ? de(last) : "Noch nicht erfasst", href: "filament/" + enc(c.id) })),
-      button("Kalibrierung starten", () => { if (put(c, at, { seit: today(), stand: "karton", platte: plate.value })) move(); })];
+      group("Trocknung", row({ name: "Zuletzt getrocknet", value: last ? de(last) : "Noch nicht erfasst", href: "filament/" + enc(c.id) + "/trocknen" })),
+      unten(button("Kalibrierung starten", () => { if (put(c, at, { seit: today(), stand: "karton", platte: plate.value })) turn(c); }))];
   }
 
   const checkRange = (a, b, min, max, what) => {
@@ -333,6 +374,8 @@ window.Kalibrieren = (T) => {
   const before = (run, ratio) => [group("In Bambu Studio prüfen: Filamentprofil", run.temp && row({ name: "Düse", value: pair(run.temp.d1, run.temp.d, " °C") }), run.temp && row({ name: "Druckbett", value: pair(run.temp.b1, run.temp.b, " °C") }), ratio && row({ name: "Flussverhältnis", value: P(ratio) })),
     run.k?.wert && group("In Bambu Studio prüfen: „Gerät“, Filament im AMS", row({ name: "K-Wert", value: run.k.wert }))];
 
+  // Alle Werte, die auf dem gedruckten Muster stehen.
+  const series = (from, to, step) => Array.from({ length: Math.min(60, Math.round((to - from) / step) + 1) }, (_, i) => R.k3(from + i * step));
   const PAGES = {
     karton(x) {
       const { c, at, run, v, set } = x, k = run.karton ?? {}, sister = known(c, at), fam = family(c), dry = window.Hersteller.drying(c.specs.trocknung || sister?.card.specs.trocknung), usual = String(FALLBACK[fam]?.bett ?? v.bett ?? "");
@@ -370,56 +413,55 @@ window.Kalibrieren = (T) => {
         if (Object.keys(spec).length && !write([D.cardWrite(c, spec)])) return;
         set({ karton, stand: run.nur ? "fertig" : run.studio || !inStudio(c) ? "studio" : known(c, at) ? "bekannt" : "start", nur: undefined });
       },
-      text("Schau auf den Karton, die Rolle oder ins Datenblatt und trage ein, was dort steht. In Bambu Studio musst du hier noch nichts tun.", "note"), Z.karton(),
+      mitte([Z.karton()], h("h3", {}, "Was steht auf dem Karton?"), text("Schau auf den Karton, die Rolle oder ins Datenblatt und trage ein, was dort steht. In Bambu Studio musst du hier noch nichts tun.", "note"),
       box("Düse", text("Steht oft als „Printing Temp“ oder „Nozzle Temp“ da."), h("div", { class: "pair" }, field("von °C", f.dv), field("bis °C", f.db))),
       box("Druckbett", text("Steht oft als „Bed Temp“ da."), bed, said, sw),
-      box("Trocknen", text("Nur wenn es draufsteht."), h("div", { class: "pair" }, field("Temperatur (°C)", f.t), field("Stunden", f.h))),
-      next("Weiter"));
+      box("Trocknen", text("Nur wenn es draufsteht."), h("div", { class: "pair" }, field("Temperatur (°C)", f.t), field("Stunden", f.h)))),
+      unten(next("Weiter")));
       paint();
       return e;
     },
     // Ohne eigenes Profil lassen sich die Ergebnisse in Bambu Studio nirgends speichern.
     studio(x) {
       const { c, at, run, set } = x, on = () => set({ studio: today(), stand: known(c, at) ? "bekannt" : "start" });
-      if (run.zeigen) return [...studioGuide(c), button("Filament ist angelegt, weiter", on), button("Anleitung schließen", () => set({ zeigen: undefined }), "plain")];
-      return [box("Steht dein Filament schon in Bambu Studio?", text("Gemeint ist ein eigenes Profil, zum Beispiel „" + profileName(c) + "“. „" + generic(c) + "“ reicht nicht, denn dort lassen sich deine Ergebnisse nicht speichern."),
-        button("Ja, weiter", on), button("Nein, zeig mir wie", () => set({ zeigen: "ja" }), "soft"))];
+      if (run.zeigen) return [h("div", { class: "anleitung" }, studioGuide(c)), unten(button("Filament ist angelegt, weiter", on), button("Anleitung schließen", () => set({ zeigen: undefined }), "plain"))];
+      return [mitte([Z.fenster("Filament", [["Profil", profileName(c)]])], h("h3", {}, "Steht dein Filament schon in Bambu Studio?"), text("Gemeint ist ein eigenes Profil, zum Beispiel „" + profileName(c) + "“. „" + generic(c) + "“ reicht nicht, denn dort lassen sich deine Ergebnisse nicht speichern.")),
+        unten(button("Ja, weiter", on), button("Nein, zeig mir wie", () => set({ zeigen: "ja" }), "soft"))];
     },
     bekannt(x) {
       const { c, at, run, set } = x, s = (run.gleich && allTested(c, at).find((y) => y.card.id === run.gleich)) || known(c, at); if (!s) return PAGES.start(x);
       const b = s.b || startB(run.karton ?? {}), t = { d: s.d, d1: s.d1 || s.d, b, b1: s.b1 || b };
-      return [box("Temperatur ist schon bekannt", text("Sie stammt von „" + D.label(s.card) + "“, derselben Sorte. Der Temperaturturm entfällt.")),
-        group("Diese Werte gelten auch hier", row({ name: "Düse", value: pair(t.d1, t.d, " °C") }), row({ name: "Druckbett", value: pair(t.b1, t.b, " °C") })),
-        button("Übernehmen", async () => { if (await inside(run, t)) set({ temp: { ...run.temp, ...t, art: "serie", von: D.label(s.card), am: undefined }, stand: "tempsave" }); }), button("Temperatur neu testen", () => set({ stand: "start" }), "soft")];
+      return [mitte([Z.fenster("Filamentprofil", [["Düse", pair(t.d1, t.d, "")], ["Druckbett", pair(t.b1, t.b, "")]])], h("h3", {}, "Temperatur ist schon bekannt"), text("Sie stammt von „" + D.label(s.card) + "“, derselben Sorte. Der Temperaturturm entfällt."), group("Diese Werte gelten auch hier", row({ name: "Düse", value: pair(t.d1, t.d, " °C") }), row({ name: "Druckbett", value: pair(t.b1, t.b, " °C") }))),
+        unten(button("Übernehmen", async () => { if (await inside(run, t)) set({ temp: { ...run.temp, ...t, art: "serie", von: D.label(s.card), am: undefined }, stand: "tempsave" }); }), button("Temperatur neu testen", () => set({ stand: "start" }), "soft"))];
     },
     start(x) {
       const { c, at, run, set } = x, k = run.karton ?? {}, d = startD(k), b = startB(k), list = R.tower(num(k.dv), num(k.db)), others = allTested(c, at).filter((y) => y.card.id !== c.id && sort(y.card) !== sort(c));
-      return [box("In Bambu Studio eintragen", steps("Wähle in Bambu Studio oben deinen Drucker mit der Düse " + size(at) + " mm.", "Wähle dein Filament aus und öffne sein Profil.", "Trage die Werte von unten ein und speichere das Profil."), text("Die Werte gelten nur für diese Düse. Jede Düse hat ihr eigenes Profil.", "note"), button("Noch nicht angelegt? Anleitung zeigen", () => set({ stand: "studio", zeigen: "ja" }), "plain")),
-        group("Startwerte", row({ name: "Düse, alle Schichten", sub: k.ersatz ? "Mitte des üblichen Bereichs, nicht vom Hersteller" : k.dv === k.db ? "Vom Karton" : "Mitte vom Karton, " + span(k.dv, k.db), value: deg(d) }), row({ name: "Druckbett, alle Schichten", sub: !k.bv ? "Nicht auf dem Karton, üblicher Wert" : k.bv === k.bb ? "Vom Karton" : "Mitte vom Karton, " + span(k.bv, k.bb), value: deg(b) })),
-        button(SAVED, () => set(list.length > 1 ? { stand: "turm" } : takeTemp(run, { d1: d, d, b1: b, b, art: "karton" }))),
-        note("Die Filamentbibliothek merkt sich die Werte von selbst."),
+      return [mitte([Z.fenster("Filamentprofil", [["Düse", d], ["Druckbett", b]])], h("h3", {}, "Startwerte in Bambu Studio eintragen"), steps("Wähle in Bambu Studio oben deinen Drucker mit der Düse " + size(at) + " mm.", "Wähle dein Filament aus und öffne sein Profil.", "Trage die Werte von unten ein und speichere das Profil."), text("Die Werte gelten nur für diese Düse. Jede Düse hat ihr eigenes Profil.", "note"), button("Noch nicht angelegt? Anleitung zeigen", () => set({ stand: "studio", zeigen: "ja" }), "plain"),
+        group("Startwerte", row({ name: "Düse, alle Schichten", sub: k.ersatz ? "Mitte des üblichen Bereichs, nicht vom Hersteller" : k.dv === k.db ? "Vom Karton" : "Mitte vom Karton, " + span(k.dv, k.db), value: deg(d) }), row({ name: "Druckbett, alle Schichten", sub: !k.bv ? "Nicht auf dem Karton, üblicher Wert" : k.bv === k.bb ? "Vom Karton" : "Mitte vom Karton, " + span(k.bv, k.bb), value: deg(b) }))),
+        unten(button(SAVED, () => set(list.length > 1 ? { stand: "turm" } : takeTemp(run, { d1: d, d, b1: b, b, art: "karton" })))),
         others.length > 0 && box("Kennst du die Sorte schon?", text("Ist es dieselbe Sorte wie ein getestetes Filament, nur anders geschrieben? Dann entfällt der Temperaturtest."), select([["", "Nein, sie ist neu"], ...others.map((y) => [y.card.id, D.label(y.card)])], "", (id) => { if (id) set({ gleich: id, stand: "bekannt" }); }))];
     },
     turm({ c, run, set }) {
       const list = R.tower(num(run.karton.dv), num(run.karton.db)), fam = family(c), type = { PLA: "PLA", PETG: "PETG", ABS: "ABS/ASA", ASA: "ABS/ASA" }[fam] ?? "Benutzerdefiniert";
-      return [box("Temperaturturm drucken", steps("Wähle in Bambu Studio dein Filament aus.", "Öffne oben im Menü „Kalibrierung“ und dann „Temperatur“."), Z.menu(Z.MENU, "Temperatur"), menuLink()),
-        box("So füllst du das Fenster aus", Z.fenster("Temperaturkalibrierung", [["Starttemperatur:", String(list[0])], ["Endtemperatur:", String(list.at(-1))], ["Temperaturschritte:", "5", true]], Z.wahl(["PLA", "PETG", "ABS/ASA", "Benutzerdefiniert"], type)), text("Wähle den Filamenttyp zuerst, denn er ändert die Zahlen. Die Schritte stehen fest auf 5.")),
-        note("Der Turm hat diese Stufen: " + list.join(" · ") + " °C"), button("Turm ist gedruckt", () => set({ stand: "turmwert" }))];
+      return [mitte([Z.menu(Z.MENU, "Temperatur"), Z.fenster("Temperaturkalibrierung", [["Starttemperatur:", String(list[0])], ["Endtemperatur:", String(list.at(-1))], ["Temperaturschritte:", "5", true]], Z.wahl(["PLA", "PETG", "ABS/ASA", "Benutzerdefiniert"], type))], h("h3", {}, "Temperaturturm drucken"), steps("Wähle in Bambu Studio dein Filament aus.", "Öffne oben im Menü „Kalibrierung“ und dann „Temperatur“.", "Fülle das Fenster so aus wie im Bild und drucke den Turm."), text("Wähle den Filamenttyp zuerst, denn er ändert die Zahlen. Die Schritte stehen fest auf 5."), menuLink()),
+        unten(button("Turm ist gedruckt", () => set({ stand: "turmwert" })))];
     },
     turmwert(x) {
-      const { run, set } = x, list = R.tower(num(run.karton.dv), num(run.karton.db)), b = startB(run.karton), best = select([["", "Bitte wählen"], ...list.map((y) => [String(y), y + " °C"])], run.temp?.stufe ?? "");
-      return form(x, { best }, () => { const d = best.value; if (!d) return toast("Wähle die beste Stufe aus."); set({ temp: { d1: d, d, b1: b, b, art: "test", stufe: d }, stand: "tempsave" }); },
-        box("Welche Stufe ist die beste?", text("Schau dir auf jeder Stufe diese vier Stellen an:"), Z.turm(), text("Brich den Turm danach durch. Die beste Stufe hält gut zusammen."), text("Sind zwei Stufen gleich gut, nimm die wärmere."), field("Beste Stufe", best)), next("Weiter"));
+      const { run, set } = x, list = R.tower(num(run.karton.dv), num(run.karton.db)), b = startB(run.karton), best = { value: run.temp?.stufe ?? "" }, says = h("strong", { class: "zahl-gross", role: "status" }), show = () => { says.textContent = best.value ? best.value + " °C" : "Noch nichts gewählt"; }, spot = h("div");
+      const e = form(x, { best }, () => { const d = best.value; if (!d) return toast("Wähle die beste Stufe aus."); set({ temp: { d1: d, d, b1: b, b, art: "test", stufe: d }, stand: "tempsave" }); },
+        mitte([spot], h("h3", {}, "Welche Stufe ist die beste?"), text("Tippe im Bild auf die beste Stufe. Sind zwei gleich gut, nimm die wärmere."), says, text("Brich den Turm danach durch. Die beste Stufe hält gut zusammen.", "note")),
+        h("section", {}, h("h2", {}, "Darauf achtest du bei jeder Stufe"), Z.turm()), unten(next("Weiter")));
+      spot.replaceWith(Z.stufen(list, best.value, (d) => { best.value = d; e.keep(); show(); })); show(); return e;
     },
     tempsave({ run, set }) {
       const t = run.temp;
-      return [box("In Bambu Studio eintragen", steps(t.art === "test" && "Schließe in Bambu Studio den Turm. " + discard, openProfile, "Trage diese Werte ein und speichere das Profil.")),
-        group("Im Filamentprofil", row({ name: "Düse, erste Schicht", value: deg(t.d1) }), row({ name: "Düse, andere Schichten", value: deg(t.d) }), row({ name: "Druckbett, erste Schicht", value: deg(t.b1) }), row({ name: "Druckbett, andere Schichten", value: deg(t.b) })),
-        button(SAVED, () => set(takeTemp(run, t))), note("Die Filamentbibliothek merkt sich die Werte von selbst."), group("", troubleRow())];
+      return [mitte([Z.fenster("Filamentprofil", [["Düse, erste Schicht", t.d1], ["Andere Schichten", t.d], ["Bett, erste Schicht", t.b1], ["Andere Schichten", t.b]])], h("h3", {}, "Ergebnis eintragen"), steps(t.art === "test" && "Schließe in Bambu Studio den Turm. " + discard, openProfile, "Trage diese Werte ein und speichere das Profil.")),
+        group("", troubleRow()), unten(button(SAVED, () => set(takeTemp(run, t))))];
     },
     kgrob(x) {
-      const { run, set } = x, k = run.k ?? {}, from = num(k.von ?? "0"), to = num(k.bis ?? "0.05"), a = decimal({ value: k.a ?? "", placeholder: "z. B. 0.025" }), b = decimal({ value: k.b && k.b !== k.a ? k.b : "", placeholder: "Kann leer bleiben" });
-      return form(x, { a, b }, async (way) => {
+      const { run, set } = x, k = run.k ?? {}, from = num(k.von ?? "0"), to = num(k.bis ?? "0.05"), a = decimal({ value: k.a ?? "", placeholder: "z. B. 0.025" }), b = decimal({ value: k.b && k.b !== k.a ? k.b : "", placeholder: "Kann leer bleiben" }), spot = h("div");
+      if (run.teil !== "lesen") return [mitte([Z.fenster("Flussdynamik", [["ab", R.k3(from)], ["bis", R.k3(to)], ["Wertschritt", "0.005"]])], h("h3", {}, "Muster drucken"), steps("Öffne in Bambu Studio den Reiter „Kalibrierung“ und dort „Flussdynamik“.", "Wähle die manuelle Kalibrierung und das Zickzackmuster (V-Form).", "Fülle das Fenster so aus wie im Bild und drucke das Muster."), text("Das ist die grobe Prüfung. Danach kannst du noch fein prüfen. Das ist nicht Pflicht, bringt aber bessere Drucke.", "note")), unten(button("Muster ist gedruckt", () => set({ stand: "kgrob", teil: "lesen" })))];
+      const e = form(x, { a, b }, async (way) => {
         const p = num(a.value), q = b.value.trim() ? num(b.value) : p;
         if (isNaN(p)) return toast("Trage den besten K-Wert ein.");
         if (p > q) return toast("Der zweite K-Wert muss der größere sein.");
@@ -429,36 +471,35 @@ window.Kalibrieren = (T) => {
         if (way === "grob") return set({ k: { ...now, wert: R.k3((p + q) / 2), grob: "ja", am: today() }, stand: "ksave" });
         set({ k: { ...now, fa: undefined, fb: undefined }, stand: "kfein" });
       },
-      note("Es gibt eine grobe und eine feine Prüfung. Die feine ist nicht Pflicht, bringt aber bessere Drucke."),
-      box("Grobprüfung", steps("Öffne in Bambu Studio den Reiter „Kalibrierung“ und dort „Flussdynamik“.", "Wähle die manuelle Kalibrierung und das Zickzackmuster (V-Form).", "Trage ein: ab " + R.k3(from) + ", bis " + R.k3(to) + ", Wertschritt 0.005.", "Drucke das Muster.")),
-      box("Beste Linie", Z.muster(from, to), text("Trage den Wert ein, der auf dem Druck bei der besten Gruppe steht. Sind mehrere gleich gut, trage auch den letzten ein."), h("div", { class: "pair" }, field("Bester K-Wert", a), field("bis", b))), next("Weiter zur Feinprüfung"), next("Grober Wert reicht mir", "grob", "soft"));
+      mitte([spot], h("h3", {}, "Welche Gruppe ist am besten?"), text("Die Linie soll überall gleich breit sein, auch an der Spitze. Tippe auf die beste Gruppe. Sind mehrere gleich gut, trage bei „bis“ auch die letzte ein."), h("div", { class: "pair" }, field("Bester K-Wert", a), field("bis", b))),
+      h("section", {}, h("h2", {}, "Darauf achtest du"), Z.muster(from, to, true)), unten(next("Weiter zur Feinprüfung"), next("Grober Wert reicht mir", "grob", "soft")));
+      spot.replaceWith(Z.gruppen(series(from, to, 0.005), a.value, (v) => { a.value = v; e.keep(); })); return e;
     },
     kfein(x) {
-      const { run, set } = x, k = run.k, [from, to] = k.fa ? [num(k.fa), num(k.fb)] : R.fine(num(k.a), num(k.b)), a = decimal({ value: num(k.wert) >= from && num(k.wert) <= to ? k.wert : "", placeholder: "z. B. " + k.a });
-      return form(x, { a }, async () => {
+      const { run, set } = x, k = run.k, [from, to] = k.fa ? [num(k.fa), num(k.fb)] : R.fine(num(k.a), num(k.b)), a = decimal({ value: num(k.wert) >= from && num(k.wert) <= to ? k.wert : "", placeholder: "z. B. " + k.a }), spot = h("div");
+      if (run.teil !== "lesen") return [mitte([Z.fenster("Flussdynamik", [["ab", R.k3(from)], ["bis", R.k3(to)], ["Wertschritt", "0.001"]])], h("h3", {}, "Noch einmal fein drucken"), steps("Öffne in Bambu Studio dieselbe Prüfung noch einmal.", "Fülle das Fenster so aus wie im Bild und drucke das Muster.")), unten(button("Muster ist gedruckt", () => set({ stand: "kfein", teil: "lesen" })))];
+      const e = form(x, { a }, async () => {
         const p = num(a.value);
         if (!(p >= from - 1e-9 && p <= to + 1e-9)) return toast("Der K-Wert muss zwischen " + R.k3(from) + " und " + R.k3(to) + " liegen.");
         if (p >= to - 1e-9 && await ask("Beste Linie ganz oben", "Vielleicht ist ein höherer Wert noch besser.", [["ja", "Höher prüfen", ""], ["", "Wert nehmen"]])) { const [m, n] = R.fine(p); return set({ k: { ...k, fa: R.k3(m), fb: R.k3(n), wert: undefined } }); }
         set({ k: { ...k, wert: R.k3(p), grob: undefined, am: today() }, stand: "ksave" });
       },
-      box("Feinprüfung", steps("Drucke in Bambu Studio dieselbe Prüfung noch einmal.", "Trage ein: ab " + R.k3(from) + ", bis " + R.k3(to) + ", Wertschritt 0.001."), Z.muster(from, to), field("Bester K-Wert", a)), next("Weiter"));
+      mitte([spot], h("h3", {}, "Welche Gruppe ist am besten?"), text("Tippe auf die beste Gruppe. Die Linie soll überall gleich breit sein."), field("Bester K-Wert", a)), h("section", {}, h("h2", {}, "Darauf achtest du"), Z.muster(from, to, true)), unten(next("Weiter")));
+      spot.replaceWith(Z.gruppen(series(from, to, 0.001), a.value, (v) => { a.value = v; e.keep(); })); return e;
     },
     ksave({ c, run, set }) {
       const name = profileName(c) + " K" + run.k.wert;
-      return [group("Dein K-Wert", row({ name: "Faktor K", sub: run.k.grob ? "Aus der Grobprüfung" : "Aus der Feinprüfung", value: run.k.wert })),
-        box("K-Wert in Bambu Studio zuordnen", steps("Trage " + run.k.wert + " am Ende der Kalibrierung ein. Gib ihm einen Namen, zum Beispiel „" + name + "“, und speichere ihn.", "Öffne „Gerät“ und bearbeite dort dein Filament im AMS.", "Wähle bei „PA Profil“ den gespeicherten Namen statt „Standard“ und tippe auf „Bestätigen“."),
-          Z.fenster("Filament im AMS bearbeiten", [["Filament", profileName(c)], ["PA Profil", name], ["Faktor K", run.k.wert]])),
+      return [mitte([Z.fenster("Filament im AMS bearbeiten", [["Filament", profileName(c)], ["PA Profil", name], ["Faktor K", run.k.wert]])], h("h3", {}, "K-Wert in Bambu Studio zuordnen"), group("", row({ name: "Dein K-Wert", sub: run.k.grob ? "Aus der Grobprüfung" : "Aus der Feinprüfung", value: run.k.wert })), steps("Trage " + run.k.wert + " am Ende der Kalibrierung ein. Gib ihm einen Namen, zum Beispiel „" + name + "“, und speichere ihn.", "Öffne „Gerät“ und bearbeite dort dein Filament im AMS.", "Wähle bei „PA Profil“ den gespeicherten Namen statt „Standard“ und tippe auf „Bestätigen“.")),
         important("Steht dort weiter „Standard“, benutzt der Drucker deinen Wert nicht."),
         box("Gilt für jeden Druck", text(flowOff + " Sonst misst der Drucker neu und nimmt nicht deinen Wert.")),
-        button("In Bambu Studio zugeordnet", () => set(done(run, "k"))),
-        h("div", { class: "card" }, more("Der Name steht nicht in der Liste?", note("Die Liste zeigt nur Werte, die zum selben Filament und zur selben Düse gehören. Prüfe, ob im AMS dein Filamentprofil ausgewählt ist und nicht noch „" + generic(c) + "“.")))];
+        h("div", { class: "card" }, more("Der Name steht nicht in der Liste?", note("Die Liste zeigt nur Werte, die zum selben Filament und zur selben Düse gehören. Prüfe, ob im AMS dein Filamentprofil ausgewählt ist und nicht noch „" + generic(c) + "“."))),
+        unten(button("In Bambu Studio zugeordnet", () => set(done(run, "k"))))];
     },
     wuerfel({ run, set }) {
       const again = run.fluss?.kontrolle, ratio = again ? run.fluss.neu : "1";
-      return [box(again ? "Kontrollwürfel drucken" : "Würfel drucken", steps(h("span", {}, "Lade den Würfel am Mac oder PC herunter und öffne ihn in Bambu Studio. Hast du schon ein eigenes Würfelprojekt, nimm das."), "Wähle dein Filament aus.", h("b", {}, "Stelle im Filamentprofil das Flussverhältnis auf " + P(ratio) + "."), "Stelle beim Druckprofil ein: Schichthöhe 0.2, Breite der Außenwand 0.45 und „Spiralvase“ an. Fragt Bambu Studio, ob es dafür weitere Einstellungen ändern darf, sage Ja.", flowOff, "Drucke den Würfel und lass ihn abkühlen."),
-          h("a", { class: "button soft", href: "./Kalibrierwuerfel.stl", download: "Kalibrierwürfel.stl" }, "Würfel herunterladen"),
+      return [mitte([Z.wuerfel(), h("a", { class: "button soft", href: "./Kalibrierwuerfel.stl", download: "Kalibrierwürfel.stl" }, "Würfel herunterladen")], h("h3", {}, again ? "Kontrollwürfel drucken" : "Würfel drucken"), steps(h("span", {}, "Lade den Würfel am Mac oder PC herunter und öffne ihn in Bambu Studio. Hast du schon ein eigenes Würfelprojekt, nimm das."), "Wähle dein Filament aus.", h("b", {}, "Stelle im Filamentprofil das Flussverhältnis auf " + P(ratio) + "."), "Stelle beim Druckprofil ein: Schichthöhe 0.2, Breite der Außenwand 0.45 und „Spiralvase“ an. Fragt Bambu Studio, ob es dafür weitere Einstellungen ändern darf, sage Ja.", flowOff, "Drucke den Würfel und lass ihn abkühlen."),
           more("Wo steht das Flussverhältnis?", note("In Bambu Studio im Profil deines Filaments, Reiter „Filament“, unter „Grundlegende Informationen“:"), Z.fenster("Filament", [["Durchm.", "1.75 mm"], ["Flussverhältnis", P(ratio)]]))),
-        before(run, ratio), button("Würfel ist gedruckt, weiter zum Messen", () => set({ fluss: { ...run.fluss, alt: ratio }, stand: "messen" }))];
+        before(run, ratio), unten(button("Würfel ist gedruckt", () => set({ fluss: { ...run.fluss, alt: ratio }, stand: "messen" })))];
     },
     messen(x) {
       const { run, set } = x, fl = run.fluss ?? {}, m = fl.m ?? {}, f = {}, old = decimal({ value: P(fl.alt ?? "1") }), avg = h("output", {});
@@ -476,24 +517,22 @@ window.Kalibrieren = (T) => {
         if (Math.abs(n / o - 1) > 0.1 && !await ask("Große Änderung", "Das Flussverhältnis würde sich von " + P(o) + " auf " + P(n) + " ändern. Prüfe die Messung und die Breite der Außenwand in Bambu Studio.", [["", "Noch einmal prüfen", ""], ["ja", "Wert nehmen"]], true)) return;
         set({ fluss: { ...fl, alt: C(o), m: Object.fromEntries(Object.entries(f).map(([k, i]) => [k, i.value.trim()]).filter(([, v]) => v)), mittel: C(a.toFixed(3)), soll: C(TARGET), neu: C(n), am: today() }, stand: "flusssave" });
       },
-      box("Mit der Messschraube messen", Z.wuerfel(), text("Miss jede Wand mindestens einmal, also vier Messungen. Am genauesten wird es mit allen zwölf."), [1, 2, 3, 4].map((s) => h("div", { class: "field" }, h("span", {}, "Seite " + s), h("div", { class: "measure" }, SPOTS.map((p) => field(p, f[s + p]))))), avg),
-      h("details", { class: "palette" }, h("summary", {}, "Doch mit einem anderen Flussverhältnis gedruckt?"), h("div", { class: "card" }, field("Gedruckt mit", old))), next("Berechnen"));
+      h("h3", {}, "Wände messen"), text("Das ist der Würfel, aufgeklappt. Miss mit der Messschraube und trage jeden Wert dort ein, wo du gemessen hast."), h("div", { class: "mitte breit-links" }, h("div", { class: "gross" }, Z.waende(SPOTS, f), avg), h("div", { class: "daneben" }, Z.wuerfel(), text("Jede Wand mindestens einmal, also vier Messungen. Am genauesten wird es mit allen zwölf.", "note"))),
+      h("details", { class: "palette" }, h("summary", {}, "Doch mit einem anderen Flussverhältnis gedruckt?"), h("div", { class: "card" }, field("Gedruckt mit", old))), unten(next("Berechnen")));
       e.addEventListener("input", show); show();
       return e;
     },
     flusssave({ run, set }) {
       const fl = run.fluss, fits = fl.kontrolle && Math.abs(num(fl.mittel) - TARGET) <= 0.01 + 1e-9, value = fits ? fl.alt : fl.neu, finish = (change) => ({ ...run.fluss, neu: value, ...change });
-      return [group("Ergebnis", row({ name: "Gemessene Wand", sub: "Ziel 0,45 mm", value: fl.mittel + " mm" }), row({ name: "Flussverhältnis", sub: fits ? "Passt, bleibt wie es ist" : P(fl.alt) + " × 0,45 ÷ " + fl.mittel, value: P(value) })),
-        box("In Bambu Studio eintragen", steps(openProfile, num(value) === 1 ? "Beim Flussverhältnis bleibt die 1 stehen. Speichere das Profil." : "Trage beim Flussverhältnis " + P(value) + " ein und speichere das Profil. Dort darf nicht 1 stehen bleiben.")),
-        button(SAVED, () => set({ ...done(run, "fluss"), fluss: finish({ kontrolle: undefined }) })),
-        !fits && button("Gespeichert, erst Kontrollwürfel drucken", () => set({ fluss: finish({ kontrolle: "ja", m: undefined }), stand: "wuerfel" }), "soft")];
+      return [mitte([Z.fenster("Filamentprofil", [["Flussverhältnis", P(value)]])], h("h3", {}, "Ergebnis eintragen"), group("", row({ name: "Gemessene Wand", sub: "Ziel 0,45 mm", value: fl.mittel + " mm" }), row({ name: "Flussverhältnis", sub: fits ? "Passt, bleibt wie es ist" : P(fl.alt) + " × 0,45 ÷ " + fl.mittel, value: P(value) })),
+        steps(openProfile, num(value) === 1 ? "Beim Flussverhältnis bleibt die 1 stehen. Speichere das Profil." : "Trage beim Flussverhältnis " + P(value) + " ein und speichere das Profil. Dort darf nicht 1 stehen bleiben.")),
+        unten(button(SAVED, () => set({ ...done(run, "fluss"), fluss: finish({ kontrolle: undefined }) })),
+        !fits && button("Erst Kontrollwürfel drucken", () => set({ fluss: finish({ kontrolle: "ja", m: undefined }), stand: "wuerfel" }), "soft"))];
     },
     volumen({ run, v, set }) {
       const vol = run.vol ?? {}, t = { ...R.TEST, ...vol.plan }, ratio = run.fluss?.neu || v.flussverhaeltnis || "";
-      return [box("Volumentest drucken", steps("Wähle in Bambu Studio dein Filament aus und speichere dein Projekt, falls du es noch brauchst. Der Test öffnet ein neues.", "Öffne oben im Menü „Kalibrierung“, dann „Mehr…“ und „Max. Flussrate“."), Z.menu(Z.MENU, "Mehr…", "Max. Flussrate"), menuLink()),
-        box("So füllst du das Fenster aus", Z.fenster("Max. Volumengeschwindigkeit Test", [["Start Volumengeschwindigkeit:", String(t.start)], ["End Volumengeschwindigkeit:", String(t.end)], ["Schritt:", String(t.step)]]), important("Übertrage diese drei Zahlen genau so in Bambu Studio. Mit anderen Zahlen stimmt das Ergebnis nicht.")),
-        before(run, ratio), box("Dann drucken", steps(flowOff, "Drucke die Wand und lass sie abkühlen.", "Speichere das Filamentprofil dabei nicht. Bambu Studio stellt für den Test eigene Werte ein.")),
-        button("Test ist gedruckt", () => set({ vol: { ...vol, test: t }, stand: "hoehe" }))];
+      return [mitte([Z.menu(Z.MENU, "Mehr…", "Max. Flussrate"), Z.fenster("Max. Volumengeschwindigkeit Test", [["Start Volumengeschwindigkeit:", String(t.start)], ["End Volumengeschwindigkeit:", String(t.end)], ["Schritt:", String(t.step)]])], h("h3", {}, "Volumentest drucken"), steps("Wähle in Bambu Studio dein Filament aus und speichere dein Projekt, falls du es noch brauchst. Der Test öffnet ein neues.", "Öffne oben im Menü „Kalibrierung“, dann „Mehr…“ und „Max. Flussrate“.", "Fülle das Fenster so aus wie im Bild.", flowOff, "Drucke die Wand und lass sie abkühlen."), menuLink()), important("Übertrage diese drei Zahlen genau so in Bambu Studio. Mit anderen Zahlen stimmt das Ergebnis nicht. Speichere das Filamentprofil dabei nicht, denn Bambu Studio stellt für den Test eigene Werte ein."),
+        before(run, ratio), unten(button("Test ist gedruckt", () => set({ vol: { ...vol, test: t }, stand: "hoehe" })))];
     },
     hoehe(x) {
       const { run, set } = x, vol = run.vol, was = vol.test, high = decimal({ placeholder: "z. B. 17,2" }), reserve = select([["10", "10 %"], ["15", "15 %"], ["20", "20 %"]], vol.reserve ?? "10"), s = decimal({ value: String(was.start) }), z = decimal({ value: String(was.end) }), st = decimal({ value: String(was.step) });
@@ -513,34 +552,33 @@ window.Kalibrieren = (T) => {
         set({ vol: { ...vol, plan: undefined, test: t, hoehe: height === null ? undefined : C(height), reserve: reserve.value, sauber: C(r.clean), wert: C(r.value), offen: r.open ? "ja" : undefined, am: today() }, stand: "volsave" });
       };
       return form(x, { high, reserve, s, z, st }, () => { const y = num(high.value); isNaN(y) ? toast("Trage die Höhe ein.") : take(y); },
-        box("Wo wird die Wand schlecht?", Z.wand(), text("Suche die erste Höhe, ab der die Wand dauerhaft rau wird oder Risse hat. Einzelne Pickel und Glanz zählen nicht."), text("Miss mit dem Messschieber von der Unterseite aus. Bist du unsicher, nimm die niedrigere Höhe."), field("Höhe in mm", high), field("Sicherheitsreserve", reserve)),
+        mitte([Z.wand()], h("h3", {}, "Wo wird die Wand schlecht?"), text("Suche die erste Höhe, ab der die Wand dauerhaft rau wird oder Risse hat. Einzelne Pickel und Glanz zählen nicht."), text("Miss mit dem Messschieber von der Unterseite aus. Bist du unsicher, nimm die niedrigere Höhe."), field("Höhe in mm", high), field("Sicherheitsreserve", reserve)),
         box("Hast du mit diesen Zahlen gedruckt?", h("div", { class: "measure" }, field("Start", s), field("Ende", z), field("Schritt", st)), text("Stand in Bambu Studio etwas anderes, ändere es hier.", "note")),
-        next("Berechnen"), button("Kein Fehler bis oben", () => take(null), "soft"));
+        unten(next("Berechnen"), button("Kein Fehler bis oben", () => take(null), "soft")));
     },
     volsave({ run, set }) {
       const vol = run.vol, t = vol.test;
-      return [group("Ergebnis", row({ name: "Bis hier sauber", sub: vol.hoehe ? P(t.start) + " + " + vol.hoehe + " mm × " + P(t.step) : "Bis oben kein Fehler", value: P(vol.sauber) + " mm³/s" }), row({ name: "Reserve", value: vol.reserve + " %" }), row({ name: "Max. Volumengeschwindigkeit", value: P(vol.wert) + " mm³/s" })),
+      return [mitte([Z.fenster("Filamentprofil", [["Max. Volumengeschwindigkeit", P(vol.wert)]])], h("h3", {}, "Ergebnis eintragen"), group("", row({ name: "Bis hier sauber", sub: vol.hoehe ? P(t.start) + " + " + vol.hoehe + " mm × " + P(t.step) : "Bis oben kein Fehler", value: P(vol.sauber) + " mm³/s" }), row({ name: "Reserve", value: vol.reserve + " %" }), row({ name: "Max. Volumengeschwindigkeit", value: P(vol.wert) + " mm³/s" })),
         vol.offen && note("Der Wert ist vorläufig, weil bis oben kein Fehler zu sehen war."),
-        box("In Bambu Studio eintragen", steps("Schließe in Bambu Studio den Test. " + discard, openProfile, "Trage bei der maximalen Volumengeschwindigkeit " + P(vol.wert) + " ein und speichere das Profil.")),
+        steps("Schließe in Bambu Studio den Test. " + discard, openProfile, "Trage bei der maximalen Volumengeschwindigkeit " + P(vol.wert) + " ein und speichere das Profil.")),
         important("Steht im Profil noch 200, sind die Testwerte noch da. Verwirf sie zuerst und trage dann dein Ergebnis ein."),
-        button(SAVED, () => set(done(run, "vol")))];
+        unten(button(SAVED, () => set(done(run, "vol"))))];
     },
     fertig({ c, at, run, v, set }) {
       const st = (k, name, value, sub) => row({ name, sub: run.skip?.[k] ? (value ? "Der Wert auf der Karte bleibt" : "") : sub, value: run.skip?.[k] ? "" : value || "", state: run.skip?.[k] ? "Übersprungen" : run.pruefen?.[k] ? "Neu prüfen" : value ? "" : "Fehlt", tone: "warn", onclick: () => jump(k) });
-      const jump = async (k) => { if (await ask(NAMES[k], "Möchtest du diesen Schritt wiederholen? Die anderen Ergebnisse bleiben erhalten.", [["ja", "Wiederholen", ""], ["", "Zurück"]])) set({ stand: k === "temp" && known(c, at)?.card.id !== c.id && known(c, at) ? "bekannt" : FIRST[k], nur: "ja", fertig: undefined, ...(k === "k" ? { k: { ...run.k, a: undefined, b: undefined, von: undefined, bis: undefined, fa: undefined, fb: undefined } } : {}), ...(k === "fluss" ? { fluss: { ...run.fluss, m: undefined, kontrolle: undefined } } : {}), ...(k === "vol" ? { vol: { ...run.vol, plan: undefined } } : {}) }); };
+      const jump = (k) => again({ c, at, run, set }, k);
       const t = run.temp, yes = v.kalibriert === "ja" && run.fertig, on = (x) => (x ? "Am " + de(x) : "");
       return [box(yes ? "Kalibrierung abgeschlossen" : "Bitte gleiche diese Werte noch einmal mit Bambu Studio ab", text(yes ? "Abgeschlossen am " + de(run.fertig) + ". Die Werte stehen auf der Karte des Filaments." : "Öffne Bambu Studio und vergleiche jede Zahl. Erst danach übernimmt die Filamentbibliothek sie auf die Karte des Filaments.")),
         group("Im Filamentprofil", st("temp", "Temperatur der Düse", t?.am ? pair(t.d1, t.d, " °C") : "", t?.am ? "Druckbett " + pair(t.b1, t.b, " °C") + (t.art === "serie" ? " · von " + t.von : "") : ""), st("fluss", "Flussverhältnis", run.fluss?.neu && P(run.fluss.neu), "Wand " + run.fluss?.mittel + " mm · " + on(run.fluss?.am)), st("vol", "Max. Volumengeschwindigkeit", run.vol?.wert && P(run.vol.wert) + " mm³/s", (run.vol?.offen ? "Vorläufig · " : "Fehler bei " + run.vol?.hoehe + " mm · ") + on(run.vol?.am))),
         group("Unter „Gerät“ beim Filament im AMS", st("k", "K-Wert", run.k?.wert, on(run.k?.am))),
         note("Tippe auf einen Wert, um den Schritt zu wiederholen."),
         run.k?.wert && note("Damit dein K-Wert gilt: " + flowOff),
-        !yes && button("Alles stimmt, Kalibrierung abschließen", async () => {
+        group("", troubleRow()),
+        unten(yes ? button("Zum Filament", () => go("filament/" + enc(c.id))) : button("Kalibrierung abschließen", async () => {
           const open = ["temp", "k", "fluss", "vol"].filter((k) => run.pruefen?.[k] || run.skip?.[k] || !({ temp: t?.am, k: run.k?.wert, fluss: run.fluss?.neu, vol: run.vol?.wert })[k]).map((k) => NAMES[k]);
           if (open.length && !await ask("Noch nicht alles getestet", "Offen: " + open.join(", ") + ".", [["", "Zurück", ""], ["ja", "Trotzdem abschließen"]])) return;
           if (put(c, at, { fertig: today() }, { ...results(run, v), kalibriert: "ja" })) { toast("Kalibrierung abgeschlossen."); move(); }
-        }),
-        button("Zum Filament", () => go("filament/" + enc(c.id)), "soft"), group("", troubleRow()),
-        button("Ganz neu kalibrieren", async () => { if (await ask("Neu kalibrieren?", "Der Ablauf beginnt von vorn. Die Druckwerte auf der Karte bleiben, bis du die neue Kalibrierung abschließt.", [["ja", "Neu beginnen", ""], ["", "Zurück"]])) { const mine = runs(c.id); if (write([[KEY + c.id, without(mine, slotOf(at))]])) move(); } }, "plain")];
+        }), !yes && button("Zum Filament", () => go("filament/" + enc(c.id)), "soft"), yes && button("Ganz neu kalibrieren", async () => { if (await ask("Neu kalibrieren?", "Der Ablauf beginnt von vorn. Die Druckwerte auf der Karte bleiben, bis du die neue Kalibrierung abschließt.", [["ja", "Neu beginnen", ""], ["", "Zurück"]])) { const mine = runs(c.id); if (write([[KEY + c.id, without(mine, slotOf(at))]])) turn(c); } }, "plain"))];
     },
   };
 
