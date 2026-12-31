@@ -1530,7 +1530,9 @@
   document.addEventListener("visibilitychange", checkQuietly); window.addEventListener("focus", checkQuietly); setTimeout(checkQuietly, 1500);
   /* ---------- Neuerungen ---------- */
   // Das Wichtigste zuerst, höchstens fünf Punkte. Bei jeder neuen Version vorn einen Eintrag ergänzen.
-  const NEWS = [[114, "1.29", [
+  const NEWS = [[115, "1.30", [
+    ["Neues App-Symbol", "Ein Ordner mit blauer Rolle. Siehst du am iPhone noch das alte Symbol, lösche es vom Home-Bildschirm und füge die App in Safari neu hinzu."]]],
+  [114, "1.29", [
     ["Schönere Lasche am iPhone", "Die Lasche über der Menüleiste geht jetzt weich in die Leiste über."]]],
   [113, "1.28", [
     ["Wie ein Aktenordner", "Du öffnest etwas, und die passenden Register klappen auf. Links am Mac, oben am iPhone."],

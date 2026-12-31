@@ -1,7 +1,7 @@
 // Hält die App offline verfügbar. Online gilt immer die neueste Fassung.
-const CACHE = "filament-114", PREFIX = "filament-";
-const FILES = ["./", "./index.html", "./app.css?v=114", "./karten.js?v=114", "./daten.js?v=114", "./farben.js?v=114", "./bambu.js?v=114", "./hersteller.js?v=114", "./filament-privacy.js?v=36", "./filament-qrcode.js", "./filament-jsqr.js",
-  "./filament-label-core.js?v=114", "./filament-config.js?v=38", "./filament-merge.js?v=114", "./filament-sync.js?v=114", "./manifest.webmanifest", "./kalibrieren.js?v=114", "./hilfe.js?v=114", "./flaeche.js?v=114", "./rahmen.js?v=114", "./app.js?v=114", "./figtree.woff2", "./figtree-ext.woff2", "./etikett.html", "./etikett.js?v=114", "./Kalibrierwuerfel.stl", "./icon-180.png", "./icon-192.png"];
+const CACHE = "filament-115", PREFIX = "filament-";
+const FILES = ["./", "./index.html", "./app.css?v=115", "./karten.js?v=115", "./daten.js?v=115", "./farben.js?v=115", "./bambu.js?v=115", "./hersteller.js?v=115", "./filament-privacy.js?v=36", "./filament-qrcode.js", "./filament-jsqr.js",
+  "./filament-label-core.js?v=115", "./filament-config.js?v=38", "./filament-merge.js?v=115", "./filament-sync.js?v=115", "./manifest.webmanifest", "./kalibrieren.js?v=115", "./hilfe.js?v=115", "./flaeche.js?v=115", "./rahmen.js?v=115", "./app.js?v=115", "./figtree.woff2", "./figtree-ext.woff2", "./etikett.html", "./etikett.js?v=115", "./Kalibrierwuerfel.stl", "./icon-180.png", "./icon-192.png"];
 // Hilfeseiten: Fehlt eine, bleibt die App trotzdem offline nutzbar.
 const HELP = ["./ams-hilfe.html", "./datenschutz.html", "./drittanbieter.html", "./filament.css?v=37", "./ios.css?v=37", "./LICENSE-qrcode.txt", "./LICENSE-jsQR.txt", "./LICENSE-Figtree.txt"];
 self.addEventListener("install", (e) => e.waitUntil(caches.open(CACHE).then((c) => Promise.all([c.addAll(FILES.map((f) => new Request(f, { cache: "reload" }))), ...HELP.map((f) => c.add(new Request(f, { cache: "reload" })).catch(() => {}))])).then(() => self.skipWaiting())));
