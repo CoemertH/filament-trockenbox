@@ -1530,7 +1530,9 @@
   document.addEventListener("visibilitychange", checkQuietly); window.addEventListener("focus", checkQuietly); setTimeout(checkQuietly, 1500);
   /* ---------- Neuerungen ---------- */
   // Das Wichtigste zuerst, höchstens fünf Punkte. Bei jeder neuen Version vorn einen Eintrag ergänzen.
-  const NEWS = [[113, "1.28", [
+  const NEWS = [[114, "1.29", [
+    ["Schönere Lasche am iPhone", "Die Lasche über der Menüleiste geht jetzt weich in die Leiste über."]]],
+  [113, "1.28", [
     ["Wie ein Aktenordner", "Du öffnest etwas, und die passenden Register klappen auf. Links am Mac, oben am iPhone."],
     ["Ein Blatt je Aufgabe", "Großes Bild, wenig Text, der wichtigste Knopf immer unten rechts."],
     ["Filament neu geordnet", "Rolle, Trocknen, Druckwerte, Etikett und Angaben liegen direkt nebeneinander."],

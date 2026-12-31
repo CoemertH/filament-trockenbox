@@ -20,13 +20,19 @@ window.Rahmen = ({ h, key, pick }) => {
       const R = BIG, r = 14, T = tools.offsetTop + tools.offsetHeight + 11, there = nav.offsetHeight > 0, y = there ? t - nav.offsetHeight + off : t, gone = !sel || !there || off >= deep() - 1;
       d = "M0 " + (T + R) + arc(R, 1, -1) + "H" + (w - R) + arc(R, 1, 1);
       if (!there) d += "V" + t + "H0";
-      else if (gone) d += "V" + (y - R) + arc(R, -1, 1) + "H" + R + arc(R, -1, -1);
       else {
-        const l = sel.offsetLeft, e = l + sel.offsetWidth, b = y + sel.offsetTop + sel.offsetHeight, L = l < 2, Z = e > w - 2;
-        d += (Z ? "V" + (b - r) + arc(r, -1, 1) : "V" + (y - R) + arc(R, -1, 1) + "H" + (e + W) + arc(W, -1, 1, true) + "V" + (b - r) + arc(r, -1, 1)) + "H" + ((L ? 0 : l) + r) + arc(r, -1, -1) + (L ? "" : "V" + (y + W) + arc(W, -1, -1, true) + "H" + R + arc(R, -1, -1));
+        // Die Lasche wächst mit weichen Füßen aus der Leiste. Liegt der helle Reiter direkt daneben, ist seine Kante zugleich die der Lasche.
+        const m = w / 2, H = 27, q = 13, l = gone ? 0 : sel.offsetLeft, e = gone ? 0 : l + sel.offsetWidth, b = gone ? 0 : y + sel.offsetTop + sel.offsetHeight, L = l < 2, Z = e > w - 2;
+        const free = !gone && l < m && e > m, near = 2 * W + 4, atR = !gone && l >= m && l - m - 48 < near, atL = !gone && e <= m && m - 48 - e < near, wr = atR ? l : m + 48, wl = atL ? e : m - 48;
+        const up = arc(W, -1, -1) + "V" + (y - H + q) + arc(q, -1, -1, true), down = "H" + (wl + q) + arc(q, -1, 1, true) + "V" + (y - W) + arc(W, -1, 1), corner = "V" + (y - R) + arc(R, -1, 1), end = "H" + R + arc(R, -1, -1);
+        const foot = arc(r, -1, 1) + "H" + ((L ? 0 : l) + r) + arc(r, -1, -1), into = "H" + (e + W) + arc(W, -1, 1, true), out = "V" + (y + W) + arc(W, -1, -1, true), over = "H" + (wr + W) + up;
+        if (gone) d += corner + over + down + end;
+        else if (free) d += corner + into + "V" + (b - r) + foot + out + end;
+        else if (e <= m) d += corner + over + (atL ? "H" + (wl + q) + arc(q, -1, 1, true) : down + into) + "V" + (b - r) + foot + (L ? "" : out + end);
+        else d += (Z ? "" : corner + into) + "V" + (b - r) + foot + (atR ? "V" + (y - H + q) + arc(q, -1, -1, true) : out + over) + down + end;
+        grip.classList.toggle("frei", free); grip.style.left = wl + "px"; grip.style.width = wr - wl + "px";
       }
       nav.style.transform = off ? "translateY(" + off + "px)" : "";
-      grip.classList.toggle("frei", !gone && sel.offsetLeft < w / 2 + 48 && sel.offsetLeft + sel.offsetWidth > w / 2 - 48);
     }
     // Hinter dem hellen Reiter soll die Seite nicht durchscheinen.
     svg.firstElementChild.setAttribute("d", side() ? "" : "M0 " + (t - nav.offsetHeight + off) + "H" + w + "V" + t + "H0Z");
