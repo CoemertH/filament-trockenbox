@@ -186,9 +186,9 @@ window.Daten = (() => {
     const usedIn = (id) => { if (!taken.has(id)) taken.set(id, new Set(everyone.filter((x) => x.roll.locationId === id && !moving.some(([k]) => k === x.key)).map((x) => x.roll.fach))); return taken.get(id); };
     for (const [key, change] of moving) {
       const [cid, rid] = key.split("|"), old = stock(cid).find((r) => r.id === rid), now = { ...old, ...change };
-      if (!old || now.archived || !slotCount(now.locationId)) continue;
+      if (!old || now.archived || !(slotCount(now.locationId) || holder(now.locationId))) continue;
       const wish = change.fach ?? (now.locationId === old.locationId ? old.fach : undefined), used = usedIn(now.locationId);
-      if (Number.isInteger(wish) && wish >= 1 && wish <= slotCount(now.locationId) && !used.has(wish)) { used.add(wish); nr.set(key, wish); }
+      if (wish === HOLD ? holder(now.locationId) && !used.has(wish) : Number.isInteger(wish) && wish >= 1 && wish <= slotCount(now.locationId) && !used.has(wish)) { used.add(wish); nr.set(key, wish); }
       else later.push([key, now.locationId]);
     }
     // Wer in den Drucker geht, behält seinen festen Platz. Den bekommt im selben Zug keine andere Rolle.
@@ -218,14 +218,33 @@ window.Daten = (() => {
   // Reihenfolge: das Feld reihe, das die Person selbst festlegt. Ohne es stehen Lagerorte vor Druckern, wie angelegt.
   const rank = (p) => (Number.isFinite(p.reihe) ? p.reihe : p.drucker ? 2e6 : 1e6);
   const places = () => [...read(PLACES, [], (v) => isList(v) && v.every((p) => typeof p.name === "string"))].sort((a, b) => rank(a) - rank(b));
-  const placeName = (id) => places().find((p) => p.id === id)?.name ?? "Ohne Lagerort";
+  const placeName = (id) => places().find((p) => p.id === id)?.name ?? "Ohne Lagerplatz";
+  /* Ein Drucker besteht aus Einheiten: feste Fächer, AMS oder AMS HT. Die Plätze laufen durch, die erste Einheit beginnt bei 1.
+     nr und kennung kommen vom Drucker und dienen nur dem Abgleich. Angezeigt wird der Name, den die Person vergibt.
+     Der Spulenhalter (halter) ist ein Platz für sich mit der festen Nummer HOLD. Er zählt nie zu den Fächern. */
+  const HOLD = 900, placeOf = (p) => (typeof p === "string" ? places().find((x) => x.id === p) : p), holder = (p) => { const x = placeOf(p); return !!x?.drucker && x.halter === true; };
+  // Bisher stand nur eine Zahl da: 7 und 9 sind feste Fächer, sonst sind es AMS mit je 4 Fächern.
+  const guess = (n) => (!(n > 0) ? [] : n === 7 || n === 9 ? [{ art: "fest", n, name: "" }] : [...Array.from({ length: Math.floor(n / 4) }, (_, i) => ({ art: "ams", n: 4, name: "AMS " + (i + 1) })), ...(n % 4 ? [n % 4 === 1 && n > 4 ? { art: "ht", n: 1, name: "AMS HT" } : { art: "ams", n: n % 4, name: "AMS " + (Math.floor(n / 4) + 1) }] : [])]);
+  function units(p) {
+    p = placeOf(p); if (!p?.drucker) return [];
+    const n = parseInt(p.platz, 10), l = Array.isArray(p.einheiten) ? p.einheiten.filter((u) => u && Number.isInteger(u.n) && u.n > 0) : guess(n);
+    let at = 0; return l.map((u) => { const x = { ...u, von: at + 1 }; at += u.n; return x; });
+  }
+  // Neue Einheiten eines Druckers. Die Zahl der Plätze ergibt sich daraus.
+  const unitsWrite = (id, list, more = {}) => [PLACES, places().map((p) => (p.id === id ? { ...p, ...more, einheiten: list.map(({ von, ...u }) => u), platz: String(list.reduce((n, u) => n + u.n, 0)) } : p))];
+  // So heißt ein Platz überall: S01 im Lagerort, „AMS 2 · 1“ oder „Platz 3“ am Drucker.
+  function slotName(id, nr) {
+    if (Number(nr) === HOLD) return "Spulenhalter";
+    const k = slotCode(id, nr); if (k) return k;
+    const l = units(id), u = l.length > 1 && l.find((x) => nr >= x.von && nr < x.von + x.n); return u ? u.name + (u.n > 1 ? " · " + (nr - u.von + 1) : "") : "Platz " + nr;
+  }
   // Freie Plätze: null heißt, es wurde keine Zahl angegeben. Negativ heißt überfüllt.
   function free(id, rolls = allRolls()) {
-    const n = parseInt(places().find((p) => p.id === id)?.platz, 10);
+    const p = placeOf(id), n = Array.isArray(p?.einheiten) ? slotCount(id) : parseInt(p?.platz, 10);
     if (!Number.isInteger(n)) return null;
     // Reserviert ist der Platz einer Rolle, die gerade im Drucker oder in einem Projekt ist.
     const { size, at, back } = slots(id, rolls);
-    return n - rolls.filter((x) => x.roll.locationId === id).length - [...back.keys()].filter((k) => k <= size && !at.has(k)).length;
+    return n - rolls.filter((x) => x.roll.locationId === id && at.get(HOLD) !== x).length - [...back.keys()].filter((k) => k <= size && !at.has(k)).length;
   }
   // Nummerierte Plätze: 1 bis zur Zahl, die beim Lagerort steht. Ohne Zahl gibt es keine Nummern.
   // Ein Drucker (Feld drucker) ist nur ein vorübergehender Platz: kein Kürzel, nie auf dem Etikett.
@@ -238,12 +257,12 @@ window.Daten = (() => {
     const list = [t[0], ...[...t.slice(1)].map((x) => t[0] + x), ...Array.from({ length: 99 }, (_, i) => t[0] + (i + 2))];
     return list.find((x) => !used.has(x)) ?? "";
   }
-  const slotCount = (id) => { const n = parseInt(places().find((p) => p.id === id)?.platz, 10); return n > 0 ? n : 0; };
+  const slotCount = (id) => { const p = placeOf(id); if (Array.isArray(p?.einheiten)) return units(p).reduce((m, u) => m + u.n, 0); const n = parseInt(p?.platz, 10); return n > 0 ? n : 0; };
   // Belegung eines Lagerorts. Doppelte oder zu hohe Nummern gelten als „ohne Nummer“.
   function slots(id, rolls = allRolls()) {
-    const size = slotCount(id), at = new Map(), rest = [], back = new Map();
+    const size = slotCount(id), hold = holder(id), at = new Map(), rest = [], back = new Map();
     for (const x of rolls) {
-      if (x.roll.locationId === id) { const n = x.roll.fach; if (Number.isInteger(n) && n >= 1 && n <= size && !at.has(n)) at.set(n, x); else rest.push(x); }
+      if (x.roll.locationId === id) { const n = x.roll.fach; if (Number.isInteger(n) && n >= 1 && (n <= size || (hold && n === HOLD)) && !at.has(n)) at.set(n, x); else rest.push(x); }
       else if (x.roll.heim === id && x.roll.heimfach) back.set(Number(x.roll.heimfach), x);
     }
     return { size, at, rest, back };
@@ -421,7 +440,7 @@ window.Daten = (() => {
   function before() { try { const v = JSON.parse(text("vorher")); return v && (probe || v.konto === undefined || v.konto === owner) ? v : null; } catch { return null; } }
 
   return { konto, before, probe, P, plan, save, read, text, keys, plain, today, COLORS, MATERIALS, VENDORS: Object.keys(VENDORS), vendorName, brandIn, colorHex, material, records, cardOf, cards, card, label, shortCode, fromCode, sameCard, fullTitle, cardWrite, cardPatch, removeCard,
-    ROLLS, STOCK, PLACES, PRINTERS, PROJECTS, LINKS, stock, STEPS, weighed, useUp, full, guessed, percent, level, fill, restText, gramsLeft, newRoll, newRolls, slots, slotMap, slotCount, CODE, placeCode, slotCode, suggestCode, lastDry, rollWrites, allRolls, buy, buyWrite, places, placeName, free, freeText,
+    ROLLS, STOCK, PLACES, PRINTERS, PROJECTS, LINKS, stock, STEPS, weighed, useUp, full, guessed, percent, level, fill, restText, gramsLeft, newRoll, newRolls, slots, slotMap, slotCount, HOLD, holder, units, unitsWrite, slotName, CODE, placeCode, slotCode, suggestCode, lastDry, rollWrites, allRolls, buy, buyWrite, places, placeName, free, freeText,
     capacity, emptyMark, SIZES, mm, sized, mixed, cardSizes, chosenSizes, PLATES, plateKey, meta, metaWrite, ownPrinters, printers, rawNozzles, nozzles, nozzleText, profileKey, profile, profiles, sources, hasValues, kValue, state, links, projects, enough, all, checkBackup, restore,
     broken: () => broken.size > 0 };
 })();
