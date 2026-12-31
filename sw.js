@@ -1,9 +1,9 @@
 // Hält die App offline verfügbar. Online gilt immer die neueste Fassung.
-const CACHE = "filament-109", PREFIX = "filament-";
-const FILES = ["./", "./index.html", "./app.css?v=109", "./karten.js?v=109", "./daten.js?v=109", "./farben.js?v=109", "./bambu.js?v=109", "./hersteller.js?v=109", "./filament-privacy.js?v=36", "./filament-qrcode.js", "./filament-jsqr.js",
-  "./filament-label-core.js?v=109", "./filament-config.js?v=38", "./filament-merge.js?v=109", "./filament-sync.js?v=109", "./manifest.webmanifest", "./kalibrieren.js?v=109", "./hilfe.js?v=109", "./flaeche.js?v=109", "./app.js?v=109", "./etikett.html", "./etikett.js?v=109", "./Kalibrierwuerfel.stl", "./icon-180.png", "./icon-192.png"];
+const CACHE = "filament-110", PREFIX = "filament-";
+const FILES = ["./", "./index.html", "./app.css?v=110", "./karten.js?v=110", "./daten.js?v=110", "./farben.js?v=110", "./bambu.js?v=110", "./hersteller.js?v=110", "./filament-privacy.js?v=36", "./filament-qrcode.js", "./filament-jsqr.js",
+  "./filament-label-core.js?v=110", "./filament-config.js?v=38", "./filament-merge.js?v=110", "./filament-sync.js?v=110", "./manifest.webmanifest", "./kalibrieren.js?v=110", "./hilfe.js?v=110", "./flaeche.js?v=110", "./rahmen.js?v=110", "./app.js?v=110", "./figtree.woff2", "./figtree-ext.woff2", "./etikett.html", "./etikett.js?v=110", "./Kalibrierwuerfel.stl", "./icon-180.png", "./icon-192.png"];
 // Hilfeseiten: Fehlt eine, bleibt die App trotzdem offline nutzbar.
-const HELP = ["./ams-hilfe.html", "./datenschutz.html", "./drittanbieter.html", "./filament.css?v=37", "./ios.css?v=37", "./LICENSE-qrcode.txt", "./LICENSE-jsQR.txt"];
+const HELP = ["./ams-hilfe.html", "./datenschutz.html", "./drittanbieter.html", "./filament.css?v=37", "./ios.css?v=37", "./LICENSE-qrcode.txt", "./LICENSE-jsQR.txt", "./LICENSE-Figtree.txt"];
 self.addEventListener("install", (e) => e.waitUntil(caches.open(CACHE).then((c) => Promise.all([c.addAll(FILES.map((f) => new Request(f, { cache: "reload" }))), ...HELP.map((f) => c.add(new Request(f, { cache: "reload" })).catch(() => {}))])).then(() => self.skipWaiting())));
 self.addEventListener("activate", (e) => e.waitUntil(caches.keys()
   .then((keys) => Promise.all(keys.filter((k) => k.startsWith(PREFIX) && k !== CACHE).map((k) => caches.delete(k))))

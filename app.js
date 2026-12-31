@@ -1,7 +1,7 @@
 // Anzeige der Filamentbibliothek. Jede Seite hat eine Aufgabe, die Adresse nach # bestimmt die Seite.
 (() => {
   "use strict";
-  const D = window.Daten, view = document.getElementById("view"), title = document.getElementById("title"), back = document.getElementById("back"), plus = document.getElementById("plus"), gear = document.getElementById("gear"), sync = document.getElementById("ams-sync"); sync.remove(); sync.hidden = false; sync.append(Object.assign(document.createElement("span"), { textContent: "Aktualisieren" }), document.createElement("i"));
+  const D = window.Daten, view = document.getElementById("view"), title = document.getElementById("title"), back = document.getElementById("back"), plus = document.getElementById("plus"), helpLink = document.getElementById("help"), gear = document.getElementById("gear"), sync = document.getElementById("ams-sync"); sync.remove(); sync.hidden = false; sync.append(Object.assign(document.createElement("span"), { textContent: "Aktualisieren" }), document.createElement("i"));
   const phone = /iPhone|iPad|Android/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform));
 
   /* ---------- Bausteine ---------- */
@@ -63,6 +63,20 @@
   // Kleines Zeichen aus festen Linien, nie aus Eingaben.
   const icon = (d) => { const e = h("span", { class: "icon", "aria-hidden": "true" }); e.innerHTML = '<svg viewBox="0 0 24 24"><path d="' + d + '"/></svg>'; return e; };
   const note = (...t) => h("p", { class: "note" }, ...t);
+
+  /* Kästen mit Rollen, überall gleich. items: fertige Felder oder { card, ... } für tileOf. */
+  function tileOf({ card, level, name, lines = [], state, tone, href, onclick, key }) {
+    const kids = [reel(card, level ?? cardLevel(card)), h("strong", {}, name ?? card.color), lines.filter(Boolean).map((x) => h("small", {}, x)), state && h("em", { class: tone ?? "" }, state)], props = { class: "slot", title: D.label(card), "aria-label": [D.label(card), ...lines, state].filter((x) => typeof x === "string" && x).join(", "), ...(key ? { "data-key": key, draggable: "false" } : {}) };
+    return href ? h("a", { ...props, href: "#" + href }, kids) : h("button", { ...props, type: "button", onclick }, kids);
+  }
+  function kiste(name, items, { href, side, empty, min = 2 } = {}) {
+    const n = Math.max(min, Math.min(items.length, 12));
+    return h("section", { class: "list kiste", style: "--n:" + n }, h("div", { class: "row place-head" }, href ? h("a", { class: "box-name", href: "#" + href }, name) : h("h2", { class: "box-name" }, name), side && h("small", { class: "neben" }, side)),
+      items.length ? h("div", { class: "felder" }, items.map((x) => (x instanceof Node ? x : tileOf(x)))) : h("p", { class: "leer" }, empty ?? "Leer"));
+  }
+  const kisten = (...list) => h("div", { class: "kisten" }, ...list);
+  const newBox = (text, onclick) => h("button", { type: "button", class: "neu-kasten", onclick }, "+ " + text);
+  const work = (text, onclick, cls = "") => h("button", { type: "button", class: cls, onclick }, text);
 
   let toastTimer;
   function toast(text, undo) {
@@ -129,17 +143,13 @@
   }
   // Rollen ohne Restmenge fallen überall auf, bis sie angegeben ist.
   const openAmounts = () => D.allRolls().filter((x) => !D.level(x.roll)), OPEN = "Menge offen", openTag = () => h("span", { class: "amount" }, OPEN);
-  function amountHint() {
-    const n = openAmounts().length;
-    return n > 0 && group("", row({ name: "Restmenge fehlt bei " + rollCount(n), sub: "Jetzt angeben", href: "mengen" }));
-  }
   function pageAmounts() {
-    head("Restmenge", stockView, "", "", "Bestand");
-    const list = openAmounts();
-    if (!list.length) return [note("Bei allen Rollen ist die Restmenge angegeben."), button("Zum Bestand", () => go(stockView))];
-    return [note("Wie viel ist noch auf den Rollen? Geschätzt reicht."), ...list.map((x) => { const box = h("div", { class: "card" }), pic = reel(x.card, "");
-      box.append(h("div", { class: "row-pick" }, pic, h("span", { class: "row-main" }, h("strong", {}, [brandOf(x.card), x.card.name, x.card.color].join(" · ")), h("small", {}, spot(x.roll, x.key, D.slotMap())))),
-        segment(LEFT, "", (v) => { if (write(D.rollWrites(new Map([[x.key, amount(v)]])))) pic.querySelector(".spool").replaceWith(spool(x.card.hex, v)); }, "Restmenge " + x.card.name + " " + x.card.color)); return box; }), button("Fertig", () => go(stockView))];
+    head("Mengen eintragen");
+    const all = D.allRolls(), open = all.filter((x) => !D.level(x.roll)), done = all.filter((x) => D.level(x.roll)), map = D.slotMap();
+    if (!all.length) return note("Noch keine Rolle im Bestand.");
+    const tile = (x, missing) => ({ card: x.card, level: D.fill(x.roll), lines: [brandOf(x.card), x.card.name], state: missing ? spot(x.roll, x.key, map) || "Ohne Lagerplatz" : D.restText(x.roll), onclick: () => changeAmount(x.card, x.roll) });
+    return [note(open.length ? "Tippe auf eine Rolle und gib an, wie viel noch drauf ist. Geschätzt reicht." : "Bei allen Rollen ist die Restmenge angegeben."),
+      kisten(open.length > 0 && kiste("Menge fehlt", open.map((x) => tile(x, true))), done.length > 0 && kiste("Eingetragen", done.map((x) => tile(x))))];
   }
   // Belegung oben im Bestand: grün, solange alles passt, sonst rot.
   function capacityLine() {
@@ -149,11 +159,15 @@
     return h("p", { class: "capacity " + (over ? "over" : "fits") }, h("b", {}, rolls + " von " + slots), " Lagerplätzen", over && " · " + (rolls - slots) + " zu viel");
   }
   // Filamente ohne Rolle: noch nie eine gehabt, leer geworden oder von Leon ausgeblendet.
-  let showHidden = false;
-  function withoutRolls(list, make = (c) => cardRow(c, new Map())) {
-    const never = list.filter((c) => !c.hidden && !c.all.length), empty = list.filter((c) => !c.hidden && c.all.length), hidden = list.filter((c) => c.hidden);
-    return [never.length > 0 && group("Noch keine Rolle", never.map(make), row({ name: never.length === 1 ? "Rolle dafür anlegen" : "Für alle eine Rolle anlegen", link: true, onclick: () => firstRolls(never) })), empty.length > 0 && group("Leer", empty.map(make)),
-      hidden.length > 0 && group("", row({ name: (showHidden ? "Ausgeblendete verbergen" : "Ausgeblendete zeigen") + " (" + hidden.length + ")", link: true, onclick: () => { showHidden = !showHidden; render(); } }), showHidden && hidden.map(make))].filter(Boolean);
+  const gone = (c) => ({ card: c, lines: [brandOf(c), c.name], state: badge(c)[0], tone: badge(c)[1], href: "filament/" + enc(c.id), ...(c.all.length ? { key: "leer:" + c.id } : {}) });
+  function withoutRolls(list) {
+    const never = list.filter((c) => !c.hidden && !c.all.length), empty = list.filter((c) => !c.hidden && c.all.length); if (!never.length && !empty.length) return null;
+    return kisten(never.length > 0 && kiste("Noch keine Rolle", [...never.map(gone), h("button", { type: "button", class: "slot slot-neu", onclick: () => firstRolls(never) }, h("span", { class: "spool", "aria-hidden": "true" }), h("strong", {}, never.length === 1 ? "Rolle dafür anlegen" : "Für alle eine Rolle anlegen"))]), empty.length > 0 && kiste("Leer", empty.map(gone)));
+  }
+  const hiddenCards = () => D.cards().filter((c) => !c.rolls.length && c.hidden);
+  function pageHidden() {
+    head("Ausgeblendete"); const list = hiddenCards();
+    return list.length ? [note("Öffne ein Filament, um es wieder anzuzeigen."), kisten(kiste("Ausgeblendet", list.map(gone)))] : note("Kein Filament ist ausgeblendet.");
   }
   // Je eine Rolle mit offener Menge und ohne Lagerort. Beides gibt die Person danach selbst an.
   function firstRolls(list) {
@@ -162,17 +176,21 @@
   }
   const openRoll = (place) => { const { rest, ...x } = D.newRoll(place); return x; };
   const cardRow = (c, map) => { const [state, tone] = badge(c); return row({ card: c, level: cardLevel(c), name: c.name, sub: [[brandOf(c), c.color].filter(Boolean).join(" · "), c.rolls.some((x) => !D.level(x)) && openTag()], value: cardSpot(c, map), state, tone, href: "filament/" + enc(c.id) }); };
-  let stockView = "bestand", filter = "", only = "", maker = "";
+  let foot = null, stockView = "bestand", filter = "", only = "", maker = "";
   const stockTabs = (on) => segment([["l", "Nach Lagerort"], ["f", "Nach Filament"]], on, (v) => go(v === "f" ? "bestand/filament" : "bestand/lagerort", true), "Ansicht");
-  // Was bei den Lagerorten noch fehlt, steht in beiden Ansichten oben.
-  function placeHints() {
-    const all = shelfPlaces(), open = all.filter((p) => p.platz === undefined), bare = all.filter((p) => !D.placeCode(p.id)), names = (l) => l.map((p) => p.name).join(", ");
-    if (!all.length) return group("", row({ name: "Lagerort einrichten", sub: "Dann weißt du immer, wo eine Rolle liegt", href: "einstellungen/lagerorte" }));
-    if (open.length) return group("", row({ name: "Wie viele Rollen passen hinein?", sub: names(open) + ": Platz und Kürzel angeben", href: "einstellungen/lagerorte" }));
-    return bare.length > 0 && group("", row({ name: "Kürzel vergeben", sub: names(bare) + ": steht dann auf den Etiketten, zum Beispiel S01", href: "einstellungen/lagerorte" }));
+  /* Mitteilungen: Was noch offen ist. tab sagt, an welchem Reiter die rote Zahl steht. Am iPhone stehen sie auf dessen Seite. */
+  function notices() {
+    if (document.documentElement.dataset.gate !== undefined || !D.cards().length) return [];
+    const all = shelfPlaces(), open = all.filter((p) => p.platz === undefined), bare = all.filter((p) => !D.placeCode(p.id)), names = (l) => l.map((p) => p.name).join(", "), n = openAmounts().length, place = "einstellungen/lagerorte", printers = D.places().filter(canSync);
+    return [...K.open().map((x) => ({ id: "kal:" + x.id, tab: 2, name: "Kalibrierung fortsetzen", sub: x.sub, href: x.href })),
+      !all.length ? { id: "ort", tab: 4, name: "Lagerort einrichten", sub: "Dann weißt du immer, wo eine Rolle liegt", href: place } : open.length ? { id: "platz", tab: 4, name: "Wie viele Rollen passen hinein?", sub: names(open), href: place } : bare.length && { id: "kuerzel", tab: 4, name: "Kürzel vergeben", sub: names(bare) + ": steht dann auf den Etiketten", href: place },
+      n > 0 && { id: "menge", tab: 4, name: "Restmenge fehlt bei " + rollCount(n), sub: "Jetzt angeben", href: "mengen" },
+      // Solange das Hilfsprogramm fehlt, erinnert die App daran (Leons Wunsch).
+      !phone && printers.length > 0 && !printers.some((p) => D.meta(p.drucker).amsId) && { id: "hilfsprogramm", tab: 4, name: "Hilfsprogramm einrichten", sub: "Dann siehst du von allein, welche Rolle wo liegt und wie viel noch drauf ist", href: amsSetup }].filter(Boolean);
   }
+  function news(tab) { const l = FRAME.side() ? [] : notices().filter((n) => n.tab === tab); if (!l.length) return null; const g = group("", l.map((n) => row(n))); g.classList.add("mitteilung"); return g; }
   function pageStock() {
-    head("Bestand", "", "anlegen", "Filament anlegen");
+    head("Bestand");
     const all = D.cards(), map = D.slotMap();
     if (!all.length) return pageWelcome();
     const results = h("div"), chips = h("div", { class: "chips", role: "group", "aria-label": "Filter" });
@@ -182,7 +200,7 @@
     function draw() {
       const hits = all.filter((c) => (!filter || badge(c)[0] === filter) && (!only || c.material === only) && (!maker || (c.vendor || "-") === maker));
       const have = hits.filter((c) => c.rolls.length), none = hits.filter((c) => !c.rolls.length);
-      results.replaceChildren(...[have.length && group("", have.map((c) => cardRow(c, map))), ...withoutRolls(none), !hits.length && note("Nichts gefunden.")].filter(Boolean));
+      results.replaceChildren(...[have.length > 0 && kisten([...new Set(have.map((c) => c.material))].sort((a, b) => a.localeCompare(b, "de")).map((m) => kiste(m, have.filter((c) => c.material === m).map((c) => { const [state, tone] = badge(c); return { card: c, lines: [brandOf(c), c.name, cardSpot(c, map), c.rolls.some((x) => !D.level(x)) && openTag()], state, tone, href: "filament/" + enc(c.id) }; })))), withoutRolls(none), !hits.length && note("Nichts gefunden.")].filter(Boolean));
       for (const b of chips.children) b.setAttribute("aria-pressed", String(b.dataset.value === filter));
     }
     if (counts.size > 1) chips.append(...["", ...counts.keys()].map((s) => h("button", { type: "button", "data-value": s, onclick: () => { filter = s; draw(); } }, s || "Alle")));
@@ -194,9 +212,8 @@
     if (!vendors.includes(maker)) maker = "";
     const by = select([["", "Alle Hersteller"], ...vendors.map((v) => [v, v === "-" ? "Ohne Hersteller" : v])], maker, (v) => { maker = v; draw(); });
     by.setAttribute("aria-label", "Nach Hersteller filtern"); by.className = "search";
-    draw();
-    return [stockTabs("f"), (kinds.length > 1 || vendors.length > 1) && h("div", { class: "find" }, vendors.length > 1 && by, kinds.length > 1 && kind), chips.children.length ? chips : null,
-      placeHints(), K.hint(), amountHint(), results];
+    draw(); foot = () => [stockTabs("f"), h("div", { class: "under" }, capacityLine())];
+    return [(kinds.length > 1 || vendors.length > 1) && h("div", { class: "find" }, vendors.length > 1 && by, kinds.length > 1 && kind), chips.children.length ? chips : null, results];
   }
   /* ---------- Einrichtung: erst Lagerort, dann Drucker, dann Filament ---------- */
   let morePlaces = false, noPrinter = false;
@@ -230,6 +247,12 @@
   const helperAsks = () => group("Diese Fragen kommen gleich", row({ name: "Browser: Zugriff auf Geräte im lokalen Netzwerk?", sub: "Klicke auf „Zulassen“. Sonst findet die App das Hilfsprogramm nicht" }),
     PC ? row({ name: "Windows: Der Computer wurde geschützt", sub: "Windows kennt das Programm nicht. Klicke auf „Weitere Informationen“, dann auf „Trotzdem ausführen“" }) : [row({ name: "Mac: Programm wurde nicht geöffnet", sub: "Apple hat es nicht geprüft. Klicke auf „Fertig“. Dann in den Systemeinstellungen unter „Datenschutz & Sicherheit“ auf „Dennoch öffnen“" }), row({ name: "Mac: Geräte im lokalen Netzwerk finden?", sub: "Klicke auf „Erlauben“. Sonst findet das Hilfsprogramm den Drucker nicht" })]);
   const HELPER_SAFE = "Es liest nur. Es fragt deinen Drucker nach Daten und kann nichts starten, stoppen oder verstellen. Nimm Chrome oder Edge, denn Safari lässt die Verbindung nicht zu.";
+  // Passt die neue Zahl der Plätze zu den Rollen, die schon hier liegen?
+  async function sizeFits(p, size) {
+    const used = p ? D.allRolls().flatMap((x) => { const at = fixedSpot(x, D.slotMap()); return at?.id === p.id ? [at.nr] : []; }).sort((a, b) => a - b) : [], out = used.filter((x) => x > size);
+    if (size && out.length) { toast((out.length === 1 ? "Platz " + slotName(p.id, out[0]) + " ist" : "Die Plätze " + out.map((x) => slotName(p.id, x)).join(", ") + " sind") + " noch belegt oder reserviert. Lege die Rollen zuerst auf andere Plätze."); return false; }
+    return !(!size && used.length && !await ask("Ohne Anzahl keine Platznummern", "Die " + rollCount(used.length) + " hier " + (used.length === 1 ? "verliert ihre" : "verlieren ihre") + " Platznummer, und auf neuen Etiketten steht kein Platz mehr. Trägst du die Anzahl wieder ein, sind die Nummern zurück.", [["ja", "Trotzdem speichern", "plain deep"], ["", "Abbrechen"]]));
+  }
   // Formular für einen Lagerort. Ohne p wird ein neuer angelegt.
   function placeForm(p, done, extra) {
     const name = input({ value: p?.name ?? "", required: true, maxLength: 60, placeholder: "z. B. Schrank" }), n = h("input", { type: "number", min: 1, max: 999, step: 1, inputmode: "numeric", value: p?.platz ?? "", placeholder: "z. B. 12" });
@@ -244,9 +267,7 @@
       const k = sign.value.trim().toUpperCase();
       if (!D.CODE.test(k)) { toast("Das Kürzel darf nur Buchstaben und Zahlen haben."); return sign.focus(); }
       const twin = list.find((x) => x.id !== p?.id && !x.drucker && x.kuerzel === k); if (twin) { toast("Das Kürzel " + k + " hat schon „" + twin.name + "“."); return sign.focus(); }
-      const size = Math.floor(Number(n.value)) || 0, used = p ? D.allRolls().flatMap((x) => { const at = fixedSpot(x, D.slotMap()); return at?.id === p.id ? [at.nr] : []; }).sort((a, b) => a - b) : [], out = used.filter((x) => x > size);
-      if (size && out.length) { toast((out.length === 1 ? "Platz " + slotName(p.id, out[0]) + " ist" : "Die Plätze " + out.map((x) => slotName(p.id, x)).join(", ") + " sind") + " noch belegt oder reserviert. Lege die Rollen zuerst auf andere Plätze."); return n.focus(); }
-      if (!size && used.length && !await ask("Ohne Anzahl keine Platznummern", "Die " + rollCount(used.length) + " hier " + (used.length === 1 ? "verliert ihre" : "verlieren ihre") + " Platznummer, und auf neuen Etiketten steht kein Platz mehr. Trägst du die Anzahl wieder ein, sind die Nummern zurück.", [["ja", "Trotzdem speichern", "plain deep"], ["", "Abbrechen"]])) return;
+      if (!await sizeFits(p, Math.floor(Number(n.value)) || 0)) return n.focus();
       const next = { ...(list.find((x) => x.id === p?.id) ?? p ?? { id: crypto.randomUUID() }), name: t, kuerzel: k, platz: n.value };
       if (write([[D.PLACES, p ? list.map((x) => (x.id === p.id ? next : x)) : [...list, next]]])) { toast("„" + t + "“ gespeichert."); done(next.id); }
     } }, field("Name", name), h("div", { class: "pair" }, h("label", { class: "field" }, h("span", {}, "Kürzel"), sign, example), field("Platz für Rollen", counter(n))), h("div", { class: "actions" }, h("button", { class: "button" + (p ? " soft" : "") }, p ? "Speichern" : "Lagerort anlegen"), extra));
@@ -331,19 +352,6 @@
     const rest = (c) => (c - (n % c || c)), cols = n < 4 ? n : rest(4) <= rest(3) ? 4 : 3;
     return { class: "shelf shelf-even" + (n > 8 ? " shelf-many" : ""), style: "--cols:" + cols + ";--all:" + n + ";--shift:" + (rest(cols) + 1), "data-last": (n % cols) || cols };
   }
-  // Reihenfolge der Kästen im Bestand. Sie gilt auch in allen Auswahllisten.
-  function pageOrder() {
-    head("Reihenfolge", "bestand", "", "", "Bestand");
-    const list = D.places(), move = (i, by) => {
-      const next = [...list], [p] = next.splice(i, 1); next.splice(i + by, 0, p);
-      if (!write([[D.PLACES, next.map((x, n) => ({ ...x, reihe: n + 1 }))]])) return;
-      render(); const b = view.querySelectorAll("[data-order]")[i + by]?.querySelectorAll("button"); (b?.[by < 0 ? 0 : 1]?.disabled ? b[by < 0 ? 1 : 0] : b?.[by < 0 ? 0 : 1])?.focus();
-    };
-    if (!list.length) return note("Lege zuerst einen Lagerort an.");
-    return [note("So stehen die Kästen im Bestand untereinander. Mit den Pfeilen verschiebst du einen Kasten. Die Reihenfolge gilt auf allen deinen Geräten."),
-      group("", list.map((p, i) => h("div", { class: "row", "data-order": p.id }, h("span", { class: "row-main" }, h("strong", {}, p.name), p.drucker && h("small", {}, "Drucker")), [["↑", -1, "nach oben", i === 0], ["↓", 1, "nach unten", i === list.length - 1]].map(([t, by, say, off]) => h("button", { type: "button", class: "arrow", disabled: off, "aria-label": p.name + " " + say, onclick: () => move(i, by) }, t))))),
-      button("Fertig", () => go("bestand"))];
-  }
   // Der Knopf zum Abgleichen steht bei jedem Drucker mit AMS (Leons Wunsch), nur am Mac und PC. Er behält seinen Zustand, wenn die Seite neu gezeichnet wird.
   const syncButtons = new Map(), canSync = (p) => !phone && !!p?.drucker && D.meta(p.drucker).ams !== "nein";
   function syncButton(id) {
@@ -377,48 +385,28 @@
   // Rollen ohne Platz: immer ganz unten, immer offen, nur wenn es welche gibt (Leons Wunsch).
   function looseBox(rolls) {
     const known = new Set(D.places().map((p) => p.id)), here = rolls.filter((x) => !known.has(x.roll.locationId)); if (!here.length) return null;
-    return h("div", { class: "list place lose", "data-place": "" }, h("div", { class: "row place-head" }, h("span", { class: "row-main" }, h("strong", {}, "Ohne Lagerplatz"), h("small", {}, rollCount(here.length) + (phone ? "" : ", zum Einlagern auf einen Platz ziehen"))), placeDots("")), h("div", { class: "shelf" }, here.map((x) => slotTile("", 0, x))), h("div", { class: "move-bar", hidden: true }));
+    return h("div", { class: "list place lose", "data-place": "" }, h("div", { class: "row place-head" }, h("strong", { class: "box-name" }, "Ohne Lagerplatz"), placeDots(""), wide() && h("small", { class: "neben" }, "Zum Einlagern auf einen Platz ziehen")), wide() ? h("div", { class: "shelf" }, here.map((x) => slotTile("", 0, x))) : h("div", { class: "innen" }, AREA.lines("lose", here.map((x) => slotTile("", 0, x)), 4)), h("div", { class: "move-bar", hidden: true }));
   }
   /* ---------- Bestand als Fläche (Mac und PC) oder als Liste (iPhone) ---------- */
   const wide = () => !phone && innerWidth >= 500;
   const AREA = window.Flaeche({ h, key: D.P + "flaeche", narrow: () => render() }); let boxNow = new Map(), wasWide = wide();
+  // Klick auf die Mitteilungszeile: Worum es geht. Ein Klick darauf führt hin.
+  const FRAME = window.Rahmen({ h, key: D.P, pick: (list, el) => { const b = el.getBoundingClientRect(); openMenu(list.length === 1 ? "1 Mitteilung" : list.length + " Mitteilungen", list.map((n) => [n.name + (n.id.startsWith("kal:") ? ": " + n.sub : ""), () => go(n.href)]), b.right + 6, b.top - 6, el); } });
   addEventListener("resize", () => { if (wide() === wasWide) return; wasWide = wide(); if (view.querySelector(".lager")) render(); });
   function shelves(gone = []) {
-    const rolls = D.allRolls(), known = D.places(), flat = wide(); boxNow = new Map(); wasWide = flat;
-    const boxes = known.map((p) => {
-      const b = boxOf(p, rolls), printer = !!p.drucker, left = D.free(p.id, rolls), away = rolls.filter((x) => x.roll.heim === p.id && x.roll.heimfach && x.roll.locationId !== p.id).length, can = canSync(p), over = left < 0;
-      const info = [over ? "Überfüllt, " + D.freeText(left) : printer && !D.slotCount(p.id) ? "" : D.freeText(left), away > 0 && away + " reserviert"].filter(Boolean).join(" · ");
-      if (flat) { boxNow.set(p.id, Object.assign(b, { over, head: [h("button", { type: "button", class: "box-name", title: p.name + (info ? ", " + info : "") + ". Klicken zum Umbenennen, ziehen zum Verschieben", onclick: () => renamePlace(p.id) }, p.name), placeDots(p.id), over && h("small", { class: "box-warn" }, D.freeText(left)), can && syncButton(p.id)] })); return b; }
-      const shut = !!p.zu, text = [h("strong", {}, p.name), (info || printer) && h("small", {}, [printer && "Drucker", info].filter(Boolean).join(" · ")), can && h("small", { class: "ams-was", hidden: !amsChange.has(p.id) }, "Im AMS hat sich etwas geändert")];
-      return h("div", { class: "list place" + (over ? " place-over" : "") + (shut ? " place-shut" : ""), "data-place": p.id }, h("div", { class: "row place-head" }, h("button", { type: "button", class: "fold", "aria-expanded": String(!shut), onclick: () => fold(p.id) }, h("span", { class: "row-main" }, text)), can && syncButton(p.id), placeDots(p.id)),
-        !shut && plainShelf(b, printer), h("div", { class: "move-bar", hidden: true }));
+    const rolls = D.allRolls(), flat = wide(); boxNow = new Map(); wasWide = flat;
+    const boxes = D.places().map((p) => {
+      const b = boxOf(p, rolls), left = D.free(p.id, rolls), away = rolls.filter((x) => x.roll.heim === p.id && x.roll.heimfach && x.roll.locationId !== p.id).length, over = left < 0, shut = !flat && !!p.zu;
+      const info = [over ? "Überfüllt, " + D.freeText(left) : p.drucker && !D.slotCount(p.id) ? "" : D.freeText(left), away > 0 && away + " reserviert"].filter(Boolean).join(" · "), more = [placeDots(p.id), over && h("small", { class: "box-warn" }, D.freeText(left)), canSync(p) && syncButton(p.id)];
+      boxNow.set(p.id, Object.assign(b, { over, shut, head: flat ? [h("button", { type: "button", class: "box-name", title: p.name + (info ? ", " + info : "") + ". Klicken zum Umbenennen, ziehen zum Verschieben", onclick: () => renamePlace(p.id) }, p.name), more]
+        : [h("button", { type: "button", class: "fold", "aria-expanded": String(!shut), onclick: () => fold(p.id) }, h("strong", {}, p.name)), more] })); return b;
     });
-    const area = flat ? AREA.surface(boxes) : h("div", { class: "shelves" }, boxes); if (!flat) sorting(area);
+    if (!flat && document.documentElement.dataset.gate === undefined) AREA.greet();
     // Leere Filamente bleiben mit ihrer Farbe sichtbar und lassen sich am Mac wieder auf einen Platz ziehen.
-    const root = h("div", { class: "lager" }, area, looseBox(rolls), withoutRolls(gone, (c) => { const e = cardRow(c, new Map()); if (c.all.length) { e.dataset.key = "leer:" + c.id; e.draggable = false; } return e; }));
+    const loose = looseBox(rolls), root = h("div", { class: "lager" }, flat ? AREA.surface(boxes) : AREA.pocket(boxes), loose, withoutRolls(gone));
+    if (loose && !flat) AREA.tapping(loose);
     dragging(root);
     return root;
-  }
-  // Am iPhone: Kasten am Namen gedrückt halten und einsortieren. Nur hier machen die anderen Platz (Leons Wunsch).
-  function sorting(root) {
-    let held = null, quiet = false;
-    const lift = () => { if (!held) return; held.on = true; held.el.classList.add("getragen"); navigator.vibrate?.(10); };
-    const end = () => { if (!held) return; const { el, on, timer } = held; clearTimeout(timer); held = null; el.style.transform = ""; el.classList.remove("getragen"); if (!on) return; quiet = true; setTimeout(() => { quiet = false; }, 80);
-      const ids = [...root.children].map((e) => e.dataset.place), old = D.places(); if (ids.join() === old.map((p) => p.id).join()) return;
-      if (write([[D.PLACES, old.map((p) => ({ ...p, reihe: ids.indexOf(p.id) + 1 }))]])) toast("Reihenfolge geändert.", () => { if (write([[D.PLACES, old]])) render(); }); };
-    root.addEventListener("pointerdown", (e) => { const head = e.target.closest(".place-head"); if (!head || e.button || held || e.target.closest(".dots,.ams-sync,.marking")) return; held = { el: head.closest(".place"), id: e.pointerId, x: e.clientX, y: e.clientY, mouse: e.pointerType === "mouse", timer: e.pointerType === "mouse" ? 0 : setTimeout(lift, 380) }; });
-    addEventListener("pointermove", function go1(e) {
-      if (!root.isConnected) return removeEventListener("pointermove", go1); if (!held || e.pointerId !== held.id) return;
-      if (!held.on) { if (Math.hypot(e.clientX - held.x, e.clientY - held.y) < 8) return; if (!held.mouse) { clearTimeout(held.timer); held = null; return; } lift(); }
-      const { el } = held; el.style.transform = ""; const top = el.getBoundingClientRect().top, want = top + e.clientY - held.y, prev = el.previousElementSibling, next = el.nextElementSibling; let to = null;
-      if (prev && want < prev.getBoundingClientRect().top + prev.offsetHeight / 2) to = () => prev.before(el); else if (next && want + el.offsetHeight > next.getBoundingClientRect().top + next.offsetHeight / 2) to = () => next.after(el);
-      if (to) { to(); held.y += el.getBoundingClientRect().top - top; }
-      el.style.transform = "translateY(" + (e.clientY - held.y) + "px)"; if (e.clientY < 90) scrollBy(0, -10); else if (e.clientY > innerHeight - 110) scrollBy(0, 10);
-    });
-    for (const n of ["pointerup", "pointercancel"]) addEventListener(n, function off(e) { if (!root.isConnected) return removeEventListener(n, off); if (held && e.pointerId === held.id) end(); });
-    root.addEventListener("touchmove", (e) => { if (held?.on) e.preventDefault(); }, { passive: false });
-    root.addEventListener("contextmenu", (e) => { if (held) e.preventDefault(); });
-    root.addEventListener("click", (e) => { if (quiet) { e.preventDefault(); e.stopPropagation(); } }, true);
   }
   // Auf- oder zugeklappt steht beim Lagerort selbst und gilt damit auf allen Geräten (Leons Wunsch).
   function fold(id) {
@@ -433,9 +421,9 @@
     i.addEventListener("blur", () => end(true)); i.addEventListener("keydown", (e) => { if (e.key === "Enter") end(true); else if (e.key === "Escape") { e.stopPropagation(); end(false); } });
     el.replaceWith(i); i.focus(); i.select();
   }
-  const areaTitle = () => h("button", { type: "button", class: "ort-name", title: "Klicken zum Umbenennen", onclick: (e) => rename(phone ? null : e.currentTarget, areaName(), (t) => write([D.metaWrite("__setup", { flaeche: t })])) }, areaName());
-  function renamePlace(id) {
-    const p = D.places().find((x) => x.id === id), el = [...view.querySelectorAll(".flaeche .place")].find((e) => e.dataset.place === id)?.querySelector(".box-name"); if (!p) return;
+  const nameArea = (el) => rename(phone ? null : el, areaName() || "Zuhause", (t) => write([D.metaWrite("__setup", { flaeche: t })]));
+  function renamePlace(id, sheet) {
+    const p = D.places().find((x) => x.id === id), el = sheet ? null : [...view.querySelectorAll(".flaeche .place")].find((e) => e.dataset.place === id)?.querySelector(".box-name"); if (!p) return;
     rename(el, p.name, (t) => {
       if (D.places().some((x) => x.id !== id && D.plain(x.name) === D.plain(t)) || (p.drucker && D.printers(true).some((x) => x.id !== p.drucker && D.plain(x.name) === D.plain(t)))) { toast("Den Namen „" + t + "“ gibt es schon."); return false; }
       return write([[D.PLACES, D.places().map((x) => (x.id === id ? { ...x, name: t } : x))], ...(p.drucker ? [D.metaWrite(p.drucker, { name: t })] : [])]);
@@ -484,7 +472,7 @@
   // Gilt nur für dieses Gerät.
   const ZOOM = D.P + "ansicht", small = () => localStorage.getItem(ZOOM) === "klein";
   function zoomer() {
-    const b = (on, name, d) => h("button", { type: "button", "aria-label": name, title: name, disabled: small() === on, onclick: () => { try { on ? localStorage.setItem(ZOOM, "klein") : localStorage.removeItem(ZOOM); } catch { /* bleibt wie bisher */ } render(); view.querySelector(".zoom button:enabled")?.focus({ preventScroll: true }); } }, icon("M10.500 4a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13zM15.500 15.500l5 5" + d));
+    const b = (on, name, d) => h("button", { type: "button", "aria-label": name, title: name, disabled: small() === on, onclick: () => { try { on ? localStorage.setItem(ZOOM, "klein") : localStorage.removeItem(ZOOM); } catch { /* bleibt wie bisher */ } render(); document.querySelector(".zoom button:enabled")?.focus({ preventScroll: true }); } }, icon("M10.500 4a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13zM15.500 15.500l5 5" + d));
     return h("div", { class: "zoom", role: "group", "aria-label": "Größe der Ansicht" }, b(true, "Kleine Ansicht", "M7.800 10.500h5.400"), b(false, "Große Ansicht", "M7.800 10.500h5.400M10.500 7.800v5.400"));
   }
   // Was beim Drucker gerade wichtig ist, in einer Zeile.
@@ -493,15 +481,16 @@
     if (canSync(p) && amsChange.has(p.id)) return ["AMS geändert", true];
     if (asks) return [asks === 1 ? "1 Rolle unklar" : asks + " Rollen unklar", true];
     if (low) return [low === 1 ? "1 Rolle fast leer" : low + " Rollen fast leer", true];
+    if (!wide()) return ["", false]; // Am iPhone steht nur da, was wichtig ist (Leons Wunsch).
     return [free ? (free === 1 ? "1 Platz frei" : free + " Plätze frei") : grid ? "Alles in Ordnung" : rollCount(here.length), false];
   }
   function tiles() {
     const rolls = D.allRolls(), all = D.places(), ids = new Set(all.map((p) => p.id)), at = (id) => rolls.filter((x) => (ids.has(x.roll.locationId) ? x.roll.locationId : "") === id);
-    const tile = (id, name, sub, warn, mid) => h("button", { type: "button", class: "tile", "data-place": id, onclick: () => placeSheet(id) }, h("strong", {}, name), mid, h("small", { class: warn ? "warn" : "" }, sub));
+    const tile = (id, name, sub, warn, mid) => h("button", { type: "button", class: "tile", "data-place": id, onclick: () => placeSheet(id) }, h("strong", {}, name), mid, sub && h("small", { class: warn ? "warn" : "" }, sub));
     const printers = all.filter((p) => p.drucker).map((p) => { const grid = D.slotCount(p.id) || D.holder(p) ? D.slots(p.id, rolls) : null, here = at(p.id);
       return tile(p.id, p.name, ...printerNews(p, grid, here), h("span", { class: "spools" }, grid ? Array.from({ length: grid.size }, (_, i) => { const x = grid.at.get(i + 1); return x ? spool(x.card.hex, D.fill(x.roll)) : spool(""); }).concat(grid.at.has(D.HOLD) ? [holdPic(grid.at.get(D.HOLD))] : []) : here.map((x) => spool(x.card.hex, D.fill(x.roll))))); });
-    const shelfs = shelfPlaces().map((p) => { const left = D.free(p.id, rolls); return tile(p.id, p.name, left < 0 ? "Überfüllt, " + D.freeText(left) : left === null ? rollCount(at(p.id).length) : D.freeText(left), left < 0); });
-    return h("div", { class: "small-view" }, printers.length > 0 && [h("h2", {}, "Drucker"), h("div", { class: "tiles" }, printers)], shelfs.length > 0 && [h("h2", {}, "Lagerorte"), h("div", { class: "tiles" }, shelfs)], looseBox(rolls));
+    const shelfs = shelfPlaces().map((p) => { const left = D.free(p.id, rolls); return tile(p.id, p.name, left < 0 ? "Überfüllt, " + D.freeText(left) : !wide() ? "" : left === null ? rollCount(at(p.id).length) : D.freeText(left), left < 0); });
+    return h("div", { class: "small-view" }, printers.length > 0 && [wide() && h("h2", {}, "Drucker"), h("div", { class: "tiles" }, printers)], shelfs.length > 0 && [wide() && h("h2", {}, "Lagerorte"), h("div", { class: "tiles" }, shelfs)], looseBox(rolls));
   }
   // Kleines Fenster mit den Rollen eines Druckers oder Lagerorts.
   function placeSheet(id) {
@@ -558,7 +547,7 @@
   // In der großen Ansicht direkt im Regal antippen, sonst über die Liste.
   function startMove(id) {
     const box = [...view.querySelectorAll("[data-place].place")].find((e) => e.dataset.place === id && !e.classList.contains("place-shut"));
-    if (!box || box.closest(".flaeche")) return go("umlagern/" + enc(id || "ohne"));
+    if (!box || box.closest(".flaeche") || (box.closest(".tasche") && boxNow.get(id)?.w < 3)) return go("umlagern/" + enc(id || "ohne"));
     marker(box, id); box.scrollIntoView({ block: "nearest" });
   }
   // Rolle in den Drucker: Etikett scannen oder aus der Liste wählen.
@@ -913,11 +902,9 @@
     root.addEventListener("click", (e) => { if (skipClick) { e.preventDefault(); e.stopPropagation(); } }, true);
   }
   function pagePlaces() {
-    head("Bestand", "", "anlegen", "Filament anlegen");
-    const gone = D.cards().filter((c) => !c.rolls.length), any = D.allRolls().length > 0, some = D.places().length > 0;
-    return [stockTabs("l"), h("div", { class: "under" }, some && areaName() && areaTitle(), capacityLine(), some && zoomer()), placeHints(), helperHint(), K.hint(), amountHint(),
-      some && small() ? tiles() : (some || any || gone.length > 0) && shelves(gone),
-      group("", D.places().length > 1 && !wide() && row({ name: "Reihenfolge ändern", href: "bestand/reihenfolge" }), row({ name: "Lagerorte verwalten", href: "einstellungen/lagerorte" }))];
+    head(areaName() || "Bestand");
+    const none = D.cards().filter((c) => !c.rolls.length), some = D.places().length > 0; foot = () => [stockTabs("l"), h("div", { class: "under" }, capacityLine(), some && zoomer())];
+    return some && small() ? tiles() : shelves(none);
   }
   function pageMove(id) {
     if (id === "ohne") id = "";
@@ -1233,35 +1220,42 @@
     d.addEventListener("cancel", () => d.remove());
     document.body.append(d); d.showModal();
   }
+  const DRY_AGAIN = 30; // Ab so vielen Tagen steht eine Rolle bei „Bald trocknen“.
   function pageDry() {
-    head("Pflege"); const map = D.slotMap();
-    const all = D.allRolls().map((x) => ({ ...x, last: D.lastDry(x.roll) })).sort((a, b) => a.last.localeCompare(b.last));
-    const line = (x) => row({ card: x.card, name: x.card.name, sub: [brandOf(x.card), x.card.color, x.card.rolls.length > 1 && spot(x.roll, x.key, map)].filter(Boolean).join(" · "), value: x.last ? de(x.last) : "", href: rollHref(x.card, x.roll) });
-    const done = all.filter((x) => x.last), never = all.filter((x) => !x.last);
-    return all.length ? [note("Tippe auf eine Rolle, um eine Trocknung zu erfassen."), done.length > 0 && group("Zuletzt getrocknet, älteste zuerst", done.map(line)), never.length > 0 && group("Noch nicht erfasst", never.map(line))] : [note("Noch keine Rolle im Bestand.")];
+    head("Trocknen");
+    const days = (d) => Math.max(0, Math.round((Date.parse(D.today()) - Date.parse(d)) / 864e5)), all = D.allRolls().map((x) => ({ ...x, last: D.lastDry(x.roll) })).sort((a, b) => a.last.localeCompare(b.last)), old = (x) => days(x.last) >= DRY_AGAIN;
+    if (!all.length) return note("Noch keine Rolle im Bestand.");
+    const box = (name, l) => l.length > 0 && kiste(name, l.map((x) => { const n = x.last && days(x.last); return { card: x.card, level: D.fill(x.roll), lines: [brandOf(x.card), x.card.name], state: !x.last ? "" : n === 0 ? "Heute" : n === 1 ? "1 Tag" : n + " Tage", tone: x.last && old(x) ? "warn" : "", href: rollHref(x.card, x.roll) }; }));
+    return [note("Tippe auf eine Rolle, um eine Trocknung zu erfassen."), kisten(box("Bald trocknen", all.filter((x) => x.last && old(x))), box("Kürzlich getrocknet", all.filter((x) => x.last && !old(x))), box("Noch nie", all.filter((x) => !x.last)))];
   }
 
   /* ---------- Projekte ---------- */
   const ENOUGH = { reicht: ["Reicht", "good"], knapp: ["Wird knapp", "warn"], nicht: ["Reicht nicht", "deep"], wohl: ["Reicht vermutlich", "warn"], keine: ["Keine Rolle", "deep"], offen: ["Menge offen", "warn"], "": ["Ohne Angabe", ""] };
   const saveProject = (p) => { const all = D.projects(), i = all.findIndex((x) => x.id === p.id); i < 0 ? all.push(p) : (all[i] = p); return [D.PROJECTS, all]; };
   const out = (p) => D.allRolls().filter((x) => x.roll.projekt === p.id);
-  function pageProjects() {
-    head("Projekte", "", "projekt/neu", "Projekt anlegen");
-    const all = D.projects(), open = all.filter((p) => !p.closed), done = all.filter((p) => p.closed);
-    if (!all.length) return [note("Ein Projekt sammelt die Farben für einen Druck und sagt dir grob, ob das Material reicht."), button("Erstes Projekt anlegen", () => go("projekt/neu"))];
-    const line = (p) => row({ name: p.name, sub: p.lines.length + (p.lines.length === 1 ? " Farbe" : " Farben"), value: out(p).length ? rollCount(out(p).length) + " beim Drucker" : p.closed ? de(p.closed.slice(0, 10)) : "", href: "projekt/" + p.id });
-    return [open.length > 0 && group("", open.map(line)), done.length > 0 && group("Abgeschlossen", done.map(line))];
+  // Reicht das Material? Rollen, die gerade für ein anderes Projekt draußen sind, zählen hier nicht mit.
+  function lineState(p, l, c) {
+    const mine = c.rolls.filter((q) => !q.projekt || q.projekt === p.id || !D.projects().some((x) => x.id === q.projekt)), away = p.closed ? [] : c.rolls.filter((q) => !mine.includes(q));
+    const enough = D.enough({ ...c, rolls: mine }, Number(l.gramm)), kilo = !p.closed && l.gramm > 0 && D.guessed({ ...c, rolls: mine });
+    const [state, tone] = p.closed ? ["", ""] : !mine.length && away.length ? ["Nicht verfügbar", "deep"] : ENOUGH[enough === "reicht" && kilo ? "wohl" : enough];
+    return { away, kilo, state, tone };
+  }
+  function projectBox(p) {
+    const cards = D.cards(), n = out(p).length;
+    return kiste(p.name, p.lines.map((l) => { const c = cards.find((x) => x.id === l.cardId); if (!c) return h("a", { class: "slot", href: "#projekt/" + p.id }, h("span", { class: "spool", "aria-hidden": "true" }), h("strong", {}, l.label), h("em", { class: "deep" }, "Nicht mehr da")); const { state, tone } = lineState(p, l, c); return { card: c, lines: [c.name, l.gramm && l.gramm + " g"], state, tone, href: "projekt/" + p.id }; }),
+      { href: "projekt/" + p.id, side: n ? rollCount(n) + " beim Drucker" : p.closed ? de(p.closed.slice(0, 10)) : "", empty: "Noch keine Farbe" });
+  }
+  function pageProjects(closed) {
+    const all = D.projects(), list = all.filter((p) => !!p.closed === !!closed); head(closed ? "Abgeschlossene" : "Offene Projekte");
+    return [!list.length && note(closed ? "Noch kein Projekt ist abgeschlossen." : "Ein Projekt sammelt die Farben für einen Druck und sagt dir grob, ob das Material reicht."), kisten(list.map(projectBox), !closed && newBox(all.length ? "Projekt anlegen" : "Erstes Projekt anlegen", () => go("projekt/neu")))];
   }
   function pageProject(p) {
-    head(p.name, "projekte", "", "", "Projekte");
+    head(p.name, p.closed ? "projekte/fertig" : "projekte", "", "", "Projekte");
     const taken = out(p), cards = D.cards(), map = D.slotMap();
     return [p.lines.length ? h("div", { class: "list" }, p.lines.map((l) => {
       const c = cards.find((x) => x.id === l.cardId);
       if (!c) return row({ hex: "", name: l.label, state: "Nicht mehr da", tone: "deep" });
-      // Rollen, die gerade für ein anderes Projekt draußen sind, zählen hier nicht mit.
-      const mine = c.rolls.filter((r) => !r.projekt || r.projekt === p.id || !D.projects().some((q) => q.id === r.projekt)), away = p.closed ? [] : c.rolls.filter((r) => !mine.includes(r));
-      const enough = D.enough({ ...c, rolls: mine }, Number(l.gramm)), kilo = !p.closed && l.gramm > 0 && D.guessed({ ...c, rolls: mine });
-      const [state, tone] = p.closed ? ["", ""] : !mine.length && away.length ? ["Nicht verfügbar", "deep"] : ENOUGH[enough === "reicht" && kilo ? "wohl" : enough];
+      const { away, kilo, state, tone } = lineState(p, l, c);
       return row({ card: c, level: cardLevel(c), name: c.name, sub: [brandOf(c), c.color, l.gramm && l.gramm + " g", kilo && "je Rolle mit 1 kg gerechnet", away.length > 0 && rollCount(away.length) + " in „" + [...new Set(away.map((r) => D.projects().find((q) => q.id === r.projekt).name))].join("“, „") + "“"].filter(Boolean).join(" · "), value: cardSpot(c, map), state, tone, href: "filament/" + enc(c.id) });
     }), !p.closed && row({ name: "Farbe hinzufügen", link: true, onclick: () => go("projekt/" + p.id + "/bearbeiten") })) : note("Noch keine Farbe ausgewählt."),
     !p.closed && (taken.length ? button("Rollen zurücklegen", () => go("projekt/" + p.id + "/zurueck")) : button("Rollen zum Drucker bringen", () => go("projekt/" + p.id + "/holen"))),
@@ -1273,21 +1267,21 @@
         if (out(p).length) return toast("Lege zuerst die Rollen zurück.");
         if (!await ask("Projekt löschen?", "„" + p.name + "“ wird gelöscht. Deine Filamente bleiben.", [["ja", "Löschen", "danger"], ["", "Behalten"]])) return;
         const old = D.projects().find((x) => x.id === p.id); if (!write([[D.PROJECTS, D.projects().filter((x) => x.id !== p.id)]])) return;
-        go("projekte"); toast("Projekt gelöscht.", old && (() => { if (!D.projects().some((x) => x.id === old.id) && write([[D.PROJECTS, [...D.projects(), old]]])) render(); }));
+        go(p.closed ? "projekte/fertig" : "projekte"); toast("Projekt gelöscht.", old && (() => { if (!D.projects().some((x) => x.id === old.id) && write([[D.PROJECTS, [...D.projects(), old]]])) render(); }));
       } }))];
   }
   function pageProjectEdit(p) {
-    head(p ? "Projekt bearbeiten" : "Neues Projekt", p ? "projekt/" + p.id : "projekte", "", "", "Abbrechen");
-    const lines = new Map((p?.lines ?? []).map((l) => [l.cardId, { ...l }])), cards = D.cards(), name = input({ value: p?.name ?? "", required: true, maxLength: 80, placeholder: "z. B. Stadtmodell" }), list = h("div", { class: "list" });
+    p ? head("Projekt bearbeiten", "projekt/" + p.id, "", "", "Abbrechen") : head("Projekt anlegen");
+    const lines = new Map((p?.lines ?? []).map((l) => [l.cardId, { ...l }])), cards = D.cards(), name = input({ value: p?.name ?? "", required: true, maxLength: 80, placeholder: "z. B. Stadtmodell" }), list = h("div");
     const find = h("input", { type: "search", class: "search", placeholder: "Farbe oder Filament suchen", "aria-label": "Filament suchen", oninput: draw });
     function draw() {
       const w = D.plain(find.value).split(/\s+/).filter(Boolean);
       const show = cards.filter((c) => w.every((x) => D.plain(D.label(c) + " " + c.material).includes(x)));
-      list.replaceChildren(...show.map((c) => {
+      list.replaceChildren(show.length ? kiste("Farben wählen", show.map((c) => {
         const l = lines.get(c.id), g = h("input", { type: "number", min: 0, step: 1, inputmode: "numeric", value: l?.gramm ?? "", placeholder: "g", "aria-label": "Gramm für " + D.label(c), hidden: !l, class: "gram", oninput: () => { if (lines.has(c.id)) lines.get(c.id).gramm = g.value; } });
-        const check = h("input", { type: "checkbox", checked: !!l, onchange: () => { check.checked ? lines.set(c.id, { cardId: c.id, label: D.label(c), gramm: g.value }) : lines.delete(c.id); g.hidden = !check.checked; } });
-        return h("div", { class: "row" }, h("label", { class: "row-pick" }, check, reel(c), h("span", { class: "row-main" }, h("strong", {}, c.name), h("small", {}, [brandOf(c), c.color].filter(Boolean).join(" · ")))), g);
-      }), ...(show.length ? [] : [h("p", { class: "row" }, "Nichts gefunden.")]));
+        const check = h("input", { type: "checkbox", checked: !!l, "aria-label": D.label(c), onchange: () => { check.checked ? lines.set(c.id, { cardId: c.id, label: D.label(c), gramm: g.value }) : lines.delete(c.id); g.hidden = !check.checked; } });
+        return h("label", { class: "slot wahl", title: D.label(c) }, check, reel(c, cardLevel(c)), h("strong", {}, c.color), h("small", {}, brandOf(c)), h("small", {}, c.name), g);
+      })) : note("Nichts gefunden."));
     }
     draw();
     return h("form", { onsubmit: (e) => {
@@ -1302,7 +1296,7 @@
       for (const [id, l] of now) if (!was.has(id) && !lines.has(id)) merged.push(l);
       const next = { ...(cur ?? { id: crypto.randomUUID() }), name: p && name.value.trim() === p.name ? cur.name : name.value.trim(), lines: merged };
       if (write([saveProject(next)])) { toast("Projekt gespeichert."); go("projekt/" + next.id); }
-    } }, h("div", { class: "card" }, field("Name", name)), h("h2", {}, "Farben"), note("Die Gramm je Farbe stehen nach dem Slicen in Bambu Studio. Du kannst sie auch weglassen."), find, list, h("button", { class: "button sticky" }, "Speichern"));
+    } }, h("div", { class: "card" }, field("Name", name)), note("Die Gramm je Farbe stehen nach dem Slicen in Bambu Studio. Du kannst sie auch weglassen."), find, list, h("button", { class: "button sticky" }, "Speichern"));
   }
   // Angebrochene Rollen zuerst, und nur so viele, wie das Projekt voraussichtlich braucht. first ordnet davor, zum Beispiel nach dem Ort.
   function takeFor(p, mine, first = () => 0) {
@@ -1499,7 +1493,13 @@
   document.addEventListener("visibilitychange", checkQuietly); window.addEventListener("focus", checkQuietly); setTimeout(checkQuietly, 1500);
   /* ---------- Neuerungen ---------- */
   // Das Wichtigste zuerst, höchstens fünf Punkte. Bei jeder neuen Version vorn einen Eintrag ergänzen.
-  const NEWS = [[109, "1.24", [
+  const NEWS = [[110, "1.25", [
+    ["Neues Aussehen", "Ein dunkelblauer Rahmen, eine einheitliche Schrift, und überall dieselben Kästen mit Rollen. Der gewählte Reiter gehört sichtbar zur Seite."],
+    ["Alles an festem Platz", "Tippe auf ein Symbol, und es wird zur Überschrift. Lagerorte verwaltest du jetzt direkt in den Kästen. Das Fragezeichen oben öffnet die passende Hilfe."],
+    ["Ruhiger Bestand", "Hinweise stehen am Mac in einer Zeile unter „Pflege“. Am iPhone zeigt eine rote Zahl am Reiter, dass etwas offen ist."],
+    ["iPhone: Kästen anordnen", "Halte den Namen kurz und ziehe den Kasten. An der Ecke änderst du die Größe. Tippe auf eine Rolle, dann klappt der Text der Reihe auf."],
+    ["iPhone: Menüleiste ausblenden", "Ziehe die Leiste an der Lasche nach unten, wenn du mehr Platz brauchst."]]],
+  [109, "1.24", [
     ["Drucker und Lagerorte frei anordnen", "Am Mac und PC ziehst du einen Kasten am Namen dorthin, wo du ihn haben willst. An der Ecke unten rechts änderst du die Größe. Wird es eng, stapeln sich die Rollen, ein Klick fächert sie auf."],
     ["AMS erscheinen von allein", "Beim Abgleichen legt die App jedes AMS selbst an. Plätze musst du nicht mehr zählen, und jedes AMS kannst du umbenennen."],
     ["Abgleichen ohne lange Liste", "Ein Klick, und alles ist eingetragen. Nur wenn am Drucker ein allgemeines Filament eingestellt ist, steht am Fach ein Fragezeichen."],
@@ -1574,7 +1574,7 @@
 
   /* ---------- Suche über alles ---------- */
   const find = document.getElementById("find"), finder = document.getElementById("finder"), hits = document.getElementById("hits");
-  const PAGES = [["Kalibrierung", "kalibrieren", ""], ["Projekte", "projekte", ""], ["Pflege", "pflege", "trocknung trocknen"], ["Scan & Druck", "scan", "etikett qr code scannen drucken"], ["Lagerorte", "einstellungen/lagerorte", "schrank kürzel plätze"], ["Drucker und Düsen", "einstellungen/drucker", "düse nebendüse"], ["Aus Bambu Studio übernehmen", "einstellungen/import", "import profil druckwerte"], ["Mit AMS abgleichen", "bestand/ams", "mengen aktualisieren"], ["AMS einrichten", "einstellungen/ams", "zugangscode hilfsprogramm verbinden"], ["Datensicherung", "einstellungen/sicherung", "backup sichern wiederherstellen"], ["Reihenfolge der Lagerorte", "bestand/reihenfolge", "sortieren"], ["Einstellungen", "einstellungen", "geräteabgleich konto version update freunde"], ["Hilfe", "einstellungen/hilfe", "anleitung"]];
+  const PAGES = [["Kalibrierung", "kalibrieren", ""], ["Projekte", "projekte", ""], ["Pflege", "pflege", "trocknung trocknen"], ["Scan & Druck", "scan", "etikett qr code scannen drucken"], ["Lagerorte verwalten", "einstellungen/lagerorte", "schrank kürzel plätze"], ["Drucker und Düsen", "einstellungen/drucker", "düse nebendüse"], ["Aus Bambu Studio übernehmen", "einstellungen/import", "import profil druckwerte"], ["Mit AMS abgleichen", "bestand/ams", "mengen aktualisieren"], ["AMS einrichten", "einstellungen/ams", "zugangscode hilfsprogramm verbinden"], ["Datensicherung", "einstellungen/sicherung", "backup sichern wiederherstellen"], ["Mengen eintragen", "mengen", "restmenge wiegen"], ["Projekt anlegen", "projekt/neu", "neu"], ["Neue Kalibrierung", "kalibrieren/auswahl", "neu"], ["Einstellungen", "einstellungen", "geräteabgleich konto version update freunde"], ["Hilfe", "einstellungen/hilfe", "anleitung"]];
   function showPlace(id) { go("bestand"); [...view.querySelectorAll("[data-place]")].find((e) => e.dataset.place === id)?.scrollIntoView({ block: "center" }); }
   function search(q) {
     const words = D.plain(q).split(/\s+/).filter(Boolean), has = (...t) => { const s = D.plain(t.flat(2).filter(Boolean).join(" ")); return words.every((w) => s.includes(w)); };
@@ -1631,19 +1631,34 @@
   }
   function pagePlacesEdit(id) {
     const one = shelfPlaces().find((p) => p.id === id);
-    one ? head(one.name, "bestand", "", "", "Bestand") : head("Lagerorte", "einstellungen", "", "", "Einstellungen");
-    const list = D.places(), rolls = D.allRolls();
+    one ? head(one.name, "einstellungen/lagerorte", "", "", "Lagerorte") : D.cards().length ? head("Lagerorte verwalten") : head("Lagerorte verwalten", "bestand", "", "", "Bestand");
+    const rolls = D.allRolls();
     const form = (p) => {
-      const count = p ? rolls.filter((x) => x.roll.locationId === p.id).length : 0;
-      return placeForm(p, (id) => { render(); remind([id]); }, p && button("Entfernen", async () => {
-        if (count) return toast("Lagere zuerst die " + rollCount(count) + " um.");
-        const kept = D.allRolls().filter((x) => home(x.roll)?.id === p.id);
-        if (kept.length) return ask("Hier ist noch reserviert", [...kept.map((x) => slotName(p.id, Number(x.roll.heimfach)) + " gehört zu „" + D.label(x.card) + "“."), "Gib " + (kept.length === 1 ? "dieser Rolle" : "diesen Rollen") + " zuerst einen anderen Platz. Danach lässt sich „" + p.name + "“ entfernen."], [["", "Verstanden"]]);
-        if (await ask("„" + p.name + "“ entfernen?", "Der Lagerort ist leer.", [["ja", "Entfernen", "danger"], ["", "Behalten"]]) && write([[D.PLACES, D.places().filter((x) => x.id !== p.id)]])) render();
-      }, "plain danger-text"));
+      return placeForm(p, (id) => { render(); remind([id]); }, p && button("Entfernen", () => dropPlace(p), "plain danger-text"));
     };
     if (one) return [note("Änderst du das Kürzel, drucke die Etiketten neu."), form(one)];
-    return [note("Ein Platz ist ein Behältnis mit einer Rolle. Aus Kürzel und Nummer wird die Beschriftung, zum Beispiel S01 bis S12. Änderst du ein Kürzel, drucke die Etiketten neu."), list.filter((p) => !p.drucker).map(form), h("h2", {}, "Neuer Lagerort"), form(null)];
+    // Die Kästen liegen genau wie im Bestand. Nur der Inhalt wechselt zu Knöpfen (Leons Wunsch).
+    const boxes = D.places().map((p) => { const b = boxOf(p, rolls), printer = p.drucker && D.printers(true).find((x) => x.id === p.drucker);
+      const change = async (n) => { if (await sizeFits(p, n) && write([[D.PLACES, D.places().map((x) => (x.id === p.id ? { ...x, platz: n ? String(n) : "" } : x))]])) render(); }, n = Number(p.platz) || 0;
+      return Object.assign(b, { head: h("strong", { class: "box-name" }, p.name), fill: () => (p.drucker ? [work("Umbenennen", () => renamePlace(p.id, true)), work("AMS hinzufügen", () => addUnit(p.id)), work(p.halter ? "Spulenhalter aus" : "Spulenhalter an", () => toggleHold(p.id)), printer && work("Entfernen", () => dropPrinter(printer), "danger-text")]
+        : [h("div", { class: "platzzahl" }, "Plätze", h("button", { type: "button", "aria-label": p.name + ": ein Platz weniger", disabled: n < 2, onclick: () => change(n - 1) }, "−"), h("button", { type: "button", class: "zahl-frei", title: "Anzahl eintippen", "aria-label": p.name + ": " + (n || "keine Grenze") + ", Anzahl eintippen", onclick: () => askSize(p, change) }, n ? String(n) : p.platz === undefined ? "?" : "∞"), h("button", { type: "button", "aria-label": p.name + ": ein Platz mehr", disabled: n > 998, onclick: () => change(n + 1) }, "+")),
+          work("Umbenennen", () => renamePlace(p.id, true)), work("Kürzel " + (D.placeCode(p.id) || "fehlt"), () => go("einstellungen/lagerorte/" + enc(p.id))), work("Entfernen", () => dropPlace(p), "danger-text")]) }); });
+    boxes.push({ id: "+neu", units: [{ items: [] }], hold: null, cls: "neu-ort", head: "", fill: () => [work("+ Neuer Lagerort", async () => { if (await askPlace()) render(); })] });
+    return h("div", { class: "lager" }, wide() ? AREA.surface(boxes, true) : AREA.pocket(boxes, true));
+  }
+  async function askSize(p, change) {
+    const i = h("input", { type: "number", min: 1, max: 999, step: 1, inputmode: "numeric", value: p.platz ?? "", placeholder: "Leer heißt: keine Grenze" });
+    if (await ask("Wie viele Rollen passen hinein?", [field("Plätze in „" + p.name + "“", i, "Leer lassen, wenn es keine Grenze gibt")], [["ja", "Speichern", ""], ["", "Abbrechen"]])) change(Math.max(0, Math.min(999, Math.floor(Number(i.value)) || 0)));
+  }
+  async function dropPlace(p) {
+    const count = D.allRolls().filter((x) => x.roll.locationId === p.id).length; if (count) return toast("Lagere zuerst die " + rollCount(count) + " um.");
+    const kept = D.allRolls().filter((x) => home(x.roll)?.id === p.id);
+    if (kept.length) return ask("Hier ist noch reserviert", [...kept.map((x) => slotName(p.id, Number(x.roll.heimfach)) + " gehört zu „" + D.label(x.card) + "“."), "Gib " + (kept.length === 1 ? "dieser Rolle" : "diesen Rollen") + " zuerst einen anderen Platz. Danach lässt sich „" + p.name + "“ entfernen."], [["", "Verstanden"]]);
+    if (await ask("„" + p.name + "“ entfernen?", "Der Lagerort ist leer.", [["ja", "Entfernen", "danger"], ["", "Behalten"]]) && write([[D.PLACES, D.places().filter((x) => x.id !== p.id)]])) go("einstellungen/lagerorte");
+  }
+  async function dropPrinter(p) {
+    const at = printerPlace(p.id); if (at && D.allRolls().some((x) => x.roll.locationId === at.id)) return toast("Am Drucker liegen noch Rollen. Lagere sie zuerst um.");
+    if (await ask(p.name + " entfernen?", "Die Druckwerte bleiben gespeichert. Du kannst den Drucker später zurückholen.", [["ja", "Entfernen", "danger"], ["", "Behalten"]]) && write([D.metaWrite(p.id, { archived: true }), ...(at ? [[D.PLACES, D.places().filter((x) => x.id !== at.id)]] : [])])) render();
   }
   function pagePrinters(id) {
     const all = D.printers(true), one = all.some((p) => p.id === id && !p.archived);
@@ -1661,7 +1676,7 @@
         D.units(printerPlace(p.id)).map((u, i) => row({ name: u.name || "Feste Fächer", value: u.n + (u.n === 1 ? " Fach" : " Fächer"), ...(u.art === "fest" ? {} : { onclick: (e) => unitMenu(printerPlace(p.id).id, i, e.currentTarget) }) })),
         row({ name: "AMS hinzufügen", link: true, onclick: () => addUnit(needPlace(p)) }), row({ name: printerPlace(p.id)?.halter ? "Spulenhalter ausblenden" : "Spulenhalter anzeigen", link: true, onclick: () => toggleHold(needPlace(p)) }),
         row({ name: "Umbenennen", link: true, onclick: () => renamePlace(needPlace(p)) }),
-        row({ name: "Drucker entfernen", danger: true, onclick: async () => { const at = printerPlace(p.id); if (at && D.allRolls().some((x) => x.roll.locationId === at.id)) return toast("Am Drucker liegen noch Rollen. Lagere sie zuerst um."); if (await ask(p.name + " entfernen?", "Die Druckwerte bleiben gespeichert. Du kannst den Drucker später zurückholen.", [["ja", "Entfernen", "danger"], ["", "Behalten"]]) && write([D.metaWrite(p.id, { archived: true }), ...(at ? [[D.PLACES, D.places().filter((x) => x.id !== at.id)]] : [])])) render(); } })));
+        row({ name: "Drucker entfernen", danger: true, onclick: () => dropPrinter(p) })));
     }), !one && all.some((p) => p.archived) && group("Entfernt", all.filter((p) => p.archived).map((p) => row({ name: p.name + " zurückholen", link: true, onclick: () => { if (write([D.metaWrite(p.id, { archived: false })])) render(); } }))),
     !one && h("section", {}, h("h2", {}, "Neuer Drucker"), printerForm(render))];
   }
@@ -1948,7 +1963,7 @@
      Er ändert nur die Menge von Rollen, die sicher noch im selben Fach liegen. Er fragt nie, verschiebt nichts und legt nichts an (Leons Wunsch). */
   const QUIET = 5 * 60000, quietReady = () => !phone && !document.hidden && Number(localStorage.getItem(HELPER_SEEN)) > 0 && D.places().some((p) => p.drucker && D.meta(p.drucker).ams === "ja" && D.meta(p.drucker).amsId);
   // Hier ist gerade etwas in der Hand oder aufgefächert. Dann zeichnet die App nicht von selbst neu.
-  const HANDS = ".raster,.getragen,.faecher,.name-neu";
+  const HANDS = ".raster,.getragen,.zieht,.faecher,.name-neu";
   async function quietAms() {
     if (quiet || amsBusy || Date.now() - quietAt < QUIET || !quietReady()) return;
     quietAt = Date.now();
@@ -2054,11 +2069,6 @@
     return { size, moves, gone };
   }
   const numbered = () => shelfPlaces().filter((p) => D.slotCount(p.id));
-  // Solange das Hilfsprogramm fehlt, erinnert der Bestand daran (Leons Wunsch).
-  function helperHint() {
-    const l = D.places().filter(canSync); if (phone || !l.length || l.some((p) => D.meta(p.drucker).amsId)) return null;
-    return group("", row({ name: "Hilfsprogramm einrichten", sub: "Dann siehst du von allein, welche Rolle wo liegt und wie viel noch drauf ist", href: amsSetup }));
-  }
   /* ---------- AMS einrichten: Schritt für Schritt ---------- */
   // Schritte: start (was gleich passiert), laden (Hilfsprogramm), suche, code, fertig.
   let setup = null;
@@ -2307,20 +2317,39 @@
   view.addEventListener("contextmenu", cardMenu);
 
   /* ---------- Kalibrierung ---------- */
-  const K = window.Kalibrieren({ D, B, h, head, note, button, field, input, select, segment, group, row, toast, go, ask, write, render: () => render(), phone, brandOf, cardLevel, enc, de, create: createForCal });
+  const K = window.Kalibrieren({ D, B, h, head, note, button, field, input, select, segment, group, row, toast, go, ask, write, render: () => render(), phone, brandOf, cardLevel, enc, de, create: createForCal, kiste, kisten, newBox, work });
 
   /* ---------- Seiten ---------- */
-  function head(text, to = null, add = "", addLabel = "", backText = "Zurück") {
+  function head(text, to = null, _, __, backText = "Zurück") {
     title.textContent = text; title.hidden = !text; document.title = (text || "Filament") + " · Filamentbibliothek";
     back.hidden = !to; if (to) { back.href = "#" + to; back.querySelector("span").textContent = backText; }
-    plus.hidden = !add; if (add) { plus.href = "#" + add; plus.setAttribute("aria-label", addLabel); }
   }
-  const TABS = { bestand: 0, filament: 0, anlegen: 0, umlagern: 0, mengen: 0, scan: 1, etikett: 1, kalibrieren: 2, projekte: 3, projekt: 3, trocknung: 4, pflege: 4, einstellungen: 5 };
+  const TABS = { bestand: 0, filament: 0, anlegen: 0, umlagern: 0, mengen: 4, scan: 1, etikett: 1, kalibrieren: 2, projekte: 3, projekt: 3, trocknung: 4, pflege: 4, einstellungen: 5 };
+  /* Einträge je Reiter, immer in dieser Reihenfolge: Hauptseite, Verwalten oder Anlegen, Weggelegtes (Leons Wunsch).
+     Der offene Eintrag ist zugleich die Überschrift. */
+  const TONES = ["#2f8a66", "#c2477f", "#c8701c", "#7a57c2", "#1c8794"], TOOL = "M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z";
+  const SIGN = { zuhause: '<path d="M3 11 12 3l9 8v10h-6v-6H9v6H3z"/>', haus: '<path d="M3 11 12 3l9 8v10H3z"/><path transform="translate(6.6 9.4) scale(.45)" stroke-width="3.6" d="' + TOOL + '"/>', auge: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12ZM4 20 20 4"/><circle cx="12" cy="12" r="2.6"/>', plus: '<path d="M12 5v14M5 12h14"/>', ok: '<path d="m5 13 4.5 4.5L19 7"/>', waage: '<path d="M4 19h16M6 19l1.5-9h9L18 19M8 6h8M12 6v4"/>', scan: '<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M7 12h10"/>', regler: '<path d="M5 20v-7m0-4V4m7 16v-9m0-4V4m7 16v-4m0-4V4M2.5 13h5M9.5 7h5M16.5 16h5"/>', wuerfel: '<path d="m12 3 8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/>', pflege: '<path d="M4 18a8 8 0 1 1 16 0zM12 18l4-6"/>' };
+  function entriesOf(tab) {
+    if (!D.cards().length || tab > 4) return [];
+    const n = hiddenCards().length, done = D.projects().filter((p) => p.closed).length;
+    return [[["zuhause", stockView, areaName() || "Zuhause", "zuhause", { act: nameArea }], ["orte", "einstellungen/lagerorte", "Lagerorte verwalten", "haus"], n > 0 && ["aus", "bestand/ausgeblendet", "Ausgeblendete (" + n + ")", "auge"]],
+      [["etikett", "scan", "Etikett drucken", "scan"]],
+      [["alle", "kalibrieren", "Übersicht", "regler", { chip: "Beta" }], ["neu", "kalibrieren/auswahl", "Neue Kalibrierung", "plus", { chip: "Beta" }]],
+      [["offen", "projekte", "Offene Projekte", "wuerfel"], ["neu", "projekt/neu", "Projekt anlegen", "plus"], done > 0 && ["fertig", "projekte/fertig", "Abgeschlossene (" + done + ")", "ok"]],
+      [["trocknen", "pflege", "Trocknen", "pflege"], ["mengen", "mengen", "Mengen eintragen", "waage"]]][tab].filter(Boolean).map(([key, href, name, sign, more]) => ({ key, href, name, icon: SIGN[sign], tone: TONES[tab], ...more }));
+  }
+  const entryNow = (hash) => (/^(bestand(\/(filament|lagerort))?)?$/.test(hash) ? "zuhause" : { "einstellungen/lagerorte": "orte", "bestand/ausgeblendet": "aus", scan: "etikett", kalibrieren: "alle", "kalibrieren/auswahl": "neu", projekte: "offen", "projekt/neu": "neu", "projekte/fertig": "fertig", pflege: "trocknen", trocknung: "trocknen", mengen: "mengen" }[hash] ?? null);
+  // Das Fragezeichen öffnet die Hilfe, die zur Seite passt.
+  const helpFor = (r) => (r[0] === "einstellungen" ? { lagerorte: "lagerorte", import: "studio", ams: "ams-einrichten", sicherung: "sicherung" }[r[1]] : { "": "anordnen", bestand: r[1] === "ams" ? "ams-abgleichen" : r[1] === "filament" ? "farben" : "anordnen", filament: "menge", anlegen: "anlegen", umlagern: "verschieben", mengen: "menge", scan: "etikett", etikett: "etikett", kalibrieren: "kalibrieren", projekte: "projekte", projekt: "projekte", pflege: "trocknen", trocknung: "trocknen" }[r[0]]) ?? "";
+  // Ansicht, Belegung und Lupen stehen unten links. Reicht der Platz dort nicht, stehen sie unter den Kästen.
+  function placeFoot() { view.querySelector(".fussteil")?.remove(); if (!foot) return FRAME.bottom(); const kids = foot(); if (!FRAME.bottom(...kids)) view.append(h("div", { class: "fussteil" }, foot())); }
+  let resized = 0; addEventListener("resize", () => { clearTimeout(resized); resized = setTimeout(() => { if (foot && !document.querySelector(HANDS)) placeFoot(); }, 150); });
+  matchMedia("(min-width:60rem)").addEventListener("change", () => { if (!view.querySelector("form") && !document.querySelector(HANDS)) render(); });
   function page() {
     const r = location.hash.slice(1).split("/").map((s) => { try { return decodeURIComponent(s); } catch { return s; } });
     const missing = () => { head("Nicht gefunden", "bestand", "", "", "Bestand"); return note("Diesen Eintrag gibt es nicht mehr."); };
     switch (r[0]) {
-      case "": case "bestand": if (r[1] === "ams") return pageAms(); if (r[1] === "reihenfolge") return pageOrder(); return r[1] === "filament" ? (stockView = "bestand/filament", pageStock()) : (stockView = "bestand", D.cards().length ? pagePlaces() : pageStock());
+      case "": case "bestand": if (r[1] === "ams") return pageAms(); if (r[1] === "ausgeblendet") return pageHidden(); return r[1] === "filament" ? (stockView = "bestand/filament", pageStock()) : (stockView = "bestand", D.cards().length ? pagePlaces() : pageStock());
       case "mengen": return pageAmounts();
       case "umlagern": return pageMove(r[1] ?? "");
       case "anlegen": return r[1] && !D.card(r[1]) ? missing() : pageCreate(r[1]);
@@ -2329,7 +2358,7 @@
         if (r[2] === "rolle") { const x = c.rolls.find((q) => q.id === r[3]); return pageCard(c, x); }
         return { druckwerte: () => pageValues(c, r[3] === "aendern"), hersteller: () => pageMaker(c), bearbeiten: () => pageEdit(c) }[r[2]]?.() ?? pageCard(c);
       }
-      case "projekte": return pageProjects();
+      case "projekte": return pageProjects(r[1] === "fertig");
       case "projekt": {
         if (r[1] === "neu") return pageProjectEdit();
         const p = D.projects().find((x) => x.id === r[1]); if (!p) return missing();
@@ -2337,9 +2366,9 @@
       }
       case "scan": return pageScan();
       case "etikett": return pageScan(D.card(r[1])?.id, r[2]);
-      case "pflege": case "trocknung": return pageDry();
+      case "pflege": case "trocknung": return [news(4), pageDry()];
       case "kalibrieren": {
-        if (!r[1]) return K.overview();
+        if (!r[1]) return [news(2), K.overview()];
         if (r[1] === "auswahl") return K.choose();
         if (r[1] === "studio") return r[2] === "karte" && !D.card(r[3]) ? missing() : K.studioPage(r[2], r[3]);
         const c = D.card(r[1]); return c ? K.page(c) : missing();
@@ -2354,25 +2383,30 @@
     }
   }
   function render() {
+    document.querySelector("#eintraege .name-neu")?.blur(); // Ein offener neuer Name wird noch gespeichert.
     if (!scanner.hidden) stopScanner();
-    let nodes, main = false;
+    let nodes, main = false; foot = null;
     try { nodes = [page()].flat(3).filter(Boolean); main = back.hidden && !/^#einstellungen/.test(location.hash) && D.cards().length > 0; }
     catch (e) { // Notausgang: Die Datensicherung bleibt immer erreichbar.
       setTimeout(() => { throw e; });
       head("Das hat nicht geklappt", "", "", ""); nodes = [note("Diese Seite lässt sich mit den gespeicherten Daten nicht anzeigen. Deine Daten sind noch da. Du kannst eine Sicherung einspielen oder den Stand davor zurückholen."), button("Zur Datensicherung", () => go("einstellungen/sicherung"))];
     }
-    view.replaceChildren(...nodes); view.querySelector(".flaeche")?.start(); setTimeout(askMust, 60);
-    const tab = TABS[location.hash.slice(1).split("/")[0]] ?? 0;
+    view.replaceChildren(...nodes); view.querySelector(".flaeche,.tasche")?.start(); setTimeout(askMust, 60);
+    const hash = location.hash.slice(1), r = hash.split("/"), tab = /^einstellungen\/lagerorte/.test(hash) ? 0 : TABS[r[0]] ?? 0, helping = /^einstellungen\/hilfe/.test(hash);
     document.querySelectorAll("#tabbar a").forEach((a, i) => (i === tab ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
-    tab === 5 ? gear.setAttribute("aria-current", "page") : gear.removeAttribute("aria-current");
-    // Auf den Hauptseiten steht am iPhone das Suchfeld statt der Überschrift, denn der Reiter unten zeigt schon, wo man ist.
+    tab === 5 && !helping ? gear.setAttribute("aria-current", "page") : gear.removeAttribute("aria-current"); helping ? helpLink.setAttribute("aria-current", "page") : helpLink.removeAttribute("aria-current");
+    helpLink.href = "#einstellungen/hilfe" + (helpFor(r) ? "/" + helpFor(r) : "");
+    plus.hidden = !D.cards().length || r[0] === "anlegen"; plus.href = tab === 3 ? "#projekt/neu" : tab === 2 ? "#kalibrieren/auswahl" : "#anlegen"; plus.setAttribute("aria-label", plus.title = tab === 3 ? "Projekt anlegen" : tab === 2 ? "Neue Kalibrierung" : "Filament anlegen");
+    const list = entriesOf(tab), on = list.some((q) => q.key === entryNow(hash)) ? entryNow(hash) : null;
+    document.body.toggleAttribute("data-eintrag", on !== null); document.body.dataset.page = r[0]; FRAME.entries(list, on, String(tab)); FRAME.notices(notices()); placeFoot(); FRAME.draw();
     document.body.toggleAttribute("data-main", main); if (find.value) showHits();
-    document.body.dataset.page = location.hash.slice(1).split("/")[0];
     document.getElementById("damaged").hidden = !D.broken();
   }
+  // Nach der Anmeldung einmal neu zeichnen, denn vorher war die Seite verdeckt.
+  let locked = document.documentElement.dataset.gate !== undefined; new MutationObserver(() => { const now = document.documentElement.dataset.gate !== undefined; if (locked && !now) render(); locked = now; }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-gate"] });
   let lastHash = location.hash;
   window.addEventListener("hashchange", () => { document.querySelectorAll("dialog.sheet[open]").forEach((d) => { d.close(); d.remove(); }); clearFind(); if (location.hash.slice(1, 8) !== "anlegen" && location.hash.slice(1, 9) !== "umlagern") draft = null; render(); if (lastHash !== location.hash) window.scrollTo(0, 0); lastHash = location.hash; });
-  window.addEventListener("storage", (e) => { if (e.key?.startsWith(D.P + "filament-") && !view.querySelector("form")) (function draw() { if (view.querySelector(HANDS)) setTimeout(draw, 800); else render(); })(); });
+  window.addEventListener("storage", (e) => { if (e.key?.startsWith(D.P + "filament-") && !view.querySelector("form")) (function draw() { if (document.querySelector(HANDS)) setTimeout(draw, 800); else render(); })(); });
   if (!D.probe && "serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("./sw.js").catch(() => {});
   navigator.mediaDevices?.enumerateDevices?.().then((l) => { camera = l.some((d) => d.kind === "videoinput"); if (location.hash === "#scan") render(); }).catch(() => {});
   render();

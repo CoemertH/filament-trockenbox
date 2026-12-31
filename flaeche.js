@@ -68,19 +68,20 @@ window.Flaeche = ({ h, key, narrow }) => {
   function fan(root, b, list, at) {
     const again = at.getAttribute("aria-expanded") === "true"; closeFan(root); if (again) return;
     const parts = b.grouped ? b.units.map((u) => [u.name, u.items.filter((t) => list.includes(t))]).filter(([, l]) => l.length) : [["", list.filter((t) => t !== b.hold)]];
-    const extra = b.hold && !plan(b, b.w, b.h, b.N)?.side; // Der Halter steht sonst schon daneben.
+    const extra = b.hold && (b.pocket ? list.includes(b.hold) : !plan(b, b.w, b.h, b.N)?.side); // Der Halter steht sonst schon daneben.
     const f = h("div", { class: "faecher", "data-place": b.id }, parts.map(([name, l]) => l.length > 0 && [name && h("p", {}, name), h("div", { class: "faecher-reihe" }, l.map((t, i) => { const n = t.node(); n.style.setProperty("--n", i); return n; }))]), extra && [h("p", {}, "Spulenhalter"), h("div", { class: "faecher-reihe" }, b.hold.node())]);
     root.append(f); at.setAttribute("aria-expanded", "true");
     const o = root.getBoundingClientRect(), c = at.getBoundingClientRect();
     f.style.left = Math.max(0, Math.min(c.left - o.left, o.width - f.offsetWidth)) + "px"; f.style.top = c.bottom - o.top + 6 + "px";
     const over = f.getBoundingClientRect().bottom - innerHeight; if (over > 0) scrollBy({ top: Math.min(over + 12, c.top - 80), behavior: "smooth" });
   }
-  document.addEventListener("pointerdown", (e) => { if (!e.target.closest(".faecher,.stapel,.mehr,.menu,dialog")) document.querySelectorAll(".flaeche").forEach(closeFan); }, true);
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") document.querySelectorAll(".flaeche").forEach(closeFan); });
+  document.addEventListener("pointerdown", (e) => { if (!e.target.closest(".faecher,.stapel,.mehr,.menu,dialog")) document.querySelectorAll(".flaeche,.tasche").forEach(closeFan); }, true);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") document.querySelectorAll(".flaeche,.tasche").forEach(closeFan); });
 
   /* ---------- Zeichnen ---------- */
   function cells(root, b, list, cap) { return list.length <= cap ? list.map((t) => t.node()) : [...list.slice(0, cap - 1).map((t) => t.node()), pile(root, b, list.slice(cap - 1))]; }
   function draw(root, b) {
+    if (b.fill) { b.el.querySelector(".innen")?.remove(); b.el.querySelector(".place-head").after(h("div", { class: "innen werk" }, b.fill())); b.el.classList.toggle("eng", b.w < 4); return; }
     const p = plan(b, b.w, b.h, b.N) ?? plan(b, 2, 2, b.N), body = h("div", { class: "innen" });
     if (p.parts) body.append(h("div", { class: "einheiten" }, p.parts.map((r) => h("div", { class: "einheiten-reihe" }, r.map(([u, q]) => h("div", { class: "einheit", style: "flex:" + q + " 1 0" }, h("button", { type: "button", class: "einheit-name", "aria-haspopup": "menu", title: u.name, onclick: (e) => u.menu(e.currentTarget) }, u.name), h("div", { class: "faecher-zeile" }, cells(root, b, u.items, q))))))));
     else if (p.list.length) { const l = cells(root, b, p.list, p.cols * p.rows), rows = []; while (l.length) rows.push(l.splice(0, p.cols)); body.append(h("div", { class: "reihen" }, rows.map((r) => h("div", { class: "faecher-zeile" }, r)))); }
@@ -89,8 +90,9 @@ window.Flaeche = ({ h, key, narrow }) => {
     b.el.classList.toggle("eng", b.w < 4);
   }
 
-  /* boxes: { id, name, head, over, units: [{ name, items, menu }], grouped, hold }. item: { label, x, low, ask, node(), spool() } */
-  function surface(boxes) {
+  /* boxes: { id, name, head, over, units: [{ name, items, menu }], grouped, hold }. item: { label, x, low, ask, node(), spool() }
+     fixed: Alles bleibt an seinem Platz, fill zeichnet dann den Inhalt („Lagerorte verwalten“). */
+  function surface(boxes, fixed = false) {
     const root = h("div", { class: "shelves flaeche" }), frame = h("div", { class: "ziel", hidden: true }); root.append(frame);
     let N = 0, X = 0, G = 0, gap = 0, busy = null;
     const hit = (b, x, y, w, h1) => boxes.some((q) => q !== b && x < q.x + q.w && q.x < x + w && y < q.y + q.h && q.y < y + h1);
@@ -126,8 +128,8 @@ window.Flaeche = ({ h, key, narrow }) => {
     }
     const edge = (y) => { const step = y < 90 ? -10 : y > innerHeight - 50 ? 10 : 0; if (step) scrollBy(0, step); };
     for (const b of boxes) {
-      const corner = h("div", { class: "ecke", title: "Größe ziehen. Doppelklick zeigt alles", "aria-hidden": "true" });
-      b.el = h("div", { class: "list place" + (b.over ? " place-over" : ""), "data-place": b.id }, h("div", { class: "row place-head" }, b.head), corner); b.all = () => everything(b); root.append(b.el);
+      const corner = !fixed && h("div", { class: "ecke", title: "Größe ziehen. Doppelklick zeigt alles", "aria-hidden": "true" });
+      b.el = h("div", { class: "list place" + (b.over ? " place-over" : "") + (b.cls ? " " + b.cls : ""), "data-place": b.id }, h("div", { class: "row place-head" }, b.head), corner); b.all = () => everything(b); root.append(b.el); if (fixed) continue;
       const grip = b.el.firstChild; let off = null, target = null, quiet = false;
       grip.addEventListener("pointerdown", (e) => { if (e.button || busy || e.target.closest(".dots,.ams-sync,input")) return; const o = root.getBoundingClientRect(); off = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: e.clientX - o.left - b.x * X, dy: e.clientY - o.top - b.y * G }; });
       grip.addEventListener("pointermove", (e) => {
@@ -161,5 +163,94 @@ window.Flaeche = ({ h, key, narrow }) => {
     root.start = () => { width = root.clientWidth; lay(); };
     return root;
   }
-  return { surface, closeFan, plan, sizes };
+
+  /* ---------- Am iPhone: vier Felder breit. Kästen rücken nach oben auf, Reihen zeigen nur Rollen und klappen auf ---------- */
+  const SMALL = key + "-schmal", OPEN = key + "-reihen";
+  const read = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v && typeof v === "object" ? v : d; } catch { return d; } }, keepAs = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* gilt dann bis zum Neuladen */ } };
+  let greeted = false, greeting = 0; // Beim Öffnen der App stehen die Namen kurz da.
+  // Name, Sorte und Menge kommen zusammen in ein Feld, das sich auf- und zuklappt.
+  function folded(node) { const l = [...node.children].filter((e) => e.matches("strong,small,.amount")); if (l.length) { const t = h("span", { class: "text" }); l[0].before(t); t.append(...l); } return node; }
+  function lines(id, nodes, w) {
+    const mine = new Set(read(OPEN, [])), out = [];
+    for (let i = 0; nodes.length; i++) { const k = id + "|" + i; out.push(h("div", { class: "rw" + (mine.has(k) || greeting ? " auf" : ""), "data-row": k, style: "--n:" + w }, nodes.splice(0, w).map(folded))); }
+    return out;
+  }
+  // Antippen klappt die ganze Reihe auf oder zu. Erst der Text öffnet die Rolle.
+  function tapping(root) {
+    root.addEventListener("click", (e) => {
+      const r = e.target.closest(".rw"); if (!r || r.closest(".marking") || e.detail === 0 || e.target.closest(".text,.frage,.stapel,.mehr")) return;
+      e.preventDefault(); e.stopPropagation(); const mine = new Set(read(OPEN, [])), k = r.dataset.row, on = greeting ? true : !r.classList.contains("auf");
+      r.classList.toggle("auf", on); on ? mine.add(k) : mine.delete(k); keepAs(OPEN, [...mine]); calm();
+    }, true);
+  }
+  function calm() { if (!greeting) return; clearTimeout(greeting); greeting = 0; const mine = new Set(read(OPEN, [])); document.querySelectorAll(".rw.auf").forEach((r) => { if (!mine.has(r.dataset.row)) r.classList.remove("auf"); }); }
+  function greet() { if (greeted) return; greeted = true; if (matchMedia("(prefers-reduced-motion:reduce)").matches) return; greeting = setTimeout(calm, 1700); addEventListener("pointerup", () => setTimeout(calm, 30), { once: true }); addEventListener("scroll", calm, { once: true }); }
+
+  function pocket(boxes, fixed = false) {
+    const root = h("div", { class: "shelves tasche" }), frame = h("div", { class: "ziel", hidden: true }), S = 9; root.append(frame); tapping(root);
+    let N = 4, X = 0, list = [], held = null, quiet = false, width = 0;
+    const count = (b) => slotsOf(b).length + (b.hold ? 1 : 0);
+    // Alles rückt nach oben auf. Liefert je Kasten die Höhe, in der er liegt.
+    function stack(order) { const col = Array(N).fill(0), at = new Map(); for (const b of order) { const y = Math.max(...col.slice(b.x, b.x + b.w)); at.set(b, y); col.fill(y + b.el.offsetHeight + S, b.x, b.x + b.w); } at.end = Math.max(...col); return at; }
+    function put() { const at = stack(list); for (const b of list) { if (b !== held?.b || held.size) Object.assign(b.el.style, { left: b.x * X + "px", top: at.get(b) + "px" }); } root.style.height = at.end - S + (held ? 60 : 0) + "px"; return at; }
+    const keep = () => { if (fixed) return; const all = read(SMALL, {}); all[N] = { ...all[N], ...Object.fromEntries(list.map((b, o) => [b.id, { x: b.x, w: b.w, r: b.r || undefined, o }])) }; keepAs(SMALL, all); };
+    function fillBox(b) {
+      b.pocket = true; b.el.style.width = b.w * X - S + "px"; b.el.querySelector(".innen")?.remove(); if (b.shut) return;
+      let body;
+      if (b.fill) body = h("div", { class: "innen werk" }, b.fill());
+      else if (b.grouped) { let n = 0; body = h("div", { class: "innen" }, [...b.units, ...(b.hold ? [{ items: [b.hold] }] : [])].filter((u) => u.items.length).map((u) => [u.name && h("button", { type: "button", class: "einheit-name", "aria-haspopup": "menu", onclick: (e) => u.menu(e.currentTarget) }, u.name), lines(b.id + "|" + n++, u.items.map((t) => t.node()), b.w)])); }
+      else { const l = [...slotsOf(b), ...(b.hold ? [b.hold] : [])]; body = h("div", { class: "innen" }, lines(b.id, cells(root, b, l, b.r ? b.r * b.w : l.length), b.w)); }
+      b.el.querySelector(".place-head").after(body);
+    }
+    // So schmal wie der Name, aufgerundet auf ganze Felder.
+    const least = (b) => { const n = b.el.querySelector(".place-head"), was = n.style.width; n.style.width = "max-content"; const w = n.offsetWidth; n.style.width = was; return Math.max(1, Math.min(N, Math.ceil((w + S) / X))); };
+    function lay() {
+      width = root.clientWidth; if (!width) return; N = width < 540 ? 4 : Math.floor((width + S) / 96); X = (width + S) / N; root.style.setProperty("--x", X + "px");
+      const all = read(SMALL, {}), mem = all[N] ?? {}; closeFan(root);
+      for (const b of boxes) { const s = mem[b.id], n = count(b); b.min = least(b); b.w = Math.max(b.min, Math.min(N, s?.w ?? (n <= 4 ? 2 : 4))); b.r = s?.r; b.o = s?.o ?? 1e6; b.x = s ? Math.max(0, Math.min(s.x, N - b.w)) : null; fillBox(b); }
+      list = []; for (const b of [...boxes].sort((p, q) => p.o - q.o)) { if (b.x === null) { const col = Array(N).fill(0), at = list.length ? stack(list) : new Map(); for (const q of list) col.fill(at.get(q) + q.el.offsetHeight + S, q.x, q.x + q.w); let best = Infinity; for (let x = 0; x + b.w <= N; x++) { const y = Math.max(...col.slice(x, x + b.w)); if (y < best) { best = y; b.x = x; } } } list.push(b); }
+      put();
+    }
+    const watch = new ResizeObserver(() => { if (root.isConnected && Math.abs(root.clientWidth - width) >= 1 && !held) lay(); else if (width) put(); });
+    for (const b of boxes) {
+      const corner = !fixed && !b.fill && h("div", { class: "ecke", "aria-hidden": "true" });
+      b.el = h("div", { class: "list place" + (b.over ? " place-over" : "") + (b.shut ? " place-shut" : "") + (b.cls ? " " + b.cls : ""), "data-place": b.id }, h("div", { class: "row place-head" }, b.head), h("div", { class: "move-bar", hidden: true }), corner);
+      root.append(b.el); watch.observe(b.el); b.all = () => { b.r = undefined; fillBox(b); put(); keep(); }; if (fixed) continue;
+      /* Verschieben: Namen kurz halten, sonst rollt die Seite. Hier machen die anderen Platz. */
+      const grip = b.el.firstChild;
+      const lift = () => { if (!held) return; const o = root.getBoundingClientRect(), c = b.el.getBoundingClientRect(); calm(); closeFan(root); held.on = true; held.dx = held.x - c.left; held.dy = held.y - c.top; held.left = c.left - o.left; b.el.classList.add("getragen"); root.classList.add("raster"); frame.hidden = false; aim(held.x, held.y); };
+      const aim = (px, py) => {
+        const o = root.getBoundingClientRect(), left = px - held.dx - o.left, top = py - held.dy - o.top, was = list.indexOf(b), rest = list.filter((q) => q !== b), x0 = b.x;
+        b.x = Math.max(0, Math.min(N - b.w, Math.round(left / X))); let best = null;
+        for (let i = 0; i <= rest.length; i++) { const l = [...rest.slice(0, i), b, ...rest.slice(i)], far = Math.abs(stack(l).get(b) - top) + (i === was && b.x === x0 ? -0.5 : 0); if (!best || far < best.far) best = { far, l }; }
+        list = best.l; const at = put(); Object.assign(b.el.style, { left: left + "px", top: top + "px" });
+        Object.assign(frame.style, { left: b.x * X + "px", top: at.get(b) + "px", width: b.w * X - S + "px", height: b.el.offsetHeight + "px" });
+      };
+      const drop = () => { if (!held || held.b !== b || held.size) return; const { on, timer } = held; clearTimeout(timer); held = null; if (!on) return; quiet = true; setTimeout(() => { quiet = false; }, 80); b.el.classList.remove("getragen"); root.classList.remove("raster"); frame.hidden = true; put(); keep(); };
+      grip.addEventListener("pointerdown", (e) => { if (e.button || held || e.target.closest(".dots,.ams-sync,input,.move-start") || b.el.classList.contains("marking")) return; const mouse = e.pointerType === "mouse"; held = { b, id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, mouse, timer: mouse ? 0 : setTimeout(lift, 300) }; });
+      const move = (e) => {
+        if (!root.isConnected) return removeEventListener("pointermove", move); if (!held || held.b !== b || held.size || e.pointerId !== held.id) return;
+        held.x = e.clientX; held.y = e.clientY;
+        if (!held.on) { if (Math.hypot(e.clientX - held.x0, e.clientY - held.y0) < 8) return; if (!held.mouse) { clearTimeout(held.timer); held = null; return; } lift(); }
+        if (e.clientY < 130) scrollBy(0, -10); else if (e.clientY > innerHeight - 110) scrollBy(0, 10);
+        aim(e.clientX, e.clientY);
+      };
+      addEventListener("pointermove", move); for (const n of ["pointerup", "pointercancel"]) addEventListener(n, function off(e) { if (!root.isConnected) return removeEventListener(n, off); if (held?.id === e.pointerId) drop(); });
+      /* Größe: Breite in ganzen Feldern, Höhe in ganzen Reihen. */
+      if (!corner) continue;
+      corner.addEventListener("pointerdown", (e) => { if (e.button || held) return; e.preventDefault(); e.stopPropagation(); calm(); closeFan(root); corner.setPointerCapture(e.pointerId); held = { b, size: true, id: e.pointerId, x: e.clientX, y: e.clientY, w: b.w, tall: b.el.querySelector(".innen")?.offsetHeight ?? 0, row: b.el.querySelector(".rw")?.offsetHeight || 62 }; b.el.classList.add("zieht"); });
+      corner.addEventListener("pointermove", (e) => {
+        if (!held?.size || held.b !== b) return; const w = Math.max(b.min, Math.min(N - b.x, Math.round(held.w + (e.clientX - held.x) / X))), need = Math.ceil(count(b) / w), dy = e.clientY - held.y, r0 = b.grouped ? need : Math.max(1, Math.round((held.tall + dy) / held.row)), r = Math.abs(dy) < 20 && !b.r ? undefined : r0 >= need || b.grouped ? undefined : r0;
+        if (w !== b.w || r !== b.r) { b.w = w; b.r = r; fillBox(b); put(); }
+      });
+      for (const n of ["pointerup", "pointercancel"]) corner.addEventListener(n, () => { if (!held?.size || held.b !== b) return; held = null; b.el.classList.remove("zieht"); put(); keep(); });
+      corner.addEventListener("dblclick", () => b.all());
+    }
+    root.addEventListener("touchmove", (e) => { if (held?.on || held?.size) e.preventDefault(); }, { passive: false });
+    root.addEventListener("contextmenu", (e) => { if (held) e.preventDefault(); });
+    root.addEventListener("click", (e) => { if (quiet) { e.preventDefault(); e.stopPropagation(); } }, true);
+    watch.observe(root); root.start = () => { lay(); document.fonts?.ready.then(() => { if (root.isConnected && !held) lay(); }); };
+    return root;
+  }
+  return { surface, pocket, lines, tapping, greet, closeFan, plan, sizes };
 };

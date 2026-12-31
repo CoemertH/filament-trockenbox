@@ -3,34 +3,39 @@
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com; style-src 'self' 'unsafe-inline'; connect-src 'self' http://127.0.0.1:47653 https://www.gstatic.com https://*.googleapis.com; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
-<meta name="app-version" content="109" data-name="1.24">
+<meta name="app-version" content="110" data-name="1.25">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex,nofollow,noarchive">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#f3f2ef" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#111211" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#22364d">
 <title>Filamentbibliothek</title>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Filamente">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png">
 <link rel="apple-touch-icon" href="./icon-180.png">
-<link rel="stylesheet" href="./app.css?v=109">
+<link rel="preload" href="./figtree.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="./app.css?v=110">
 </head>
 <body>
+<svg id="rahmen" aria-hidden="true"><path class="grund"/><path fill-rule="evenodd"/></svg>
 <nav id="tabbar" aria-label="Hauptbereiche">
-<strong>Filamentbibliothek</strong>
 <a href="#bestand"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 6a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg><span>Bestand</span></a>
-<a href="#scan"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m13-5v3a2 2 0 0 1-2 2h-3M7 12h10"/></svg><span>Scan &amp; Druck</span></a>
+<a href="#scan"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m13-5v3a2 2 0 0 1-2 2h-3M7 12h10"/></svg><span>Scan<span class="lang"> &amp; Druck</span></span></a>
 <a href="#kalibrieren"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 20v-7m0-4V4m7 16v-9m0-4V4m7 16v-4m0-4V4M2.500 13h5M9.500 7h5M16.500 16h5"/></svg><span>Kalibrierung</span></a>
 <a href="#projekte"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.500v-9zM4 7.500l8 4.500 8-4.500M12 12v9"/></svg><span>Projekte</span></a>
 <a href="#pflege"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 18a8 8 0 1 1 16 0M12 18l4-6M4 18h16"/></svg><span>Pflege</span></a>
+<div id="meldung" role="status"></div>
+<button type="button" id="lasche"><s></s></button>
 </nav>
+<nav id="eintraege" aria-label="Seiten in diesem Bereich"></nav>
+<div id="fuss" hidden></div>
 <main>
 <p id="damaged" class="warn" hidden>Einige gespeicherte Daten sind nicht lesbar. Sie bleiben unverändert liegen. Spiele unter „Datensicherung“ eine Sicherung ein.</p>
-<header><a id="back" hidden href="#bestand"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg><span></span></a><h1 id="title"></h1><label id="finder"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10.500 4a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13zM15.500 15.500l5 5"/></svg><input id="find" type="search" placeholder="Suchen" aria-label="Alles durchsuchen" autocomplete="off" spellcheck="false" enterkeyhint="search"><kbd aria-hidden="true"></kbd></label><button type="button" id="ams-sync" hidden aria-label="Mit AMS abgleichen" title="Mit AMS abgleichen"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M19.500 10A8 8 0 0 0 5 7.500L3.500 9.500M3.500 4.500v5h5M4.500 14A8 8 0 0 0 19 16.500l1.500-2M20.500 19.500v-5h-5"/></svg></button><a id="plus" hidden href="#anlegen"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></a><a id="gear" href="#einstellungen" aria-label="Einstellungen" title="Einstellungen"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10.300 3h3.400l.5 2.600 1.900 1.100 2.500-.9 1.700 2.900-2 1.700v2.200l2 1.700-1.700 2.900-2.500-.9-1.900 1.100-.5 2.600h-3.400l-.5-2.600-1.900-1.100-2.500.9-1.700-2.900 2-1.700v-2.200l-2-1.700 1.700-2.900 2.500.9 1.900-1.100zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg></a></header>
+<div id="werkzeuge"><label id="finder"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10.500 4a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13zM15.500 15.500l5 5"/></svg><input id="find" type="search" placeholder="Suchen" aria-label="Alles durchsuchen" autocomplete="off" spellcheck="false" enterkeyhint="search"><kbd aria-hidden="true"></kbd></label><a id="plus" hidden href="#anlegen"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></a><a id="help" href="#einstellungen/hilfe" aria-label="Hilfe" title="Hilfe"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8.500 9a3.500 3.500 0 1 1 5 3.200c-1 .5-1.500 1.200-1.500 2.300M12 18.500v.1"/></svg></a><a id="gear" href="#einstellungen" aria-label="Einstellungen" title="Einstellungen"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10.300 3h3.400l.5 2.600 1.900 1.100 2.500-.9 1.700 2.900-2 1.700v2.200l2 1.700-1.700 2.900-2.500-.9-1.900 1.100-.5 2.600h-3.400l-.5-2.600-1.900-1.100-2.500.9-1.700-2.900 2-1.700v-2.200l-2-1.700 1.700-2.900 2.500.9 1.900-1.100zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg></a></div>
+<header><a id="back" hidden href="#bestand"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg><span></span></a><h1 id="title"></h1><button type="button" id="ams-sync" hidden aria-label="Mit AMS abgleichen" title="Mit AMS abgleichen"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M19.500 10A8 8 0 0 0 5 7.500L3.500 9.500M3.500 4.500v5h5M4.500 14A8 8 0 0 0 19 16.500l1.500-2M20.500 19.500v-5h-5"/></svg></button></header>
 <section id="hits" aria-label="Suchergebnisse" hidden></section>
 <div id="view"></div>
 </main>
@@ -41,19 +46,20 @@
 <section id="gate" aria-labelledby="gate-title"><div><h1 id="gate-title">Filamentbibliothek</h1><div id="gate-body"></div><p id="gate-message" role="status"></p></div></section>
 <div id="sync-banner" role="status" hidden><span>Neuer Stand vom anderen Gerät</span><button type="button">Laden</button></div>
 <script src="./filament-config.js?v=38"></script>
-<script src="./filament-merge.js?v=109"></script>
-<script src="./filament-sync.js?v=109"></script>
-<script src="./karten.js?v=109"></script>
-<script src="./daten.js?v=109"></script>
-<script src="./farben.js?v=109"></script>
-<script src="./bambu.js?v=109"></script>
-<script src="./hersteller.js?v=109"></script>
+<script src="./filament-merge.js?v=110"></script>
+<script src="./filament-sync.js?v=110"></script>
+<script src="./karten.js?v=110"></script>
+<script src="./daten.js?v=110"></script>
+<script src="./farben.js?v=110"></script>
+<script src="./bambu.js?v=110"></script>
+<script src="./hersteller.js?v=110"></script>
 <script src="./filament-privacy.js?v=36"></script>
 <script src="./filament-qrcode.js"></script>
-<script src="./filament-label-core.js?v=109"></script>
-<script src="./kalibrieren.js?v=109"></script>
-<script src="./hilfe.js?v=109"></script>
-<script src="./flaeche.js?v=109"></script>
-<script src="./app.js?v=109"></script>
+<script src="./filament-label-core.js?v=110"></script>
+<script src="./kalibrieren.js?v=110"></script>
+<script src="./hilfe.js?v=110"></script>
+<script src="./flaeche.js?v=110"></script>
+<script src="./rahmen.js?v=110"></script>
+<script src="./app.js?v=110"></script>
 </body>
 </html>

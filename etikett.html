@@ -8,9 +8,10 @@
 <meta name="color-scheme" content="light dark">
 <title>Etikett drucken</title>
 <style>
-:root{--bg:#f2f2f7;--cell:#fff;--ink:#000;--soft:#5f5f66;--tint:#007a55;--on:#fff}
-@media(prefers-color-scheme:dark){:root{--bg:#000;--cell:#1c1c1e;--ink:#fff;--soft:#a5a5ad;--tint:#30d19a;--on:#00291c}}
-body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.45 -apple-system,system-ui,sans-serif}
+@font-face{font-family:Figtree;src:url(./figtree.woff2) format("woff2");font-weight:300 900;font-display:swap}
+:root{--bg:#f3f8fe;--cell:#fff;--ink:#1d2733;--soft:#5b6673;--tint:#2f5548;--on:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#10161e;--cell:#1a222c;--ink:#eaf0f6;--soft:#9fadbc;--tint:#a9cbbb;--on:#14241d}}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.45 Figtree,-apple-system,system-ui,sans-serif}
 main{max-width:30rem;margin:auto;padding:1.5rem 1rem 3rem;display:grid;gap:1rem}
 h1{font-size:2rem;margin:0}
 .box{background:var(--cell);border-radius:1.25rem;padding:1rem;display:grid;gap:1rem}
@@ -32,10 +33,10 @@ p{margin:0}.hint{color:var(--soft);font-size:.95rem}#status:empty{display:none}
 <p id="status" role="status"></p>
 </div>
 <p class="hint" id="hint"></p>
-<p class="hint">Version 1.24 <span id="known"></span></p>
+<p class="hint">Version 1.25 <span id="known"></span></p>
 </main>
 <script src="./filament-qrcode.js"></script>
-<script src="./filament-label-core.js?v=109"></script>
-<script src="./etikett.js?v=109"></script>
+<script src="./filament-label-core.js?v=110"></script>
+<script src="./etikett.js?v=110"></script>
 </body>
 </html>

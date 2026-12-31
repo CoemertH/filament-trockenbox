@@ -108,7 +108,7 @@ window.Kalibrierbilder = (h) => {
 
 window.Kalibrieren = (T) => {
   "use strict";
-  const { D, B, h, head, note, button, field, input, select, segment, group, row, toast, go, ask, write, render, brandOf, cardLevel, enc, de, phone } = T;
+  const { D, B, h, head, note, button, field, input, select, segment, group, row, toast, go, ask, write, render, brandOf, cardLevel, enc, de, phone, kiste, kisten, newBox, work } = T;
   const R = window.Kalibrierrechner, Z = window.Kalibrierbilder(h), KEY = "filament-kalibrierung:", isMap = (v) => !!v && typeof v === "object" && !Array.isArray(v);
   const STEPS = ["karton", "temp", "k", "fluss", "vol", "fertig"], NAMES = { karton: "Karton", temp: "Temperatur", k: "K-Wert", fluss: "Flussverhältnis", vol: "Max. Volumengeschwindigkeit", fertig: "Übersicht" };
   // Jede Seite des Ablaufs mit dem Schritt, zu dem sie gehört.
@@ -243,7 +243,6 @@ window.Kalibrieren = (T) => {
       !c && !fresh && list.length > 0 && box("", field("Für welches Filament?", select([["", "Noch nicht in der App"], ...list.map((x) => [x.id, D.label(x)])], "", (v) => { if (v) go("kalibrieren/studio/karte/" + enc(v)); }))),
       ...studioGuide(c), ...fetch];
   }
-  const studioRow = () => row({ name: "Filament in Bambu Studio anlegen", sub: "Anleitung mit Bildern", href: "kalibrieren/studio" });
   // Nach dem Anlegen in der App, einmal je Filament.
   const studioTip = (c, close) => box("Leg es auch in Bambu Studio an", h("ul", { class: "gut" }, ["Du druckst mit eigenen Werten für genau dieses Filament.", "Du brauchst es für die Kalibrierung, denn dort speicherst du die Ergebnisse.", "Die App kann die Druckwerte später von dort übernehmen."].map((t) => h("li", {}, t))),
     button("Anleitung zeigen", () => { close(); go("kalibrieren/studio/karte/" + enc(c.id)); }), button("Später", () => { close(); render(); }, "plain"));
@@ -251,23 +250,21 @@ window.Kalibrieren = (T) => {
   /* ---------- Übersicht im Reiter Kalibrierung ---------- */
   const active = () => D.cards().flatMap((c) => Object.values(runs(c.id)).filter((r) => r.stand && !r.fertig).map((run) => ({ c, run })));
   const where = (run) => { const s = STEP_OF[standOf(run)]; return s === "fertig" ? "Übersicht" : NAMES[s] + ", Schritt " + (STEPS.indexOf(s) + 1); };
-  const line = (c, rest) => row({ card: c, level: cardLevel(c), name: c.name, sub: [brandOf(c), c.color].filter(Boolean).join(" · "), href: "kalibrieren/" + enc(c.id), ...rest });
-  const hint = () => { const l = active(); return l.length > 0 && group("", l.map(({ c, run }) => row({ name: "Kalibrierung fortsetzen", sub: D.label(c) + " · " + where(run), href: "kalibrieren/" + enc(c.id) }))); };
+  const tile = (c, state, tone) => ({ card: c, lines: [brandOf(c), c.name], state, tone, href: "kalibrieren/" + enc(c.id) });
+  // Offene Kalibrierungen für die Mitteilungen.
+  const openRuns = () => active().map(({ c, run }) => ({ id: c.id, sub: D.label(c) + " · " + where(run), href: "kalibrieren/" + enc(c.id) }));
   function overview() {
     head("Kalibrierung"); beta();
-    const open = active(), busy = new Set(open.map((x) => x.c.id)), cards = D.cards().filter((c) => !c.factory && !busy.has(c.id)), due = cards.filter((c) => c.rolls.length && D.state(c) !== "bereit"), old = cards.filter((c) => Object.values(runs(c.id)).some((r) => r.fertig));
-    const test = note("Beta: Die Kalibrierung ist noch in der Testphase."); test.classList.add("small-only"); // Am iPhone fehlt oben die Überschrift mit dem Zeichen.
-    return [test, open.length > 0 && group("Angefangen", open.map(({ c, run }) => line(c, { value: where(run) }))),
-      box("Neue Kalibrierung", text("Ist das Filament schon angelegt?"), button("Ja, auswählen", () => go("kalibrieren/auswahl")), button("Nein, neu anlegen", T.create, "soft")),
-      due.length > 0 && group("Steht aus", due.map((c) => line(c))),
-      old.length > 0 && group("Hier kalibriert", old.map((c) => line(c, { value: de(Object.values(runs(c.id)).map((r) => r.fertig ?? "").sort().at(-1)) }))),
-      group("Hilfe", studioRow(), troubleRow()),
+    const open = active(), busy = new Set(open.map((x) => x.c.id)), cards = D.cards().filter((c) => !c.factory && !busy.has(c.id)), old = cards.filter((c) => Object.values(runs(c.id)).some((r) => r.fertig)), due = cards.filter((c) => c.rolls.length && D.state(c) !== "bereit");
+    return [kisten(open.length > 0 && kiste("Angefangen", open.map(({ c, run }) => tile(c, where(run), "warn"))), due.length > 0 && kiste("Steht aus", due.map((c) => tile(c))),
+      old.length > 0 && kiste("Fertig", old.map((c) => tile(c, de(Object.values(runs(c.id)).map((r) => r.fertig ?? "").sort().at(-1)), "good"))), newBox("Neue Kalibrierung", () => go("kalibrieren/auswahl")),
+      h("section", { class: "list kiste", style: "--n:4" }, h("div", { class: "row place-head" }, h("h2", { class: "box-name" }, "Hilfe")), h("div", { class: "werk" }, work("Filament in Bambu Studio anlegen", () => go("kalibrieren/studio")), work("Klappt beim Drucken etwas nicht?", trouble)))),
       note("Filamente von Bambu Lab sind ab Werk kalibriert und stehen hier nicht.")];
   }
   function choose() {
-    head("Welches Filament?", "kalibrieren", "", "", "Kalibrierung"); beta();
+    head("Neue Kalibrierung"); beta();
     const list = D.cards().filter((c) => !c.factory);
-    return [list.length ? group("", list.map((c) => line(c))) : note("Noch kein eigenes Filament angelegt."), button("Neu anlegen", T.create, "soft")];
+    return [!list.length && note("Noch kein eigenes Filament angelegt."), kisten(list.length > 0 && kiste("Welches Filament?", list.map((c) => tile(c))), newBox("Neues Filament", T.create))];
   }
   // Zeilen auf der Filamentkarte.
   function cardRow(c) {
@@ -553,5 +550,5 @@ window.Kalibrieren = (T) => {
     const mine = [["duese", "Düse", run.temp?.am && run.temp.d], ["flussverhaeltnis", "Flussverhältnis", run.fluss?.neu], ["kWert", "K-Wert", run.k?.wert], ["fluss", "Max. Volumengeschwindigkeit", run.vol?.wert]];
     return mine.filter(([k, , x]) => x && values[k] && num(values[k]) !== num(x)).map(([k, name, x]) => name + ": ermittelt " + P(x) + ", in Bambu Studio " + P(values[k]));
   }
-  return { studioPage, studioTip, overview, choose, page, cardRow, hint, differs, KEY, sort };
+  return { studioPage, studioTip, overview, choose, page, cardRow, open: openRuns, differs, KEY, sort };
 };
