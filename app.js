@@ -1493,12 +1493,15 @@
   document.addEventListener("visibilitychange", checkQuietly); window.addEventListener("focus", checkQuietly); setTimeout(checkQuietly, 1500);
   /* ---------- Neuerungen ---------- */
   // Das Wichtigste zuerst, höchstens fünf Punkte. Bei jeder neuen Version vorn einen Eintrag ergänzen.
-  const NEWS = [[110, "1.25", [
+  const NEWS = [[111, "1.26", [
+    ["iPhone: Ansicht oben wählen", "„Nach Lagerort“ und „Nach Filament“ stehen jetzt über den Kästen."],
+    ["iPhone: Menüleiste antippen", "Ein Tipp auf den Pfeil blendet die Leiste aus, ein weiterer Tipp holt sie zurück. Ziehen ist nicht mehr nötig."]]],
+  [110, "1.25", [
     ["Neues Aussehen", "Ein dunkelblauer Rahmen, eine einheitliche Schrift, und überall dieselben Kästen mit Rollen. Der gewählte Reiter gehört sichtbar zur Seite."],
     ["Alles an festem Platz", "Tippe auf ein Symbol, und es wird zur Überschrift. Lagerorte verwaltest du jetzt direkt in den Kästen. Das Fragezeichen oben öffnet die passende Hilfe."],
     ["Ruhiger Bestand", "Hinweise stehen am Mac in einer Zeile unter „Pflege“. Am iPhone zeigt eine rote Zahl am Reiter, dass etwas offen ist."],
     ["iPhone: Kästen anordnen", "Halte den Namen kurz und ziehe den Kasten. An der Ecke änderst du die Größe. Tippe auf eine Rolle, dann klappt der Text der Reihe auf."],
-    ["iPhone: Menüleiste ausblenden", "Ziehe die Leiste an der Lasche nach unten, wenn du mehr Platz brauchst."]]],
+    ["iPhone: Menüleiste ausblenden", "Tippe auf den Pfeil über der Leiste, wenn du mehr Platz brauchst."]]],
   [109, "1.24", [
     ["Drucker und Lagerorte frei anordnen", "Am Mac und PC ziehst du einen Kasten am Namen dorthin, wo du ihn haben willst. An der Ecke unten rechts änderst du die Größe. Wird es eng, stapeln sich die Rollen, ein Klick fächert sie auf."],
     ["AMS erscheinen von allein", "Beim Abgleichen legt die App jedes AMS selbst an. Plätze musst du nicht mehr zählen, und jedes AMS kannst du umbenennen."],
@@ -2341,8 +2344,8 @@
   const entryNow = (hash) => (/^(bestand(\/(filament|lagerort))?)?$/.test(hash) ? "zuhause" : { "einstellungen/lagerorte": "orte", "bestand/ausgeblendet": "aus", scan: "etikett", kalibrieren: "alle", "kalibrieren/auswahl": "neu", projekte: "offen", "projekt/neu": "neu", "projekte/fertig": "fertig", pflege: "trocknen", trocknung: "trocknen", mengen: "mengen" }[hash] ?? null);
   // Das Fragezeichen öffnet die Hilfe, die zur Seite passt.
   const helpFor = (r) => (r[0] === "einstellungen" ? { lagerorte: "lagerorte", import: "studio", ams: "ams-einrichten", sicherung: "sicherung" }[r[1]] : { "": "anordnen", bestand: r[1] === "ams" ? "ams-abgleichen" : r[1] === "filament" ? "farben" : "anordnen", filament: "menge", anlegen: "anlegen", umlagern: "verschieben", mengen: "menge", scan: "etikett", etikett: "etikett", kalibrieren: "kalibrieren", projekte: "projekte", projekt: "projekte", pflege: "trocknen", trocknung: "trocknen" }[r[0]]) ?? "";
-  // Ansicht, Belegung und Lupen stehen unten links. Reicht der Platz dort nicht, stehen sie unter den Kästen.
-  function placeFoot() { view.querySelector(".fussteil")?.remove(); if (!foot) return FRAME.bottom(); const kids = foot(); if (!FRAME.bottom(...kids)) view.append(h("div", { class: "fussteil" }, foot())); }
+  // Ansicht, Belegung und Lupen stehen am Mac unten links. Am iPhone und bei wenig Platz steht die Ansicht oben als verbundene Reiter, der Rest unter den Kästen.
+  function placeFoot() { view.querySelectorAll(".fussteil,.reiter").forEach((e) => e.remove()); if (!foot) return FRAME.bottom(); const kids = foot(); if (FRAME.bottom(...kids)) return; const [tabs, ...rest] = foot(); view.prepend(h("div", { class: "reiter" }, tabs)); view.append(h("div", { class: "fussteil" }, rest)); }
   let resized = 0; addEventListener("resize", () => { clearTimeout(resized); resized = setTimeout(() => { if (foot && !document.querySelector(HANDS)) placeFoot(); }, 150); });
   matchMedia("(min-width:60rem)").addEventListener("change", () => { if (!view.querySelector("form") && !document.querySelector(HANDS)) render(); });
   function page() {

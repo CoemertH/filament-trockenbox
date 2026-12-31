@@ -5,7 +5,7 @@ window.Rahmen = ({ h, key, pick }) => {
   const wide = matchMedia("(min-width:60rem)"), side = () => wide.matches, EDGE = 12, BIG = 16, W = 9;
   let off = 0, els = [], now = "", active = null, news = [];
   const links = [...nav.querySelectorAll("a")], arc = (r, x, y, out) => "a" + r + " " + r + " 0 0 " + (out ? 0 : 1) + " " + x * r + " " + y * r;
-  const deep = () => Math.max(0, nav.offsetHeight - parseFloat(getComputedStyle(nav).paddingBottom)), field = () => lamp.offsetTop + lamp.offsetHeight + 10;
+  const rest = () => { const p = parseFloat(getComputedStyle(nav).paddingBottom) || 0; return p > 10 ? p * 2 : p; }, /* über dem Streifen, in dem das iPhone wischt */ deep = () => Math.max(0, nav.offsetHeight - rest()), field = () => lamp.offsetTop + lamp.offsetHeight + 10;
 
   /* ---------- Die helle Fläche ---------- */
   function shape() {
@@ -26,7 +26,7 @@ window.Rahmen = ({ h, key, pick }) => {
         d += (Z ? "V" + (b - r) + arc(r, -1, 1) : "V" + (y - R) + arc(R, -1, 1) + "H" + (e + W) + arc(W, -1, 1, true) + "V" + (b - r) + arc(r, -1, 1)) + "H" + ((L ? 0 : l) + r) + arc(r, -1, -1) + (L ? "" : "V" + (y + W) + arc(W, -1, -1, true) + "H" + R + arc(R, -1, -1));
       }
       nav.style.transform = off ? "translateY(" + off + "px)" : "";
-      grip.classList.toggle("frei", !gone && sel.offsetLeft < w / 2 + 42 && sel.offsetLeft + sel.offsetWidth > w / 2 - 42);
+      grip.classList.toggle("frei", !gone && sel.offsetLeft < w / 2 + 48 && sel.offsetLeft + sel.offsetWidth > w / 2 - 48);
     }
     // Hinter dem hellen Reiter soll die Seite nicht durchscheinen.
     svg.firstElementChild.setAttribute("d", side() ? "" : "M0 " + (t - nav.offsetHeight + off) + "H" + w + "V" + t + "H0Z");
@@ -75,11 +75,11 @@ window.Rahmen = ({ h, key, pick }) => {
   const save = (down) => { try { down ? localStorage.setItem(KEEP, "unten") : localStorage.removeItem(KEEP); } catch { /* gilt dann bis zum Neuladen */ } };
   function settle() {
     const down = !side() && off > 0 && off >= deep() - 1; nav.classList.toggle("unten", down); grip.setAttribute("aria-expanded", String(!down)); grip.setAttribute("aria-label", down ? "Menüleiste zeigen" : "Menüleiste ausblenden");
-    root.style.setProperty("--leiste", (side() ? 0 : nav.offsetHeight ? nav.offsetHeight - off + 22 : 0) + "px");
+    root.style.setProperty("--leiste", (side() ? 0 : nav.offsetHeight ? nav.offsetHeight - off + 28 : 0) + "px");
   }
-  let frame = 0;
+  let frame = 0, goal = false;
   function glide(to) {
-    cancelAnimationFrame(frame); save(to > 0); if (!to) nav.classList.remove("unten");
+    cancelAnimationFrame(frame); goal = to > 0; save(goal); if (!to) nav.classList.remove("unten");
     const from = off, t0 = performance.now(), end = () => { off = to; shape(); settle(); if (to) setTimeout(hop, 350); };
     if (matchMedia("(prefers-reduced-motion:reduce)").matches) return end();
     frame = requestAnimationFrame(function step(t) { const q = Math.max(0, Math.min(1, (t - t0) / 320)); off = from + (to - from) * (1 - (1 - q) ** 3); shape(); q < 1 ? (frame = requestAnimationFrame(step)) : end(); });
@@ -88,14 +88,8 @@ window.Rahmen = ({ h, key, pick }) => {
   let hopped = -1;
   function hop() { if (side() || !nav.classList.contains("unten") || !news.length || hopped === news.length) return; hopped = news.length; grip.classList.remove("hopp"); void grip.offsetWidth; grip.classList.add("hopp"); }
   grip.addEventListener("animationend", () => grip.classList.remove("hopp"));
-  let held = null, quiet = false;
-  grip.addEventListener("pointerdown", (e) => { if (e.button) return; cancelAnimationFrame(frame); grip.setPointerCapture(e.pointerId); held = { id: e.pointerId, y: e.clientY, off, far: 0 }; nav.classList.remove("unten"); });
-  grip.addEventListener("pointermove", (e) => { if (!held || e.pointerId !== held.id) return; const d = e.clientY - held.y; held.far = Math.max(held.far, Math.abs(d)); off = Math.max(0, Math.min(deep(), held.off + d)); shape(); });
-  for (const n of ["pointerup", "pointercancel"]) grip.addEventListener(n, () => {
-    if (!held) return; const { off: was, far } = held, max = deep(), up = was < max / 2; held = null; quiet = true; setTimeout(() => { quiet = false; }, 400);
-    glide((far < 5 ? up : up ? off > max * 0.3 : off > max * 0.7) ? max : 0);
-  });
-  grip.addEventListener("click", () => { if (!quiet) glide(off > 0 ? 0 : deep()); }); // Tastatur und Vorlesen
+  // Nur antippen, nicht ziehen: Am unteren Rand gehört das Wischen dem iPhone (App schließen, Einhandmodus).
+  grip.addEventListener("click", () => glide(goal ? 0 : deep()));
 
   /* ---------- Unten links: Ansicht und Belegung, wenn dort Platz ist ---------- */
   function bottom(...kids) {
@@ -103,9 +97,9 @@ window.Rahmen = ({ h, key, pick }) => {
     const list = field() + 12 + els.length * 40; if (foot.offsetTop > list + 6) return true;
     foot.replaceChildren(); foot.hidden = true; return false;
   }
-  function draw() { if (side()) { off = 0; nav.style.transform = ""; } else off = localStorage.getItem(KEEP) === "unten" ? deep() : 0; settle(); shape(); spots(); }
-  function again() { if (held) return; box.classList.add("still"); cancelAnimationFrame(frame); draw(); void box.offsetWidth; requestAnimationFrame(() => box.classList.remove("still")); }
+  function draw() { if (side()) { off = 0; nav.style.transform = ""; } else off = localStorage.getItem(KEEP) === "unten" ? deep() : 0; goal = off > 0; settle(); shape(); spots(); }
+  function again() { box.classList.add("still"); cancelAnimationFrame(frame); draw(); void box.offsetWidth; requestAnimationFrame(() => box.classList.remove("still")); }
   const watch = new ResizeObserver(again); watch.observe(svg); watch.observe(nav); watch.observe(tools);
   document.fonts?.ready.then(again);
-  return { side, entries, notices, bottom, shape, draw: () => { if (!held) { shape(); settle(); } } };
+  return { side, entries, notices, bottom, shape, draw: () => { shape(); settle(); } };
 };
