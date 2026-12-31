@@ -513,8 +513,10 @@
   }
 
   /* ---------- Menü mit drei Punkten an Drucker und Lagerort, am Mac auch per Rechtsklick ---------- */
+  // Ohne Lagerplatz liegt auch eine Rolle, deren Lagerort es nicht mehr gibt.
+  const lyingIn = (id) => { const known = new Set(D.places().map((p) => p.id)); return (x) => (known.has(x.roll.locationId) ? x.roll.locationId : "") === id; };
   function placeMenu(id, x, y, origin, before) {
-    const p = D.places().find((q) => q.id === id), here = D.allRolls().filter((q) => (q.roll.locationId || "") === id).length, name = p?.name ?? "Ohne Lagerplatz", run = (f) => () => { before?.(); f(); };
+    const p = D.places().find((q) => q.id === id), here = D.allRolls().filter(lyingIn(id)).length, name = p?.name ?? "Ohne Lagerplatz", run = (f) => () => { before?.(); f(); };
     openMenu(name, [
       p && ["Öffnen", run(() => go(placeHref(id)))],
       canSync(p) && ["AMS abgleichen", run(() => syncAms(id))],
@@ -923,7 +925,7 @@
     head("Ohne Lagerplatz", "bestand", "", "", areaName() || "Bestand"); return moveParts("");
   }
   function moveParts(id) {
-    const map = D.slotMap(), here = D.allRolls().filter((x) => (x.roll.locationId || "") === id).sort((a, b) => (map.get(a.key) ?? 999) - (map.get(b.key) ?? 999)), picked = new Set();
+    const map = D.slotMap(), here = D.allRolls().filter(lyingIn(id)).sort((a, b) => (map.get(a.key) ?? 999) - (map.get(b.key) ?? 999)), picked = new Set();
     if (!here.length) return note("Hier liegt gerade keine Rolle.");
     const target = select(placeOptions("Ziel wählen").filter(([v]) => v !== id || !v), ""), go2 = button("Umlagern", run);
     const paint = () => { go2.disabled = !picked.size || !target.value; go2.textContent = picked.size ? rollCount(picked.size) + " umlagern" : "Rollen auswählen"; };
@@ -1519,18 +1521,23 @@
     catch { toast("Suche ging nicht. Prüfe deine Internetverbindung."); }
   }
   let lastCheck = 0;
+  // Hinweise stehen unter der Überschrift. Ganz oben liegen Suche, Plus, Hilfe und Einstellungen darüber (Leons Fund).
   async function checkQuietly() {
     if (document.hidden || Date.now() - lastCheck < 60000 || document.getElementById("update")) return;
     lastCheck = Date.now();
     try {
       const v = await newest();
-      if (v && !document.getElementById("update")) document.querySelector("main").prepend(h("p", { id: "update", role: "status" }, h("span", {}, v + " ist da."), h("button", { type: "button", onclick: () => location.reload() }, "Jetzt laden")));
+      if (v && !document.getElementById("update")) document.querySelector("main>header").after(h("p", { id: "update", role: "status" }, h("span", {}, v + " ist da."), h("button", { type: "button", onclick: () => location.reload() }, "Jetzt laden")));
     } catch { /* offline, beim nächsten Mal */ }
   }
   document.addEventListener("visibilitychange", checkQuietly); window.addEventListener("focus", checkQuietly); setTimeout(checkQuietly, 1500);
   /* ---------- Neuerungen ---------- */
   // Das Wichtigste zuerst, höchstens fünf Punkte. Bei jeder neuen Version vorn einen Eintrag ergänzen.
-  const NEWS = [[115, "1.30", [
+  const NEWS = [[116, "1.31", [
+    ["Nichts springt mehr", "Beim Verschieben und Verstellen der Größe bleibt „Ohne Lagerplatz“ ruhig stehen."],
+    ["„Jetzt laden“ ist wieder anklickbar", "Der Hinweis auf eine neue Version steht jetzt unter der Überschrift und wird nicht mehr verdeckt."],
+    ["Weitere Fehler behoben", "Rollen, deren Lagerort es nicht mehr gibt, lassen sich wieder verschieben. Von den Lizenztexten kommst du jetzt immer zurück."]]],
+  [115, "1.30", [
     ["Neues App-Symbol", "Ein Ordner mit blauer Rolle. Siehst du am iPhone noch das alte Symbol, lösche es vom Home-Bildschirm und füge die App in Safari neu hinzu."]]],
   [114, "1.29", [
     ["Schönere Lasche am iPhone", "Die Lasche über der Menüleiste geht jetzt weich in die Leiste über."]]],

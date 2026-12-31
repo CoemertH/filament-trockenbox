@@ -96,7 +96,9 @@ window.Flaeche = ({ h, key, narrow }) => {
     const root = h("div", { class: "shelves flaeche" }), frame = h("div", { class: "ziel", hidden: true }); root.append(frame);
     let N = 0, X = 0, G = 0, gap = 0, busy = null;
     const hit = (b, x, y, w, h1) => boxes.some((q) => q !== b && x < q.x + q.w && q.x < x + w && y < q.y + q.h && q.y < y + h1);
-    const put = (more = 0) => { let m = 2; for (const b of boxes) { if (busy?.b !== b || busy.size) Object.assign(b.el.style, { left: b.x * X + "px", top: b.y * G + "px" }); Object.assign(b.el.style, { width: b.w * X - gap + "px", height: b.h * G - gap + "px" }); m = Math.max(m, b.y + b.h); } root.style.height = (m + more) * G + "px"; };
+    // Während des Ziehens wird die Fläche nie kleiner und wächst nur, wenn ein Kästchen wirklich tiefer reicht. Sonst springt „Ohne Lagerplatz“ darunter.
+    const put = (low = 0) => { let m = Math.max(2, low, busy?.rows ?? 0); for (const b of boxes) { if (busy?.b !== b || busy.size) Object.assign(b.el.style, { left: b.x * X + "px", top: b.y * G + "px" }); Object.assign(b.el.style, { width: b.w * X - gap + "px", height: b.h * G - gap + "px" }); m = Math.max(m, b.y + b.h); } root.style.height = m * G + "px"; };
+    const rowsNow = () => Math.max(2, ...boxes.map((b) => b.y + b.h));
     const keep = () => { const all = load(); all[N] = { ...all[N], ...Object.fromEntries(boxes.map((b) => [b.id, { x: b.x, y: b.y, w: b.w, h: b.h, ww: b.ww, wh: b.wh }])) }; try { localStorage.setItem(key, JSON.stringify(all)); } catch { /* gilt dann nur bis zum Neuladen */ } };
     function lay() {
       const rem = parseFloat(getComputedStyle(document.documentElement).fontSize), W = root.clientWidth; if (!W) return;
@@ -134,9 +136,9 @@ window.Flaeche = ({ h, key, narrow }) => {
       grip.addEventListener("pointerdown", (e) => { if (e.button || busy || e.target.closest(".dots,.ams-sync,input")) return; const o = root.getBoundingClientRect(); off = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: e.clientX - o.left - b.x * X, dy: e.clientY - o.top - b.y * G }; });
       grip.addEventListener("pointermove", (e) => {
         if (!off || e.pointerId !== off.id) return;
-        if (!busy) { if (Math.hypot(e.clientX - off.x, e.clientY - off.y) < 6) return; busy = { b }; closeFan(root); grip.setPointerCapture(e.pointerId); b.el.classList.add("getragen"); root.classList.add("raster"); put(3); }
+        if (!busy) { if (Math.hypot(e.clientX - off.x, e.clientY - off.y) < 6) return; busy = { b, rows: rowsNow() }; closeFan(root); grip.setPointerCapture(e.pointerId); b.el.classList.add("getragen"); root.classList.add("raster"); }
         edge(e.clientY); const o = root.getBoundingClientRect(), x = e.clientX - o.left - off.dx, y = e.clientY - o.top - off.dy;
-        b.el.style.left = x + "px"; b.el.style.top = y + "px"; target = landing(b, x, y); show(target);
+        b.el.style.left = x + "px"; b.el.style.top = y + "px"; target = landing(b, x, y); show(target); put(target.y + target.h);
       });
       const drop = (ok) => {
         if (!off) return; const moved = busy?.b === b; off = null; if (!moved) return;
@@ -148,13 +150,13 @@ window.Flaeche = ({ h, key, narrow }) => {
       addEventListener("keydown", function esc(e) { if (!root.isConnected) return removeEventListener("keydown", esc); if (e.key === "Escape" && busy?.b === b && !busy.size) drop(false); });
       grip.addEventListener("click", (e) => { if (quiet) { e.preventDefault(); e.stopPropagation(); } }, true);
       let from = null;
-      corner.addEventListener("pointerdown", (e) => { if (e.button || busy) return; e.preventDefault(); closeFan(root); corner.setPointerCapture(e.pointerId); from = { x: e.clientX, y: e.clientY, w: b.w, h: b.h }; busy = { b, size: true }; root.classList.add("raster"); });
+      corner.addEventListener("pointerdown", (e) => { if (e.button || busy) return; e.preventDefault(); closeFan(root); corner.setPointerCapture(e.pointerId); from = { x: e.clientX, y: e.clientY, w: b.w, h: b.h }; busy = { b, size: true, rows: rowsNow() }; root.classList.add("raster"); });
       corner.addEventListener("pointermove", (e) => {
         if (!from) return; edge(e.clientY);
         const w = from.w + (e.clientX - from.x) / X, h1 = from.h + (e.clientY - from.y) / G, way = (s) => Math.hypot(s.w - w, s.h - h1);
         const near = sizes(b, N).filter((s) => b.x + s.w <= N).sort((p, q) => way(p) - way(q)), best = near[0]; if (!best) return;
         const blocked = hit(b, b.x, b.y, best.w, best.h), s = blocked ? near.find((t) => !hit(b, b.x, b.y, t.w, t.h)) : best;
-        b.el.classList.toggle("rot", blocked); if (s) { resize(b, s); put(2); }
+        b.el.classList.toggle("rot", blocked); if (s) { resize(b, s); put(); }
       });
       const stop = () => { if (!from) return; from = null; b.el.classList.remove("rot"); end(); put(); keep(); };
       corner.addEventListener("pointerup", stop); corner.addEventListener("pointercancel", stop); corner.addEventListener("dblclick", () => everything(b));
@@ -192,7 +194,7 @@ window.Flaeche = ({ h, key, narrow }) => {
     const count = (b) => slotsOf(b).length + (b.hold ? 1 : 0);
     // Alles rückt nach oben auf. Liefert je Kasten die Höhe, in der er liegt.
     function stack(order) { const col = Array(N).fill(0), at = new Map(); for (const b of order) { const y = Math.max(...col.slice(b.x, b.x + b.w)); at.set(b, y); col.fill(y + b.el.offsetHeight + S, b.x, b.x + b.w); } at.end = Math.max(...col); return at; }
-    function put() { const at = stack(list); for (const b of list) { if (b !== held?.b || held.size) Object.assign(b.el.style, { left: b.x * X + "px", top: at.get(b) + "px" }); } root.style.height = at.end - S + (held ? 60 : 0) + "px"; return at; }
+    function put() { const at = stack(list); for (const b of list) { if (b !== held?.b || held.size) Object.assign(b.el.style, { left: b.x * X + "px", top: at.get(b) + "px" }); } root.style.height = Math.max(at.end - S, held?.tief ?? 0) + "px"; return at; }
     const keep = () => { if (fixed) return; const all = read(SMALL, {}); all[N] = { ...all[N], ...Object.fromEntries(list.map((b, o) => [b.id, { x: b.x, w: b.w, r: b.r || undefined, o }])) }; keepAs(SMALL, all); };
     function fillBox(b) {
       b.pocket = true; b.el.style.width = b.w * X - S + "px"; b.el.querySelector(".innen")?.remove(); if (b.shut) return;
@@ -218,7 +220,7 @@ window.Flaeche = ({ h, key, narrow }) => {
       root.append(b.el); watch.observe(b.el); b.all = () => { b.r = undefined; fillBox(b); put(); keep(); }; if (fixed) continue;
       /* Verschieben: Namen kurz halten, sonst rollt die Seite. Hier machen die anderen Platz. */
       const grip = b.el.firstChild;
-      const lift = () => { if (!held) return; const o = root.getBoundingClientRect(), c = b.el.getBoundingClientRect(); calm(); closeFan(root); held.on = true; held.dx = held.x - c.left; held.dy = held.y - c.top; held.left = c.left - o.left; b.el.classList.add("getragen"); root.classList.add("raster"); frame.hidden = false; aim(held.x, held.y); };
+      const lift = () => { if (!held) return; const o = root.getBoundingClientRect(), c = b.el.getBoundingClientRect(); calm(); closeFan(root); held.on = true; held.tief = root.offsetHeight; held.dx = held.x - c.left; held.dy = held.y - c.top; held.left = c.left - o.left; b.el.classList.add("getragen"); root.classList.add("raster"); frame.hidden = false; aim(held.x, held.y); };
       const aim = (px, py) => {
         const o = root.getBoundingClientRect(), left = px - held.dx - o.left, top = py - held.dy - o.top, was = list.indexOf(b), rest = list.filter((q) => q !== b), x0 = b.x;
         b.x = Math.max(0, Math.min(N - b.w, Math.round(left / X))); let best = null;
@@ -238,7 +240,7 @@ window.Flaeche = ({ h, key, narrow }) => {
       addEventListener("pointermove", move); for (const n of ["pointerup", "pointercancel"]) addEventListener(n, function off(e) { if (!root.isConnected) return removeEventListener(n, off); if (held?.id === e.pointerId) drop(); });
       /* Größe: Breite in ganzen Feldern, Höhe in ganzen Reihen. */
       if (!corner) continue;
-      corner.addEventListener("pointerdown", (e) => { if (e.button || held) return; e.preventDefault(); e.stopPropagation(); calm(); closeFan(root); corner.setPointerCapture(e.pointerId); held = { b, size: true, id: e.pointerId, x: e.clientX, y: e.clientY, w: b.w, tall: b.el.querySelector(".innen")?.offsetHeight ?? 0, row: b.el.querySelector(".rw")?.offsetHeight || 62 }; b.el.classList.add("zieht"); });
+      corner.addEventListener("pointerdown", (e) => { if (e.button || held) return; e.preventDefault(); e.stopPropagation(); calm(); closeFan(root); corner.setPointerCapture(e.pointerId); held = { b, size: true, tief: root.offsetHeight, id: e.pointerId, x: e.clientX, y: e.clientY, w: b.w, tall: b.el.querySelector(".innen")?.offsetHeight ?? 0, row: b.el.querySelector(".rw")?.offsetHeight || 62 }; b.el.classList.add("zieht"); });
       corner.addEventListener("pointermove", (e) => {
         if (!held?.size || held.b !== b) return; const w = Math.max(b.min, Math.min(N - b.x, Math.round(held.w + (e.clientX - held.x) / X))), need = Math.ceil(count(b) / w), dy = e.clientY - held.y, r0 = b.grouped ? need : Math.max(1, Math.round((held.tall + dy) / held.row)), r = Math.abs(dy) < 20 && !b.r ? undefined : r0 >= need || b.grouped ? undefined : r0;
         if (w !== b.w || r !== b.r) { b.w = w; b.r = r; fillBox(b); put(); }

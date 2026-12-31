@@ -166,7 +166,7 @@ a.move-start{display:inline-flex;align-items:center;text-decoration:none}.segmen
 #hits>*+*{margin-top:1.2rem}#hits h2:first-child{margin-top:0}
 @media(min-width:60rem){
 
-main>:is(#update,#damaged,#probe-note,.sync-hint){margin:.75rem 0}
+main>:is(#update,#damaged,#probe-note,.sync-hint){margin:.3rem 0 .75rem}
 .list,.card{border-radius:.85rem}.segment{max-width:28rem;border-radius:.7rem}.segment button{border-radius:.55rem;min-height:2.3rem}}
 /* Lagerorte: umrahmt, zum Zuklappen */
 .under{display:flex;flex-wrap:wrap;align-items:center;gap:.3rem .7rem}.under:empty{display:none}.under .capacity{font-size:.88rem;padding:.2rem .7rem}

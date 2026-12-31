@@ -396,7 +396,7 @@
     document.querySelector(".sync-hint")?.remove();
     const note = el("p", "Beide Geräte hatten dieselbe Angabe geändert (" + n + "×). Bitte prüfe kurz, was du zuletzt bearbeitet hast.", { className: "work-panel sync-hint" });
     note.setAttribute("role", "alert");
-    document.querySelector("main").prepend(note);
+    (document.querySelector("main>header") ?? document.querySelector("main").firstElementChild).after(note);
   }
   const hint = sessionStorage.getItem("fb-sync-hinweis");
   if (hint) {
