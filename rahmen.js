@@ -44,8 +44,7 @@ window.Rahmen = ({ h, key, pick }) => {
       e.classList.toggle("auf", head); e.style.transform = "translate(" + x + "px," + y + "px)"; e.querySelector("b").style.maxWidth = Math.max(0, room) + "px";
       head ? e.setAttribute("aria-current", "page") : e.removeAttribute("aria-current");
     });
-    // Unterseiten haben ihre eigene Überschrift. Am iPhone ist dort kein Platz für die übrigen Symbole.
-    box.classList.toggle("weg", on < 0 && !side());
+    root.style.setProperty("--symbole", (side() ? 0 : many * 40) + "px"); // So viel Platz lässt die Überschrift rechts frei.
   }
   // list: { key, href, name, icon, tone, chip, act }. act: Klick auf die Überschrift selbst.
   function entries(list, on, id) {

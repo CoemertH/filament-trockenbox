@@ -927,7 +927,7 @@
   const rollHref = (c, r) => "filament/" + enc(c.id) + "/rolle/" + enc(r.id);
     // Eine Rolle: alles auf einer Seite. Mehrere Rollen: erst die Liste, dann die gewählte Rolle.
   function pageCard(c, r = c.rolls.length === 1 ? c.rolls[0] : null) {
-    head("", stockView, "", "", "Bestand");
+    head("Filament", stockView, "", "", "Bestand");
     const [state, tone] = badge(c), printer = D.printers()[0], used = D.profiles(c.id).filter((x) => D.hasValues(x.values)), v = c.factory ? null : used[0]?.values, many = c.rolls.length > 1, empty = !c.rolls.length;
     const specs = ["druck", "druckbett", "trocknung"].filter((k) => c.specs[k]).length, place = (x) => spot(x, c.id + "|" + x.id), others = many ? c.rolls.filter((x) => x !== r) : [];
     return [h("div", { class: "list" }, h("div", { class: "row hero" }, reel(c, r ? D.fill(r) : cardLevel(c)), h("span", { class: "row-main" }, h("h1", {}, c.name), h("small", {}, [brandOf(c), c.color].filter(Boolean).join(" · "))), h("span", { class: "row-side" }, h("em", { class: tone }, state)))),
@@ -1493,7 +1493,9 @@
   document.addEventListener("visibilitychange", checkQuietly); window.addEventListener("focus", checkQuietly); setTimeout(checkQuietly, 1500);
   /* ---------- Neuerungen ---------- */
   // Das Wichtigste zuerst, höchstens fünf Punkte. Bei jeder neuen Version vorn einen Eintrag ergänzen.
-  const NEWS = [[111, "1.26", [
+  const NEWS = [[112, "1.27", [
+    ["Alle Seiten wie aus einem Guss", "Überschrift und Symbole stehen jetzt auf jeder Seite an derselben Stelle. Die farbige Kachel mit dem Pfeil links oben führt zurück."]]],
+  [111, "1.26", [
     ["iPhone: Ansicht oben wählen", "„Nach Lagerort“ und „Nach Filament“ stehen jetzt über den Kästen."],
     ["iPhone: Menüleiste antippen", "Ein Tipp auf den Pfeil blendet die Leiste aus, ein weiterer Tipp holt sie zurück. Ziehen ist nicht mehr nötig."]]],
   [110, "1.25", [
@@ -2325,7 +2327,7 @@
   /* ---------- Seiten ---------- */
   function head(text, to = null, _, __, backText = "Zurück") {
     title.textContent = text; title.hidden = !text; document.title = (text || "Filament") + " · Filamentbibliothek";
-    back.hidden = !to; if (to) { back.href = "#" + to; back.querySelector("span").textContent = backText; }
+    back.hidden = !to; if (to) { back.href = "#" + to; back.querySelector("span").textContent = back.title = backText === "Zurück" || backText === "Abbrechen" ? backText : "Zurück zu " + backText; back.querySelector("path").setAttribute("d", backText === "Abbrechen" ? "m6 6 12 12M18 6 6 18" : "m15 5-7 7 7 7"); }
   }
   const TABS = { bestand: 0, filament: 0, anlegen: 0, umlagern: 0, mengen: 4, scan: 1, etikett: 1, kalibrieren: 2, projekte: 3, projekt: 3, trocknung: 4, pflege: 4, einstellungen: 5 };
   /* Einträge je Reiter, immer in dieser Reihenfolge: Hauptseite, Verwalten oder Anlegen, Weggelegtes (Leons Wunsch).
@@ -2401,6 +2403,8 @@
     helpLink.href = "#einstellungen/hilfe" + (helpFor(r) ? "/" + helpFor(r) : "");
     plus.hidden = !D.cards().length || r[0] === "anlegen"; plus.href = tab === 3 ? "#projekt/neu" : tab === 2 ? "#kalibrieren/auswahl" : "#anlegen"; plus.setAttribute("aria-label", plus.title = tab === 3 ? "Projekt anlegen" : tab === 2 ? "Neue Kalibrierung" : "Filament anlegen");
     const list = entriesOf(tab), on = list.some((q) => q.key === entryNow(hash)) ? entryNow(hash) : null;
+    // Jede Seite hat links oben dieselbe Kachel in der Farbe ihres Bereichs. Auf Unterseiten führt sie zurück.
+    const tile = document.getElementById("kopf-bild"), own = helping ? helpLink : tab === 5 ? gear : document.querySelectorAll("#tabbar a")[tab]; document.querySelector("header").style.setProperty("--f", helping ? "#5a7490" : TONES[tab] ?? "#d0563c"); tile.hidden = !back.hidden || on !== null; tile.replaceChildren(own.querySelector("svg").cloneNode(true));
     document.body.toggleAttribute("data-eintrag", on !== null); document.body.dataset.page = r[0]; FRAME.entries(list, on, String(tab)); FRAME.notices(notices()); placeFoot(); FRAME.draw();
     document.body.toggleAttribute("data-main", main); if (find.value) showHits();
     document.getElementById("damaged").hidden = !D.broken();

@@ -223,7 +223,7 @@ body{overflow-x:clip}#rahmen{position:fixed;inset:0;z-index:2;width:100%;height:
 #view,#hits{position:relative;z-index:0;isolation:isolate}main{padding:var(--oben) .65rem calc(var(--leiste) + 1.2rem)}
 #werkzeuge{position:fixed;z-index:3;display:flex;align-items:center;gap:.5rem}#werkzeuge>a{display:grid;place-items:center;flex:none;width:2.4rem;height:2.4rem;border-radius:.7rem;color:#fff}#werkzeuge>a svg{width:1.6rem;height:1.6rem;stroke-width:2}#plus{background:#2f8a66}
 #finder{flex:1;height:2.4rem}
-header{position:sticky;z-index:1;display:flex;align-items:center;gap:.6rem;background:var(--bg)}header h1{flex:0 1 auto;min-width:0;font-size:1.25rem;letter-spacing:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}header #back{flex:0 1 auto;min-width:0;margin:0 0 0 -.3rem;padding-right:.4rem}
+header{position:sticky;z-index:1;display:flex;align-items:center;gap:.6rem;background:var(--bg)}header h1{flex:0 1 auto;min-width:0;font-size:1.25rem;letter-spacing:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}header :is(#back:not([hidden]),#kopf-bild:not([hidden])){display:grid;place-items:center;flex:none;width:32px;height:32px;min-height:0;margin:0;padding:0;border-radius:9px;background:var(--f);color:#fff}header :is(#back,#kopf-bild) svg{width:21px;height:21px;margin:0;stroke-width:2.4}header #back span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}header #back:after{content:"";position:absolute;left:0;top:0;bottom:0;width:58px}body[data-eintrag] #kopf-bild{display:none!important}
 body[data-eintrag] #title{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 /* Reiter */
 #tabbar{position:fixed;z-index:3;color:var(--auf)}#tabbar a{position:relative;color:inherit;text-decoration:none;white-space:nowrap;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}#tabbar a[aria-current]{color:var(--ink)}
@@ -237,7 +237,7 @@ body[data-eintrag] #title{position:absolute;width:1px;height:1px;overflow:hidden
 @media(max-width:59.99rem){
 :root{--oben:calc(env(safe-area-inset-top) + 3.75rem)}#werkzeuge>a{width:2.6rem;height:2.6rem}#finder{height:2.6rem}
 #werkzeuge{gap:.4rem;top:calc(env(safe-area-inset-top) + .55rem);left:max(.75rem,env(safe-area-inset-left));right:max(.75rem,env(safe-area-inset-right))}#finder{background:#36506c;color:#d5e0eb}#finder input{color:#fff}#finder ::placeholder{color:#d5e0eb;opacity:1}
-header{top:var(--oben);min-height:54px;margin:0 -.65rem .1rem;padding:0 14px}
+header{top:var(--oben);min-height:54px;margin:0 -.65rem .1rem;padding:0 calc(14px + var(--symbole,0px)) 0 14px}header h1{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;white-space:normal;line-height:1.12;text-wrap:balance}
 .eintrag:not(.auf) b{opacity:0}
 #tabbar{left:0;right:0;bottom:0;display:flex;padding:0 max(0px,env(safe-area-inset-right)) max(10px,calc(env(safe-area-inset-bottom)*.5)) max(0px,env(safe-area-inset-left));touch-action:manipulation}
 #tabbar a{flex:1 1 auto;display:grid;justify-items:center;gap:3px;padding:7px 1px 5px;font-size:11px;font-weight:600;line-height:14px;transition:opacity .2s,visibility .2s}#tabbar a svg{width:34px;height:34px;padding:5px;border-radius:10px}.lang{display:none}
@@ -250,7 +250,7 @@ body[data-page=anlegen] #tabbar{display:none}
 }
 @media(min-width:60rem){
 :root{--seite:14rem}main{margin-left:var(--seite);padding:12px calc(12px + 1.3rem) 3rem 1.35rem}
-header{top:12px;min-height:56px;margin:0 -1.3rem .7rem -1.35rem;padding:0 28rem 0 1.35rem}header #back:not([hidden])+h1:not([hidden]){border-left:1px solid var(--sep);padding-left:.9rem}
+header{top:12px;min-height:56px;margin:0 -1.3rem .7rem -1.35rem;padding:0 28rem 0 1.35rem}
 #werkzeuge{top:22px;right:calc(12px + 1.3rem);width:min(26rem,46vw)}
 #tabbar{left:0;top:0;width:var(--seite);padding:12px 0 0 12px}#tabbar a{display:flex;align-items:center;gap:.7rem;height:44px;padding:0 .6rem;font-size:1.02rem;font-weight:500}#tabbar a[aria-current]{font-weight:700}#lasche,.zahl{display:none}
 #meldung{display:flex;align-items:center;height:34px;margin:10px 12px 0 0;padding-left:.6rem}#meldung button{border:0;background:none;color:inherit;font:inherit;font-size:.95rem;cursor:pointer}.meldung-text{flex:1;display:flex;align-items:center;gap:.8rem;padding:0;min-height:34px;text-align:left}.meldung-text:disabled{cursor:default;opacity:.8}.meldung-text i{width:.8rem;height:.8rem;margin:0 .53rem;border-radius:50%;background:#4fae78}.meldung-text.an i{background:#f0a12e}#meldung .meldung-weg{width:2rem;height:34px;font-size:1.25rem;line-height:1}
@@ -282,3 +282,11 @@ header{top:12px;min-height:56px;margin:0 -1.3rem .7rem -1.35rem;padding:0 28rem 
 @media(prefers-reduced-motion:reduce){.eintrag,.eintrag *,.rw .text,.tasche>.place{transition:none!important}}
 .slot em{font-style:normal;font-size:.8rem;line-height:1.2;color:var(--soft)}.kiste,.lose{border:1px solid var(--frame)}#rahmen .grund{fill:var(--bg)}.neben{margin-left:auto;color:var(--soft);white-space:nowrap}
 .chips{margin-left:0;margin-right:0;padding-left:0;padding-right:0}.flaeche .dots{margin-left:.45rem}
+/* ---------- Unterseiten: dieselben Kästen wie überall, Überschrift im Kasten ---------- */
+:is(#view,#hits) :is(.list,.card):not(.place){border:1px solid var(--frame);border-radius:1rem}
+:is(#view,#hits) h2:has(+:is(.list,.card,.segment)){margin-inline:0;margin-bottom:0;padding:.5rem .95rem;border:1px solid var(--frame);border-bottom:1px solid var(--sep);border-radius:1rem 1rem 0 0;background:var(--cell);color:var(--ink);font-size:1rem}
+:is(#view,#hits) h2+:is(.list,.card):not(.place){margin-top:0!important;border-top:0;border-radius:0 0 1rem 1rem}
+#view section:has(>h2+.segment){border:1px solid var(--frame);border-radius:1rem;background:var(--cell);padding-bottom:.7rem}#view section>h2:has(+.segment){border-width:0 0 1px}#view section:has(>h2+.segment)>:not(h2){margin:.7rem .7rem 0}
+#view .card>h3:first-child{margin:-.9rem -.9rem 0;padding:.5rem .95rem;border-bottom:1px solid var(--sep);font-size:1rem;font-weight:600}
+.button,.segment,.chips button{border-radius:.85rem}.segment button{border-radius:.7rem}
+#view section:has(>h2+.segment)>.button{width:calc(100% - 1.4rem)}#view section:has(>h2+.segment)>:empty{display:none}#view section:has(>h2+.segment)>.list{border-width:0;background:none;margin-inline:0}

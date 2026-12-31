@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com; style-src 'self' 'unsafe-inline'; connect-src 'self' http://127.0.0.1:47653 https://www.gstatic.com https://*.googleapis.com; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
-<meta name="app-version" content="111" data-name="1.26">
+<meta name="app-version" content="112" data-name="1.27">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex,nofollow,noarchive">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -17,7 +17,7 @@
 <link rel="icon" type="image/png" href="./icon-192.png">
 <link rel="apple-touch-icon" href="./icon-180.png">
 <link rel="preload" href="./figtree.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="./app.css?v=111">
+<link rel="stylesheet" href="./app.css?v=112">
 </head>
 <body>
 <svg id="rahmen" aria-hidden="true"><path class="grund"/><path fill-rule="evenodd"/></svg>
@@ -35,7 +35,7 @@
 <main>
 <p id="damaged" class="warn" hidden>Einige gespeicherte Daten sind nicht lesbar. Sie bleiben unverändert liegen. Spiele unter „Datensicherung“ eine Sicherung ein.</p>
 <div id="werkzeuge"><label id="finder"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10.500 4a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13zM15.500 15.500l5 5"/></svg><input id="find" type="search" placeholder="Suchen" aria-label="Alles durchsuchen" autocomplete="off" spellcheck="false" enterkeyhint="search"><kbd aria-hidden="true"></kbd></label><a id="plus" hidden href="#anlegen"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></a><a id="help" href="#einstellungen/hilfe" aria-label="Hilfe" title="Hilfe"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8.500 9a3.500 3.500 0 1 1 5 3.200c-1 .5-1.500 1.200-1.500 2.300M12 18.500v.1"/></svg></a><a id="gear" href="#einstellungen" aria-label="Einstellungen" title="Einstellungen"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10.300 3h3.400l.5 2.600 1.900 1.100 2.500-.9 1.700 2.900-2 1.700v2.200l2 1.700-1.700 2.900-2.500-.9-1.900 1.100-.5 2.600h-3.400l-.5-2.600-1.900-1.100-2.500.9-1.700-2.900 2-1.700v-2.200l-2-1.700 1.700-2.900 2.500.9 1.900-1.100zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg></a></div>
-<header><a id="back" hidden href="#bestand"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg><span></span></a><h1 id="title"></h1><button type="button" id="ams-sync" hidden aria-label="Mit AMS abgleichen" title="Mit AMS abgleichen"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M19.500 10A8 8 0 0 0 5 7.500L3.500 9.500M3.500 4.500v5h5M4.500 14A8 8 0 0 0 19 16.500l1.500-2M20.500 19.500v-5h-5"/></svg></button></header>
+<header><a id="back" hidden href="#bestand"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg><span></span></a><span id="kopf-bild" aria-hidden="true" hidden></span><h1 id="title"></h1><button type="button" id="ams-sync" hidden aria-label="Mit AMS abgleichen" title="Mit AMS abgleichen"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M19.500 10A8 8 0 0 0 5 7.500L3.500 9.500M3.500 4.500v5h5M4.500 14A8 8 0 0 0 19 16.500l1.500-2M20.500 19.500v-5h-5"/></svg></button></header>
 <section id="hits" aria-label="Suchergebnisse" hidden></section>
 <div id="view"></div>
 </main>
@@ -46,20 +46,20 @@
 <section id="gate" aria-labelledby="gate-title"><div><h1 id="gate-title">Filamentbibliothek</h1><div id="gate-body"></div><p id="gate-message" role="status"></p></div></section>
 <div id="sync-banner" role="status" hidden><span>Neuer Stand vom anderen Gerät</span><button type="button">Laden</button></div>
 <script src="./filament-config.js?v=38"></script>
-<script src="./filament-merge.js?v=111"></script>
-<script src="./filament-sync.js?v=111"></script>
-<script src="./karten.js?v=111"></script>
-<script src="./daten.js?v=111"></script>
-<script src="./farben.js?v=111"></script>
-<script src="./bambu.js?v=111"></script>
-<script src="./hersteller.js?v=111"></script>
+<script src="./filament-merge.js?v=112"></script>
+<script src="./filament-sync.js?v=112"></script>
+<script src="./karten.js?v=112"></script>
+<script src="./daten.js?v=112"></script>
+<script src="./farben.js?v=112"></script>
+<script src="./bambu.js?v=112"></script>
+<script src="./hersteller.js?v=112"></script>
 <script src="./filament-privacy.js?v=36"></script>
 <script src="./filament-qrcode.js"></script>
-<script src="./filament-label-core.js?v=111"></script>
-<script src="./kalibrieren.js?v=111"></script>
-<script src="./hilfe.js?v=111"></script>
-<script src="./flaeche.js?v=111"></script>
-<script src="./rahmen.js?v=111"></script>
-<script src="./app.js?v=111"></script>
+<script src="./filament-label-core.js?v=112"></script>
+<script src="./kalibrieren.js?v=112"></script>
+<script src="./hilfe.js?v=112"></script>
+<script src="./flaeche.js?v=112"></script>
+<script src="./rahmen.js?v=112"></script>
+<script src="./app.js?v=112"></script>
 </body>
 </html>
