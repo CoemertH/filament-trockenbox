@@ -1947,6 +1947,8 @@
   /* Stiller Abgleich, nur am Mac und PC: beim Öffnen und alle fünf Minuten, solange die App zu sehen ist.
      Er ändert nur die Menge von Rollen, die sicher noch im selben Fach liegen. Er fragt nie, verschiebt nichts und legt nichts an (Leons Wunsch). */
   const QUIET = 5 * 60000, quietReady = () => !phone && !document.hidden && Number(localStorage.getItem(HELPER_SEEN)) > 0 && D.places().some((p) => p.drucker && D.meta(p.drucker).ams === "ja" && D.meta(p.drucker).amsId);
+  // Hier ist gerade etwas in der Hand oder aufgefächert. Dann zeichnet die App nicht von selbst neu.
+  const HANDS = ".raster,.getragen,.faecher,.name-neu";
   async function quietAms() {
     if (quiet || amsBusy || Date.now() - quietAt < QUIET || !quietReady()) return;
     quietAt = Date.now();
@@ -1957,7 +1959,7 @@
     let saved = false;
     quiet = (async () => { for (const p of D.places().filter((p) => p.drucker && D.meta(p.drucker).ams === "ja" && D.meta(p.drucker).amsId)) { if (amsBusy) return; const a = await helper("ams", { kennung: D.meta(p.drucker).amsId }, 60); if (amsBusy) return; if (quietTake(a)) saved = true; if (a.stand === "weg") return; } })();
     try { await quiet; } finally { quiet = null; }
-    const el = document.activeElement, calm = !document.querySelector("dialog[open],.ghost,.marking,.menu") && !(view.contains(el) && el.matches("input,select,textarea"));
+    const el = document.activeElement, calm = !document.querySelector("dialog[open],.ghost,.marking,.menu," + HANDS) && !(view.contains(el) && el.matches("input,select,textarea"));
     if (saved && calm && /^#?(bestand(\/(lagerort|filament))?)?$/.test(location.hash)) render();
   }
   // Ergebnis: true, wenn Mengen gespeichert wurden.
@@ -2370,7 +2372,7 @@
   }
   let lastHash = location.hash;
   window.addEventListener("hashchange", () => { document.querySelectorAll("dialog.sheet[open]").forEach((d) => { d.close(); d.remove(); }); clearFind(); if (location.hash.slice(1, 8) !== "anlegen" && location.hash.slice(1, 9) !== "umlagern") draft = null; render(); if (lastHash !== location.hash) window.scrollTo(0, 0); lastHash = location.hash; });
-  window.addEventListener("storage", (e) => { if (e.key?.startsWith(D.P + "filament-") && !view.querySelector("form")) render(); });
+  window.addEventListener("storage", (e) => { if (e.key?.startsWith(D.P + "filament-") && !view.querySelector("form")) (function draw() { if (view.querySelector(HANDS)) setTimeout(draw, 800); else render(); })(); });
   if (!D.probe && "serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("./sw.js").catch(() => {});
   navigator.mediaDevices?.enumerateDevices?.().then((l) => { camera = l.some((d) => d.kind === "videoinput"); if (location.hash === "#scan") render(); }).catch(() => {});
   render();

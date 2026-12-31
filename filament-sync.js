@@ -43,11 +43,11 @@
     timer = setTimeout(sync, 600);
   }
   document.addEventListener("input", (e) => {
-    if (!e.target.closest("dialog,#gate") && e.target.type !== "search") lastEdit = Date.now();
+    if (!e.target.closest("dialog,#gate,.name-neu") && e.target.type !== "search") lastEdit = Date.now();
   }, true);
   window.addEventListener("hashchange", () => (lastEdit = 0));
   const editing = () =>
-    Date.now() - lastEdit < 10 * 60e3 || !!document.querySelector("dialog[open]") ||
+    Date.now() - lastEdit < 10 * 60e3 || !!document.querySelector("dialog[open],.raster,.getragen,.faecher") ||
     (document.activeElement?.matches("input,textarea,select") ?? false) ||
     !$("filament-scanner").hidden;
 
